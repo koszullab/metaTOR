@@ -119,6 +119,30 @@ jobs:
       - name: The tests, with coverage
         run: uv run --locked pytest
 
+      # metaTOR's own: the quickstart's run, then two samples' reports through
+      # MultiQC, which must merge them into one General Statistics table
+      # (CONVENTIONS.md § 12).
+      - name: The report, through MultiQC
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.14'
+        run: |
+          run="$RUNNER_TEMP/run"
+          reports="$RUNNER_TEMP/reports"
+          uv run --locked metator pipeline tests_data/alignment.pairs --assembly tests_data/assembly.fa \
+            --enzyme DpnII --depth tests_data/depth.txt --size 20000 --threads 2 --prefix S1 \
+            --outdir "$run" --tmpdir "$RUNNER_TEMP/tmp"
+          cp "$run/S1.metacool" "$RUNNER_TEMP/S2.metacool"
+          uv run --locked metator report "$run/S1.metacool" -o "$reports"
+          uv run --locked metator report "$RUNNER_TEMP/S2.metacool" -o "$reports"
+          uvx --from multiqc==1.35 multiqc "$reports" --outdir "$RUNNER_TEMP/multiqc" --no-ansi --quiet
+          stats="$RUNNER_TEMP/multiqc/multiqc_data/multiqc_general_stats.txt"
+          cat "$stats"
+          head -1 "$stats" | tr '\t' '\n' | grep -qx 'custom_content_metator-contigs_bp' ||
+            { echo "::error::MultiQC's General Statistics have no metator column"; exit 1; }
+          for sample in S1 S2; do
+            awk -F '\t' -v sample="$sample" '$1 == sample { found = 1 } END { exit !found }' "$stats" ||
+              { echo "::error::MultiQC has no row for $sample"; exit 1; }
+          done
+
       # One leg only: the newest Python, on Linux.
       - name: Coverage to Codecov
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.14'
@@ -172,6 +196,35 @@ jobs:
 
       - name: The tests
         run: uv run pytest -q --no-cov
+
+  # metaTOR's own (CONVENTIONS.md § 22, MIGRATION.md's X-2): its tests against
+  # metacooler's default branch, every week and by hand, allowed to fail: what
+  # metacooler's next release would break here shows before it is released.
+  # metacooler's repository is public: no token. Not on release.yml's call,
+  # whose github.workflow is "Release".
+  metacooler:
+    name: metacooler's default branch
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.workflow == 'CI')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      # The default branch, whichever it is: the repository's HEAD.
+      - name: The locked environment, with metacooler's default branch
+        run: |
+          uv sync --locked
+          uv pip install "metacooler @ git+https://github.com/js2264/metacooler"
+          uv pip show metacooler
+
+      # --no-sync: plain `uv run` would put the locked metacooler back.
+      - name: The tests
+        run: uv run --no-sync pytest -q --no-cov
 
   # The wheel installed as a user installs it: pip, a fresh environment, wheels
   # only, and no program on PATH: metator needs nothing outside PyPI.
