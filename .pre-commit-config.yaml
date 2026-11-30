@@ -3,8 +3,12 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
+      # metaTOR's own: the test data stay as their tools wrote them (a trailing
+      # tab is the empty last field of miComplete's tables).
       - id: trailing-whitespace
+        exclude: ^tests_data/
       - id: end-of-file-fixer
+        exclude: ^tests_data/
       - id: check-yaml
       - id: check-toml
       - id: check-json

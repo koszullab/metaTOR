@@ -21,3 +21,8 @@ trim_trailing_whitespace = false
 
 [Makefile]
 indent_style = tab
+
+# metaTOR's own: the test data stay as their tools wrote them.
+[tests_data/**]
+trim_trailing_whitespace = false
+insert_final_newline = false
