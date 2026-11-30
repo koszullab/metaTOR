@@ -168,6 +168,23 @@ def test_report_html(run):
         assert link.startswith("https://") or (run["out"] / link).exists(), link
 
 
+def test_each_writer_writes_what_write_report_writes(run, tmp_path):
+    """write_txt, write_mqc and write_html, a file each, write the bytes that
+    write_report writes (chromokit's report kit writes them all): the page
+    links to the other two files once they are beside it."""
+    report = mtr.collect(str(run["map"]), *_read(run))
+    together = mtr.write_report(report, str(tmp_path / "together"))
+    apart = tmp_path / "apart"
+    apart.mkdir()
+    txt, html, mqc = (str(apart / name) for name in mtr.report_files(report.sample))
+    mtr.write_txt(report, txt)
+    mtr.write_mqc(report, mqc)
+    mtr.write_html(report, html, str(apart))
+    for path, alone in zip(together, (txt, html, mqc), strict=True):
+        with open(path, "rb") as written, open(alone, "rb") as separately:
+            assert written.read() == separately.read(), os.path.basename(path)
+
+
 def test_the_report_of_a_map_alone(run, tmp_path, run_cli):
     """metator report MAP -o DIR writes the report in DIR from the map alone,
     and the log; again, refused without -F, the report left as it was, and
