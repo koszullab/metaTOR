@@ -1,0 +1,90 @@
+# Changes here are overwritten by `uvx copier update`: answer again there.
+_commit: v0.2.1
+_src_path: gh:js2264/chromokit
+authors:
+-   email: amaury.bignaud@pasteur.fr
+    name: Amaury Bignaud
+-   email: jacques.serizay@pasteur.fr
+    name: Jacques Serizay
+bioconda: true
+cli: click
+command: metator
+compiled_dependencies: true
+default_branch: master
+description: A pipeline for binning metagenomic datasets from metaHiC data.
+distribution: metator
+docs_url: https://koszullab.github.io/metator/
+docstring_style: numpy
+doi: ''
+entry_point: metator.cli:cli
+formats_page: formats.md
+gpu: false
+image: true
+image_arm64: true
+image_base: ghcr.io/mamba-org/micromamba:2.10.0
+image_env: metator.yaml
+image_v_tags: true
+image_variants: []
+install_run: 'cli metator pipeline tests_data/alignment.pairs --assembly tests_data/assembly.fa
+    --enzyme DpnII --depth tests_data/depth.txt --size 20000 --threads 2 --outdir
+    "$RUNNER_TEMP/run"
+
+    ls "$RUNNER_TEMP"/run/assembly.metacool "$RUNNER_TEMP"/run/assembly.report.html
+    "$RUNNER_TEMP"/run/assembly.metator_*.log
+
+    '
+install_source_builds:
+    '*':
+    - micomplete
+    x86_64-apple-darwin-*:
+    - biopython
+keywords:
+- metagenomics
+- bioinformatics
+- hi-c
+license: GPL-3.0-or-later
+line_length: 130
+maintainers:
+-   email: jacques.serizay@pasteur.fr
+    name: Jacques Serizay
+next_python_apt: libhdf5-dev pkg-config
+owner: koszullab
+package: metator
+paper:
+    authors:
+    -   family: Baudry
+        given: Lyam
+    -   family: Foutel-Rodier
+        given: Théo
+    -   family: Thierry
+        given: Agnès
+    -   family: Koszul
+        given: Romain
+    -   family: Marbouty
+        given: Martial
+    doi: 10.3389/fgene.2019.00753
+    journal: Frontiers in Genetics
+    title: 'MetaTOR: A Computational Pipeline to Recover High-Quality Metagenomic
+        Bins From Mammalian Gut Proximity-Ligation (meta3C) Libraries'
+    year: 2019
+project_name: metaTOR
+pypi_only: true
+python_dev: '3.13'
+python_max: '3.14'
+released: '2026-11-17'
+repository: metaTOR
+ruff_version: 0.17.6
+sdist_test_data: false
+sdist_test_data_reason: tests_data/ is 28 MB; the tests run from a clone
+src_layout: true
+status: 5 - Production/Stable
+test_apt: ''
+test_data: tests_data
+ty_required: true
+version: 1.4.0
+version_module: src/metator/version.py
+wheels_source_builds:
+    '*':
+    - micomplete
+    x86_64-apple-darwin-*:
+    - biopython

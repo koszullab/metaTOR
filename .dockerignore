@@ -1,4 +1,4 @@
-# The image only needs the conda environment and the built wheel.
+# The image needs the released wheel and its environment, nothing else (CONVENTIONS.md § 15).
 *
-!metator.yaml
 !dist/*.whl
+!/metator.yaml
