@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# coding: utf-8
 
 """The tables of a run, written from the map of its clusters: metator dump.
 

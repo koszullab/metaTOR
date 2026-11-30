@@ -30,8 +30,8 @@ import metator.validation as mtv
 from metator.version import __version__
 from tests import alignments, synthetic
 from tests.hdf5 import walk
-from tests.maps import contig_map, pairs_map
 from tests.logs import logs
+from tests.maps import contig_map, pairs_map
 
 NORMALIZATIONS = ["None", "abundance", "length", "RS", "empirical_hit", "theoritical_hit"]
 

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# coding: utf-8
 
 """Contact map of a metaTOR run as a .metacool file.
 

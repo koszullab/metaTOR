@@ -1,23 +1,25 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 
 """Core I/O tools of metaTOR: FASTA checks, compressed files, restriction
 sites, the MGE list, miComplete's results and the summary of the clusters.
 """
 
 import bz2
+import contextlib
 import gzip
 import io
 import os
-import pandas as pd
 import zipfile
-from Bio import SeqIO
-from Bio.Restriction import RestrictionBatch
-import metator.clusters as mtcl
-from metator.log import logger
-from os.path import join, exists
+from os.path import exists, join
 from secrets import randbits
 from typing import NamedTuple
+
+import pandas as pd
+from Bio import SeqIO
+from Bio.Restriction import RestrictionBatch
+
+import metator.clusters as mtcl
+from metator.log import logger
 
 
 def check_is_fasta(in_file):
@@ -92,7 +94,7 @@ def generate_temp_dir(path):
         os.makedirs(full_path)
     except PermissionError:
         raise PermissionError(
-            "The temporary directory cannot be created in {}. Make sure you have write permission.".format(path)
+            f"The temporary directory cannot be created in {path}. Make sure you have write permission."
         ) from None
     return full_path
 
@@ -152,7 +154,7 @@ def import_mges_contigs(mges_file):
         List of the mges contigs names: the first word of each line, its blank
         lines left out."""
     mges_list = []
-    with open(mges_file, "r") as mges:
+    with open(mges_file) as mges:
         for contig in mges:
             words = contig.split()
             if words:
@@ -211,13 +213,13 @@ def read_compressed(filename):
     elif comp == "zip":
         zip_arch = zipfile.ZipFile(filename, "r")
         if len(zip_arch.namelist()) > 1:
-            raise IOError("Only a single fastq file must be in the zip archive.")
+            raise OSError("Only a single fastq file must be in the zip archive.")
         else:
             # ZipFile opens as bytes by default, using io to read as text
             zip_content = zip_arch.open(zip_arch.namelist()[0], "r")
             return io.TextIOWrapper(zip_content, encoding="utf-8")
     else:
-        return open(filename, "r")
+        return open(filename)
 
 
 #: The columns of the contig data files that metaTOR 1.x named after bins,
@@ -349,11 +351,9 @@ def write_bin_summary(bin_summary, bin_summary_file, full_file=None):
         bin_summary.to_csv(full_file, sep="\t")
 
     # Change float format of the coverage.
-    bin_summary["HiC_abundance"] = bin_summary["HiC_abundance"].map(lambda x: "%.4f" % x)
-    try:
-        bin_summary["SG_abundance"] = bin_summary["SG_abundance"].map(lambda x: "%.4f" % x)
-    except KeyError:
-        pass
+    bin_summary["HiC_abundance"] = bin_summary["HiC_abundance"].map(lambda x: f"{x:.4f}")
+    with contextlib.suppress(KeyError):
+        bin_summary["SG_abundance"] = bin_summary["SG_abundance"].map(lambda x: f"{x:.4f}")
 
     # Write the file.
     bin_summary.to_csv(bin_summary_file, sep="\t", float_format="%.2f")

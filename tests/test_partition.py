@@ -2,12 +2,13 @@
 
 import random
 
-import metator.clusters as mtc
-import metator.partition as mtp
 import numpy as np
 import pandas as pd
 import pytest
 from scipy.spatial.distance import cdist
+
+import metator.clusters as mtc
+import metator.partition as mtp
 
 assembly = "tests_data/assembly.fa"
 # The network of a run, as metator.network.map_network gives it.

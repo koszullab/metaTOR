@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# coding: utf-8
 
 """The report of a run: what the map of its clusters holds, digested, for a
 person to read and for MultiQC to aggregate.

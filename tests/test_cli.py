@@ -2727,10 +2727,7 @@ def test_the_map_of_the_run_is_no_earlier_output(command, stub_pipeline, tmp_pat
     out = tmp_path / "out"
     (out / "final_bin").mkdir(parents=True)
     metacool = _contig_map(out / "final_bin" / "network.metacool", network=True, partition=True)
-    if command == "validation":
-        args = _step_run("validation", metacool, tmp_path)
-    else:
-        args = _map_run(metacool, tmp_path)
+    args = _step_run("validation", metacool, tmp_path) if command == "validation" else _map_run(metacool, tmp_path)
     run_cli(command, *args)
     assert (out / "fasta" / "mags_with-mges").is_dir()
 

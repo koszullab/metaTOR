@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# coding: utf-8
 
 """Find the MAGs that host the MGE clusters of a .metacool map: metator host.
 

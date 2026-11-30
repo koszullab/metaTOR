@@ -129,11 +129,13 @@ def one_mate(paths, pairs, lengths, order="name", mapq=60):
     (unpaired alignments, as bowtie2 writes them, one mate at a time), each
     sorted by read name (or as order says: see _sorted)."""
     bam_header = header(lengths)
-    with pysam.AlignmentFile(str(paths[0]), "wb", header=bam_header) as first:
-        with pysam.AlignmentFile(str(paths[1]), "wb", header=bam_header) as second:
-            for one, two in _mates(bam_header, pairs, False, mapq):
-                first.write(one)
-                second.write(two)
+    with (
+        pysam.AlignmentFile(str(paths[0]), "wb", header=bam_header) as first,
+        pysam.AlignmentFile(str(paths[1]), "wb", header=bam_header) as second,
+    ):
+        for one, two in _mates(bam_header, pairs, False, mapq):
+            first.write(one)
+            second.write(two)
     for path in paths:
         _sorted(path, order)
     return paths

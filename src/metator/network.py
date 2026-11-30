@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 
 """The metaHiC network of the contigs of a .metacool contact map.
 
@@ -17,8 +16,7 @@ from typing import NamedTuple, cast
 
 import numpy as np
 import pandas as pd
-from Bio import SeqIO
-from Bio import SeqUtils
+from Bio import SeqIO, SeqUtils
 
 import metator.io as mio
 import metator.metacool as mtmc
@@ -295,9 +293,8 @@ def stored_network(metacool, mc=None):
     contacts = contig_contacts(metacool)
     # The contacts of the map that mc opened: a read through mc checks its
     # file.
-    with mtmc._metacooler_logging(), mtmc.read_errors(metacool):
-        with mc.open():
-            pass
+    with mtmc._metacooler_logging(), mtmc.read_errors(metacool), mc.open():
+        pass
     hits = contig_hits(contacts, len(table))
     stale = table["Name"][table["Hit"].to_numpy() != hits].tolist()
     if stale:
@@ -542,7 +539,7 @@ def read_depth(depth_file):
         is an int, or a float when the file writes it in scientific notation
         (see depth_length_matches)."""
     depths = {}
-    with open(depth_file, "r") as depth:
+    with open(depth_file) as depth:
         next(depth, None)
         for line in depth:
             fields = line.rstrip("\n").split("\t")

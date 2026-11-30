@@ -3,14 +3,15 @@
 import gzip
 import io
 import re
-import pandas as pd
-import numpy as np
-import metator.network as mtn
-import pytest
-from tests.oracles import normalize_pair
 import shutil
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
+import pytest
+
+import metator.network as mtn
+from tests.oracles import normalize_pair
 
 assembly = "tests_data/assembly.fa"
 depth_file = "tests_data/depth.txt"
@@ -94,9 +95,9 @@ def test_normalized_contacts():
     assert length == pytest.approx(71.77, abs=1e-2)
     assert abundance == pytest.approx(31.61, abs=1e-2)
     assert abundance_null == 0
-    assert RS == pytest.approx(221.57, abs=1e-2)
-    assert EH == pytest.approx(2.54e-2, abs=1e-4)
-    assert TH == pytest.approx(2.51e-05, abs=1e-7)
+    assert pytest.approx(221.57, abs=1e-2) == RS
+    assert pytest.approx(2.54e-2, abs=1e-4) == EH
+    assert pytest.approx(2.51e-05, abs=1e-7) == TH
     assert TH_null == 0
 
 

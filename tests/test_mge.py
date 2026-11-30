@@ -945,9 +945,8 @@ def test_mge_refuses_a_map(case, mge_run, metagenome_files, tmp_path, run_cli):
 
     import metacooler
 
-    from tests.locks import held_lock, lock_file, refusal
-
     import metator.metacool as mtmc
+    from tests.locks import held_lock, lock_file, refusal
 
     metacool, args = mge_run
     names = {

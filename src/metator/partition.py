@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 
 """Partition the metaHiC network with the Louvain or Leiden algorithm.
 
@@ -11,17 +10,18 @@ stores the result (metator.clusters.Partition) in the map as clustering
 rounds; the validation reads it back (partition_table).
 """
 
+import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+
 import igraph as ig
 import numpy as np
 import pandas as pd
-import time
-
-from concurrent.futures import ThreadPoolExecutor
-from functools import partial
-import metator.clusters as mtc
-from metator.log import duration, logger
 from scipy import sparse
 from scipy.spatial.distance import cdist
+
+import metator.clusters as mtc
+from metator.log import duration, logger
 
 # The least time, in seconds, between two lines of the log that follow the
 # iterations of a partition (see iterate): a partition faster than that logs
@@ -107,9 +107,8 @@ def defined_overlapping_bins(
     # Create a dictionnary of the overlapped bins (ID from the previous file)
     # with the ID of their contigs as value
     overlapping_bins = {}
-    cc_id = 0
     # Iterate on each core bins.
-    for oc_id in overlapping_bins_id:
+    for cc_id, oc_id in enumerate(overlapping_bins_id):
         # Extract contig ID from the core bin.
         core_bin_contigs = core_bins_contigs[cc_id].copy()
         # Add the contig ID on the overlapping bin.
@@ -117,7 +116,6 @@ def defined_overlapping_bins(
             overlapping_bins[oc_id + 1] = core_bin_contigs
         else:
             overlapping_bins[oc_id + 1] += core_bin_contigs
-        cc_id += 1
 
     logger.debug(f"{len(overlapping_bins)} overlapping clusters were found.")
 

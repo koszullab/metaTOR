@@ -21,10 +21,11 @@ import types
 from pathlib import Path
 
 import Bio.SeqUtils
-import metator
 import pytest
 from Bio import SeqIO
 from Bio.Seq import Seq
+
+import metator
 
 SHIM = "metator._micomplete"
 # sys.modules entries that importing the shim, or miComplete through main(),

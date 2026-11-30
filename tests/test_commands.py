@@ -2,21 +2,23 @@
 # Commands are simply run to test crashes.
 
 
+import os
+import re
+import shutil
 from pathlib import Path
-import pandas as pd
+
 import cooler
+import metacooler
+import pandas as pd
+import pytest
+
 import metator.cli as mtc
 import metator.dump as mtd
 import metator.metacool as mtmc
 import metator.network as mtn
 import metator.report as mtr
-import metacooler
-import pytest
-from tests.maps import contig_map
 from tests.logs import logs
-import re
-import shutil
-import os
+from tests.maps import contig_map
 
 
 # Use global variables for temporary tmp/out folders

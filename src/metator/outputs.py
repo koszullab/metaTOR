@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# coding: utf-8
 
 """The files of a run beside its map: where they go in its output directory,
 the FASTA files of its genomes and MGE clusters, and the cool files of its

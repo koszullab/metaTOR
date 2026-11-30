@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# coding: utf-8
 
 """The clustering rounds of a run: the map's /clusters group, and their tables.
 
@@ -26,13 +25,12 @@ records every round (:class:`Rounds`), which the map of the clusters stores
 
 import csv
 from dataclasses import dataclass
-from typing import Any
 from os.path import exists, join
+from typing import Any
 
 import pandas as pd
 
 from metator.log import logger
-
 
 #: The two tables of the rounds, in the output directory of a run.
 CLUSTERS_FILE = "clusters.txt"
