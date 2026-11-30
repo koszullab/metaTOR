@@ -1,10 +1,12 @@
 # MetaTOR
 
+[![PyPI](https://img.shields.io/pypi/v/metator.svg)](https://pypi.org/project/metator/)
+[![Python versions](https://img.shields.io/pypi/pyversions/metator.svg)](https://pypi.org/project/metator/)
 [![Bioconda](https://img.shields.io/conda/vn/bioconda/metator?color=blue)](https://anaconda.org/bioconda/metator)
-![PyPI - Python Version](https://img.shields.io/pypi/pyversions/metator.svg)
-[![Build Status](https://github.com/koszullab/metator/actions/workflows/ci.yml/badge.svg)](https://github.com/koszullab/metator/actions)
+[![CI](https://github.com/koszullab/metator/actions/workflows/ci.yml/badge.svg)](https://github.com/koszullab/metator/actions/workflows/ci.yml)
+[![Docs](https://github.com/koszullab/metator/actions/workflows/docs.yml/badge.svg)](https://koszullab.github.io/metator/)
 [![codecov](https://codecov.io/gh/koszullab/metator/branch/master/graph/badge.svg)](https://codecov.io/gh/koszullab/metator)
-[![License: GPLv3](https://img.shields.io/badge/License-GPL%203-0298c3.svg)](https://www.gnu.org/licenses/gpl-3.0)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-0298c3.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
 Metagenomic Tridimensional Organisation-based Reassembly: metaTOR clusters the
@@ -107,7 +109,8 @@ Related work ([BibTeX and the tools metaTOR runs](https://koszullab.github.io/me
 
 ## License
 
-metaTOR is distributed under the GNU General Public License v3 (GPLv3): see
+metaTOR is distributed under the GNU General Public License, version 3 or
+later (GPL-3.0-or-later): see
 [LICENSE](https://github.com/koszullab/metaTOR/blob/master/LICENSE).
 
 ## Contact

@@ -4,7 +4,8 @@ Bug reports, suggestions, documentation and pull requests are welcome on
 [GitHub](https://github.com/koszullab/metaTOR). We follow the
 [fork and pull model](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/getting-started/about-collaborative-development-models),
 [conventional commits](https://www.conventionalcommits.org/en/v1.0.0/) and
-[semantic versioning](https://semver.org).
+[semantic versioning](https://semver.org), and the project's
+[conventions](https://github.com/koszullab/.github/blob/main/CONVENTIONS.md).
 
 ## Development set-up
 
@@ -15,7 +16,7 @@ pins every dependency. Install uv, then, from a clone of your fork:
 git clone https://github.com/koszullab/metaTOR.git
 cd metaTOR
 uv sync                       # Python 3.13 (.python-version), the dev tools, metator in editable mode
-uv run pre-commit install     # optional: ruff on every commit
+uv run pre-commit install     # the hooks: ruff, and the checks of the files, on every commit
 ```
 
 `uv run metator --version` runs the version in the repository.
@@ -23,18 +24,36 @@ uv run pre-commit install     # optional: ruff on every commit
 ## Tests, lint and format
 
 ```bash
-uv run pytest                     # the tests, with coverage
-uv run ruff check src tests       # lint
-uv run ruff format src tests      # format (line length 130)
-uv run ty check src               # type check (advisory for now)
+uv run pytest                                   # the tests, with coverage
+uv run ruff check . && uv run ruff format .     # lint and format (line length 130)
+uv run ty check src                             # types
 ```
 
-- New functions come with tests in `tests/`. Codecov requires at least 80%
-  coverage of the lines a pull request changes.
+- New functions come with tests in `tests/`. The command line is tested
+  in-process, with click's `CliRunner`; a subprocess is for third-party
+  programs only.
+- Coverage stays at 80 %, overall and on the lines a pull request changes
+  (Codecov checks both). Before pushing:
+
+    ```bash
+    uv run pytest
+    uv run diff-cover coverage.xml --compare-branch=origin/master --fail-under=80
+    ```
+
 - [CI](https://github.com/koszullab/metaTOR/blob/master/.github/workflows/ci.yml)
-  runs on every pull request and push to `master`: the lock file, ruff, ty,
-  the tests on each supported Python version, and a job on the newest
-  releases of the dependencies (also weekly).
+  runs on every pull request and push to `master`, and weekly:
+    - `lint`: the lock file, ruff, ty, pre-commit's ruff against the lock's,
+      and the workflows (actionlint, zizmor);
+    - `test`: the tests on each supported Python on Linux, and on the newest
+      on macOS, the next Python allowed to fail; the report of a run through
+      MultiQC;
+    - `bounds`: the tests at the oldest versions the dependencies allow
+      (Python 3.10) and at the newest (Python 3.14), ignoring `uv.lock`;
+    - `install`: the wheel installed with pip on Linux and macOS, x86-64
+      and arm64, then the quickstart's pipeline with nothing on `PATH`;
+    - `wheels`: a wheel for every dependency, on every platform and Python;
+    - and, weekly, the tests against metacooler's default branch, allowed to
+      fail.
 - Docstrings follow the [numpydoc standard](https://numpydoc.readthedocs.io/en/latest/format.html):
   they make the [Python API reference](api/network.md).
 
@@ -44,10 +63,12 @@ The site is built from `docs/` by [Zensical](https://zensical.org) and served
 at <https://koszullab.github.io/metator/>.
 
 ```bash
-uv sync --extra docs
-uv run zensical serve     # live preview at http://localhost:8000
-uv run zensical build     # the site, in site/
+uv run --only-group docs zensical serve     # live preview at http://localhost:8000
+uv run --only-group docs zensical build     # the site, in site/
 ```
+
+The docs group (zensical and mkdocstrings) needs neither metaTOR nor its
+dependencies: the Python API pages are read from the sources.
 
 - **Pages**: the Markdown files of `docs/`, listed in order by `nav` in
   `zensical.toml`. A new page goes in both.
@@ -76,10 +97,18 @@ Every push to `master` builds and deploys the site
 pull requests build it without deploying. The build is strict: any warning,
 such as a broken link, fails it.
 
-## Changelog
+## Changelog and commits
 
-Every user-visible change gets an entry under `## Unreleased` in
-`docs/changelog.md`, in *Added*, *Changed*, *Removed* or *Fixed*.
+- Every user-visible change gets an entry under `## Unreleased` in
+  `docs/changelog.md`, in its section (*Breaking changes*, *Added*,
+  *Changed*, *Deprecated*, *Removed*, *Fixed*, *Performance*, *Security*),
+  ending with a link to its pull request. A pull request that changes
+  `src/` without the changelog fails `changelog.yml`, unless it is labelled
+  `no-changelog`.
+- Every commit is a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/):
+  `type(scope): summary`, and a body that says why.
+- A pull request is reviewed as a whole, tested at its head, and
+  squash-merged.
 
 ## Releasing
 
@@ -92,8 +121,9 @@ git push --follow-tags
 ```
 
 The bump sets `__version__` in `src/metator/version.py` (the single source of
-the version) and `release` in `zensical.toml` (the version the site shows),
-turns `## Unreleased` in `docs/changelog.md` into a dated section, commits as
+the version), `release` in `zensical.toml` (the version the site shows) and
+the version and date of `CITATION.cff`, turns `## Unreleased` in
+`docs/changelog.md` into a dated section, commits as
 `chore(release): vX.Y.Z` and tags `vX.Y.Z`. Preview it with
 `uv run bump-my-version bump patch --dry-run -vv`.
 
@@ -101,14 +131,20 @@ Pushing the tag starts
 [release.yml](https://github.com/koszullab/metaTOR/blob/master/.github/workflows/release.yml),
 which:
 
-- checks that the tag matches `__version__`, builds the sdist and wheel, and
-  checks that `metator` runs from the wheel in a clean environment;
+- runs CI on the tagged commit;
+- builds the sdist and wheel, checks that the tag is `v` and the wheel's
+  version, that `docs/changelog.md` has a section for it, and that
+  `metator` runs from the wheel in a clean environment;
 - publishes them to PyPI through
   [trusted publishing](https://docs.pypi.org/trusted-publishers/);
 - creates the GitHub release from the version's section of
   `docs/changelog.md`;
 - builds the Docker image from the wheel, checks it, and pushes it to
-  [ghcr.io/koszullab/metator](https://ghcr.io/koszullab/metator).
+  [ghcr.io/koszullab/metator](https://ghcr.io/koszullab/metator), for
+  linux/amd64 and linux/arm64, tagged `X.Y.Z`, `vX.Y.Z` and `latest`.
+
+Run by hand on an existing tag, it builds and checks everything again, and
+publishes nothing.
 
 The release commit on `master` deploys the site with the new version.
 Bioconda picks up the PyPI release itself, but its recipe lists the run
