@@ -15,9 +15,13 @@ step export:
   General Statistics table, which ``multiqc`` finds and aggregates over the
   runs (see write_mqc);
 - <name>.report.html (REPORT_HTML): a page to read the run with, from its
-  Jinja2 template (templates/report.html.j2), its plots drawn by plotly.js,
-  which the page loads from a CDN (PLOTLY_JS) when it is opened (see
-  write_html).
+  Jinja2 template (templates/report.html.j2), which extends the base of
+  chromokit's report kit, its plots drawn by plotly.js, which the page loads
+  from a CDN (PLOTLY_JS) when it is opened (see write_html).
+
+The writers are chromokit's report kit's (metator._report, which `chromokit
+sync` updates and nobody edits here): this module says what metaTOR's report
+holds (TOOL, collect, figures), and what its page links to.
 
 <name> is the name of the run: that of its map, without .metacool (see
 sample_name and report_files).
@@ -31,42 +35,57 @@ import itertools
 import math
 import os
 import re
-import time
-from dataclasses import dataclass, field
 from os.path import join
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+import metator._report as kit
 import metator.clusters as mtcl
 import metator.figures as mtf
 import metator.host as mth
 import metator.metacool as mtmc
 import metator.outputs as mto
 import metator.validation as mtv
+from metator._report import PLOTLY_JS, REPORT_FILES, REPORT_HTML, REPORT_MQC, REPORT_TXT, Report, read_txt, report_files
 from metator.version import __version__
+
+__all__ = [
+    "FORMAT_VERSION",
+    "MAG_COLUMNS",
+    "MAX_HEATMAP_MAGS",
+    "MAX_PLOTTED_CONTIGS",
+    "MQC_COLUMNS",
+    "PLOTLY_JS",
+    "QUALITIES",
+    "QUALITY_COLOURS",
+    "REPORT_FILES",
+    "REPORT_HTML",
+    "REPORT_MQC",
+    "REPORT_TXT",
+    "STEPS",
+    "TOOL",
+    "Report",
+    "collect",
+    "figures",
+    "read_txt",
+    "report_files",
+    "sample_name",
+    "write_html",
+    "write_mqc",
+    "write_report",
+    "write_txt",
+]
 
 #: The version of the format of report.txt and report_mqc.yaml: a key, a
 #: column or a unit that changes, or goes, changes it; one that comes does
 #: not.
 FORMAT_VERSION = 1
 
-REPORT_TXT = "report.txt"
-REPORT_HTML = "report.html"
-REPORT_MQC = "report_mqc.yaml"
-REPORT_FILES = (REPORT_TXT, REPORT_HTML, REPORT_MQC)
-
-
-def report_files(name):
-    """The files of the report of the run named name (see sample_name), in the
-    order of REPORT_FILES: <name>.report.txt, <name>.report.html and
-    <name>.report_mqc.yaml, which MultiQC finds by their _mqc suffix."""
-    return tuple(f"{name}.{file}" for file in REPORT_FILES)
-
-
-#: plotly.js, which report.html loads from its CDN when it is opened: a
-#: pinned version, which draws the plots the same over time.
-PLOTLY_JS = "https://cdn.plot.ly/plotly-2.35.2.min.js"
+# REPORT_TXT, REPORT_HTML, REPORT_MQC and REPORT_FILES, the files of a report
+# (report_files names them after the run), and PLOTLY_JS, the plotly.js that
+# report.html loads from its CDN when it is opened, are the kit's.
 
 #: The quality classes of the final clusters, in their order (see
 #: metator.validation.bin_quality), and their colours in report.html.
@@ -191,24 +210,22 @@ MQC_COLUMNS = (
 )
 
 
-@dataclass
-class Report:
-    """The report of a run (see collect).
-
-    Attributes
-    ----------
-    sections : dict
-        The sections of report.txt, by name, in order: each its keys and
-        their values, in order (int, float, str; None when missing).
-    tables : dict
-        The tables of report.txt, by name, in order (pandas.DataFrame).
-    plots : dict
-        What the plots of report.html are drawn from, by plot.
-    """
-
-    sections: dict = field(default_factory=dict)
-    tables: dict = field(default_factory=dict)
-    plots: dict = field(default_factory=dict)
+#: metaTOR, as its reports name it (chromokit's report kit writes them): the
+#: format of report.txt and report_mqc.yaml, the MultiQC id of its General
+#: Statistics columns (MQC_COLUMNS, which are also the cards of the kit's
+#: overview), and its page, templates/report.html.j2, which extends the kit's.
+#: A Report (the kit's) holds the sections and tables of report.txt, and what
+#: the plots of report.html are drawn from (plots).
+TOOL = kit.Tool(
+    name="metaTOR",
+    version=__version__,
+    format_version=FORMAT_VERSION,
+    columns=MQC_COLUMNS,
+    id="metator",
+    description="metaTOR runs: the MAGs of the map of each run, and its MGE clusters",
+    docs="https://koszullab.github.io/metator/formats/#the-report-of-a-run",
+    template=Path(__file__).resolve().parent / "templates" / "report.html.j2",
+)
 
 
 def sample_name(metacool):
@@ -274,14 +291,9 @@ def collect(metacool, mc, layout, stored):
     report = Report()
 
     # The report itself, and the run.
-    report.sections["report"] = {
-        "format_version": FORMAT_VERSION,
-        "sample": sample_name(metacool),
-        "map": str(metacool),
-        "metator_version": __version__,
-        "written": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "map_written": mc.info.get("creation-date"),
-    }
+    report.sections["report"] = kit.report_section(
+        TOOL, sample_name(metacool), {"map": str(metacool)}, map_written=mc.info.get("creation-date")
+    )
     inputs = validation.get("input") or validation.get("map")
     partition = parameters.get("partition", {})
     mge = parameters.get("mge", {})
@@ -576,152 +588,33 @@ def _plot_data(report, names, lengths, genome_of, mags, mge_of, gc, coverage, co
 
 
 # ---------------------------------------------------------------------------
-# report.txt
+# report.txt and report_mqc.yaml
 # ---------------------------------------------------------------------------
-
-
-def _text(key, value):
-    """A value of report.txt as text: NA for a missing one, an int as an int, a
-    float with 2 decimals for a percent (_pct), 4 for a ratio or a fraction,
-    else as Python writes it shortest; a text on one line."""
-    if value is None or (isinstance(value, float) and math.isnan(value)):
-        return "NA"
-    if isinstance(value, (bool, np.bool_)):
-        return "true" if value else "false"
-    if isinstance(value, (int, np.integer)):
-        return str(int(value))
-    if isinstance(value, (float, np.floating)):
-        if float(value).is_integer() and not key.endswith(("_pct", "_ratio", "_fraction")):
-            return str(int(value))
-        if key.endswith("_pct"):
-            return f"{value:.2f}"
-        if key.endswith(("_ratio", "_fraction")):
-            return f"{value:.4f}"
-        return repr(float(value))
-    return " ".join(str(value).split()) or "NA"
 
 
 def write_txt(report, path):
-    """Write report.txt at path (see the module's docstring): a header of
-    comments; each section, ``[name]``, then a line per key, the key, spaces,
-    and its value; each table, ``[table: name]``, then its header and a line
-    per row, their fields aligned on spaces. No key, column or field holds a
-    space, but the values of the sections run and commands (the rest of their
-    line): a line splits on its first spaces. A missing value is NA."""
-    lines = [
-        f"# metaTOR report of {report.sections['report']['sample']}",
-        f"# format {FORMAT_VERSION}: [section] then a key and its value per line; [table: name] then a header and a row",
-        "# per line, on spaces; NA: missing. See https://koszullab.github.io/metator/formats/#the-report-of-a-run",
-        "",
-    ]
-    for name, values in report.sections.items():
-        width = max((len(key) for key in values), default=0)
-        lines.append(f"[{name}]")
-        lines += [f"{key.ljust(width)}  {_text(key, value)}" for key, value in values.items()]
-        lines.append("")
-    for name, table in report.tables.items():
-        lines.append(f"[table: {name}]")
-        rows = [[_text(column, value).replace(" ", "_") for column, value in zip(table.columns, row, strict=True)]
-                for row in table.itertuples(index=False)]  # fmt: skip
-        widths = [max([len(column)] + [len(row[index]) for row in rows]) for index, column in enumerate(table.columns)]
-        lines.append("  ".join(column.ljust(width) for column, width in zip(table.columns, widths, strict=True)).rstrip())
-        lines += ["  ".join(field.ljust(width) for field, width in zip(row, widths, strict=True)).rstrip() for row in rows]
-        lines.append("")
-    with open(path, "w") as handle:
-        handle.write("\n".join(lines))
-
-
-def read_txt(path):
-    """Read report.txt (see write_txt) back: its sections, by name, each its
-    keys and their values, as text; and its tables, by name, as
-    pandas.DataFrame of text, NA missing. What a MultiQC module or a script
-    does to aggregate the reports of runs."""
-    sections, tables, current, header, rows = {}, {}, None, None, []
-
-    def close():
-        if header is not None:
-            tables[current] = pd.DataFrame(rows, columns=header, dtype=object)
-
-    with open(path) as handle:
-        for line in handle.read().splitlines():
-            if not line.strip() or line.startswith("#"):
-                continue
-            match = re.fullmatch(r"\[(table: )?([a-z_]+)\]", line.strip())
-            if match:
-                close()
-                current, header, rows = match.group(2), None, []
-                if match.group(1):
-                    header = []
-                else:
-                    sections[current] = {}
-                continue
-            if header == []:
-                header = line.split()
-            elif header is not None:
-                rows.append([None if field == "NA" else field for field in line.split()])
-            else:
-                key, _, value = line.partition(" ")
-                value = value.strip()
-                sections[current][key] = None if value == "NA" else value
-    close()
-    return sections, tables
-
-
-# ---------------------------------------------------------------------------
-# report_mqc.yaml
-# ---------------------------------------------------------------------------
+    """Write report.txt at path (see the module's docstring), as chromokit's
+    report kit writes it: a header of comments; each section, ``[name]``, then
+    a line per key, the key, spaces, and its value; each table, ``[table:
+    name]``, then its header and a line per row, their fields aligned on
+    spaces. No key, column or field holds a space, but the values of the
+    sections run and commands (the rest of their line): a line splits on its
+    first spaces. A missing value is NA. read_txt reads it back."""
+    kit.write_txt(report, path, TOOL)
 
 
 def write_mqc(report, path):
-    """Write report_mqc.yaml at path: MultiQC's custom content, a row of its
-    General Statistics table for the run (MQC_COLUMNS), named after it, which
-    MultiQC aggregates over the runs whose reports it finds (``multiqc .``):
-    the same id for every run."""
-    import yaml
-
-    sample = report.sections["report"]["sample"]
-    row = {}
-    pconfig = []
-    for key, section, config in MQC_COLUMNS:
-        value = report.sections.get(section, {}).get(key)
-        if value is None:
-            continue
-        row[key] = int(value) if isinstance(value, (int, np.integer)) else float(value)
-        pconfig.append({key: dict(config)})
-    content = {
-        "id": "metator",
-        "section_name": "metaTOR",
-        "description": f"metaTOR runs: the MAGs of the map of each run, and its MGE clusters (format {FORMAT_VERSION}).",
-        "plot_type": "generalstats",
-        "pconfig": pconfig,
-        "data": {sample: row},
-    }
-    with open(path, "w") as handle:
-        handle.write(f"# metaTOR report of {sample}: MultiQC custom content (General Statistics); multiqc finds it.\n")
-        yaml.safe_dump(content, handle, sort_keys=False, default_flow_style=False, allow_unicode=True)
+    """Write report_mqc.yaml at path, as chromokit's report kit writes it:
+    MultiQC's custom content, a row of its General Statistics table for the
+    run (MQC_COLUMNS), named after it, which MultiQC aggregates over the runs
+    whose reports it finds (``multiqc .``): the same id, metator, for every
+    run."""
+    kit.write_mqc(report, path, TOOL)
 
 
 # ---------------------------------------------------------------------------
 # report.html
 # ---------------------------------------------------------------------------
-
-
-def _json_ready(value):
-    """value with NaN and infinities as None, and numpy's types as Python's: what
-    JSON.parse reads (it refuses NaN)."""
-    if isinstance(value, dict):
-        return {str(key): _json_ready(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_ready(item) for item in value]
-    if isinstance(value, np.ndarray):
-        return _json_ready(value.tolist())
-    if isinstance(value, (np.integer,)):
-        return int(value)
-    if isinstance(value, (float, np.floating)):
-        return None if not math.isfinite(float(value)) else float(value)
-    if isinstance(value, np.bool_):
-        return bool(value)
-    return value
 
 
 def figures(report):
@@ -909,12 +802,13 @@ def figures(report):
     return figs
 
 
-def _links(outdir, report):
+def _links(outdir, report, with_report=False):
     """The outputs of the run that its report.html links to, which are in its
     output directory, outdir, as metator export writes them: by MAG, its FASTA
     files and its cool file; the tables, the plots, and the other two files of
-    the report."""
-    txt, _, mqc = report_files(report.sections["report"]["sample"])
+    the report (with_report: written with the page, whether they are there
+    yet or not)."""
+    txt, _, mqc = report_files(report.sample)
 
     def found(*parts):
         path = join(*parts)
@@ -927,60 +821,46 @@ def _links(outdir, report):
     }  # fmt: skip
     files = [path for path in (
         [join(mto.TABLES_DIR, name) for name in sorted(os.listdir(join(outdir, mto.TABLES_DIR)))] if os.path.isdir(join(outdir, mto.TABLES_DIR)) else []
-    ) + [join(mtf.PLOT_DIR, name) for name in (*mtf.PLOTS, mth.PLOT_FILE)] + [txt, mqc] if os.path.exists(join(outdir, path))]  # fmt: skip
+    ) + [join(mtf.PLOT_DIR, name) for name in (*mtf.PLOTS, mth.PLOT_FILE)] + [txt, mqc]
+        if os.path.exists(join(outdir, path)) or (with_report and path in (txt, mqc))]  # fmt: skip
     return {"mags": mags, "files": files}
 
 
-def write_html(report, path, outdir):
-    """Write report.html at path, from its Jinja2 template: the run, its numbers
-    and tables, and its plots (see figures), which plotly.js draws once the
-    page has loaded it from its CDN (PLOTLY_JS); the outputs of the run that
-    are in its output directory, outdir, as links."""
-    import jinja2
+def _page(report, outdir, with_report=False):
+    """What report.html is written from, besides the report (see write_html):
+    its plots (see figures), its links (see _links), what the run read, which
+    its header names, and the quality classes and their colours, which
+    metaTOR's template reads."""
+    inputs = {"Map": report.sections["report"]["map"]}
+    if report.sections.get("run", {}).get("assembly"):
+        inputs["Assembly"] = report.sections["run"]["assembly"]
+    return {
+        "figures": figures(report),
+        "links": _links(outdir, report, with_report),
+        "inputs": inputs,
+        "qualities": QUALITIES,
+        "colours": QUALITY_COLOURS,
+    }
 
-    environment = jinja2.Environment(
-        loader=jinja2.PackageLoader("metator", "templates"),
-        autoescape=jinja2.select_autoescape(["html", "j2"]),
-        trim_blocks=True,
-        lstrip_blocks=True,
-        undefined=jinja2.StrictUndefined,
-    )
-    environment.filters["value"] = lambda value, key="": _text(key, value)
-    template = environment.get_template("report.html.j2")
-    tables = {name: _json_ready(table.to_dict(orient="records")) for name, table in report.tables.items()}
-    page = template.render(
-        report=report.sections,
-        tables=tables,
-        columns={name: list(table.columns) for name, table in report.tables.items()},
-        figures=_json_ready(figures(report)),
-        links=_links(outdir, report),
-        qualities=QUALITIES,
-        colours=QUALITY_COLOURS,
-        plotly_js=PLOTLY_JS,
-        format_version=FORMAT_VERSION,
-    )
-    with open(path, "w") as handle:
-        handle.write(page)
+
+def write_html(report, path, outdir):
+    """Write report.html at path, from its Jinja2 template, which extends the
+    base of chromokit's report kit: the run, its numbers and tables, and its
+    plots (see figures), which plotly.js draws once the page has loaded it
+    from its CDN (PLOTLY_JS); the outputs of the run that are in its output
+    directory, outdir, as links."""
+    kit.write_html(report, path, TOOL, **_page(report, outdir))
 
 
 def write_report(report, outdir):
     """Write the report of a run (see collect) in outdir (see the module's
     docstring), named after the run (see report_files): <name>.report.txt,
-    <name>.report_mqc.yaml and <name>.report.html, which replace files of
-    their names. The map is not read again: what the page links to is what
-    outdir holds as it is written.
+    <name>.report_mqc.yaml and <name>.report.html, last, which links to the
+    other two; they replace files of their names. The map is not read again:
+    what the page links to is what outdir holds as it is written.
 
     Returns
     -------
     list of str
         Their paths, in the order of REPORT_FILES."""
-    os.makedirs(outdir, exist_ok=True)
-    paths = [join(outdir, name) for name in report_files(report.sections["report"]["sample"])]
-    for path in paths:
-        if os.path.islink(path):
-            os.remove(path)
-    # report.html last, which links to the other two.
-    write_txt(report, paths[0])
-    write_mqc(report, paths[2])
-    write_html(report, paths[1], outdir)
-    return paths
+    return kit.write_report(report, outdir, TOOL, **_page(report, outdir, with_report=True))

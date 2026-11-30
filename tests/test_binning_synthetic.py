@@ -1869,7 +1869,7 @@ def _report_page(path, without=None):
     """What report.html shows of a run: its figures, and the outputs of the run
     that it links to (but those under without)."""
     page = Path(path).read_text()
-    (figures,) = re.findall(r'<script id="metator-figures" type="application/json">(.*?)</script>', page, re.S)
+    (figures,) = re.findall(r'<script id="cx-report-figures" type="application/json">(.*?)</script>', page, re.S)
     links = [link for link in re.findall(r'href="([^"#][^"]*)"', page) if not link.startswith("https://")]
     return json.loads(figures), sorted(link for link in links if without is None or not link.startswith(without))
 

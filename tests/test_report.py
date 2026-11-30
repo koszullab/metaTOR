@@ -20,6 +20,7 @@ import metator.metacool as mtmc
 import metator.network as mtn
 import metator.outputs as mto
 import metator.report as mtr
+from metator._report import format_value, json_ready
 from metator.cli import cli
 from tests import synthetic
 from tests.hdf5 import edit_metator_entry
@@ -149,7 +150,7 @@ def test_report_html(run):
     outputs of the run that are beside it."""
     page = (run["out"] / HTML).read_text()
     assert f'<script src="{mtr.PLOTLY_JS}"' in page and "{{" not in page and "{%" not in page
-    (figures,) = re.findall(r'<script id="metator-figures" type="application/json">(.*?)</script>', page, re.S)
+    (figures,) = re.findall(r'<script id="cx-report-figures" type="application/json">(.*?)</script>', page, re.S)
     figures = json.loads(figures, parse_constant=lambda name: pytest.fail(f"{name} in the figures"))
     assert set(figures) == {"plot-quality", "plot-classes", "plot-rounds", "plot-lengths", "plot-contigs", "plot-contacts",
                             "plot-heatmap", "plot-hosts"}  # fmt: skip
@@ -158,8 +159,8 @@ def test_report_html(run):
     # The lengths of the contigs, binned: a count per bin, of every contig.
     lengths = figures["plot-lengths"]["data"]
     assert sum(count or 0 for trace in lengths for count in trace["y"]) == len(_read(run)[0].contigs)
-    for element in re.findall(r'<div class="plot" id="([a-z-]+)" data-figure>', page):
-        assert element in figures
+    places = re.findall(r'<div class="cx-report__plot" id="([a-z-]+)" data-figure>', page)
+    assert places and all(place in figures for place in places)
     mc = _read(run)[0]
     for mag in mto.map_mags(mc):
         assert f"<td>{mag}</td>" in page and f'href="{os.path.join(mto.MAGS_DIR, mag)}.fa"' in page
@@ -177,7 +178,7 @@ def test_the_report_of_a_map_alone(run, tmp_path, run_cli):
     assert sorted(path.name for path in out.iterdir() if not path.name.endswith(".log")) == sorted([TXT, HTML, MQC])
     (log,) = logs(out, "report")
     assert re.fullmatch(r"sample\.metator_[0-9]{14}\.log", log.name)
-    assert "fasta" not in (out / HTML).read_text().split('<section id="files">')[1]
+    assert "fasta" not in (out / HTML).read_text().split('<section id="files"')[1]
     before = (out / TXT).read_text()
     with pytest.raises(ValueError):
         run_cli("report", run["map"], "-o", out)
@@ -326,7 +327,8 @@ def test_the_values_of_the_report():
     assert mtr._number("abc") is None and mtr._number(None) is None and mtr._number(" ") is None
     assert mtr._number(float("nan")) is None and mtr._number("0.5") == 0.5
     assert mtr._names(float("nan")) == [] and mtr._names("a,b") == ["a", "b"]
-    assert mtr._text("key", True) == "true" and mtr._text("key", np.bool_(False)) == "false"
-    assert mtr._text("share_pct", 12.345) == "12.35" and mtr._text("trans_contig_ratio", 1.0) == "1.0000"
+    # report.txt's values and the page's JSON are written by chromokit's report kit.
+    assert format_value("key", True) == "true" and format_value("key", np.bool_(False)) == "false"
+    assert format_value("share_pct", 12.345) == "12.35" and format_value("trans_contig_ratio", 1.0) == "1.0000"
     figures = {"a": np.array([1, 2]), "b": np.int64(3), "c": np.bool_(True), "d": float("inf"), "e": (np.float64(0.5),)}
-    assert mtr._json_ready(figures) == {"a": [1, 2], "b": 3, "c": True, "d": None, "e": [0.5]}
+    assert json_ready(figures) == {"a": [1, 2], "b": 3, "c": True, "d": None, "e": [0.5]}
