@@ -38,11 +38,16 @@ classifiers = [
 dependencies = [
     "igraph>=0.10.3",
     "biopython>=1.80",
-    "numpy",
-    "pandas",
+    # numpy, pandas and scipy: the floors of metacooler 0.4.0, which the
+    # bounds job passes with.
+    "numpy>=1.24",
+    "pandas>=2.0",
     "matplotlib>=3.9",
-    "scipy",
-    "micomplete",
+    "scipy>=1.10",
+    # The marker sets that metator.markers reads (share/Bact105.hmm...), which
+    # 0.1 lacks; 1.1.1, miComplete's last release, is what metator._micomplete
+    # patches.
+    "micomplete>=1.1.1",
     # Prodigal and HMMER for miComplete, in place of the programs (see
     # metator._micomplete).
     "pyrodigal>=3.0",
@@ -79,7 +84,10 @@ dev = [
     # reads and writes them through metacooler.
     "h5py>=3.8",
     "pre-commit>=4",
-    "pytest>=8",
+    # 9.1: caplog captures metaTOR's logger, which does not propagate; 9.1.0
+    # refuses the indirect parametrization of a parametrized fixture
+    # (tests/test_network_metacool.py), which 9.1.1 takes again.
+    "pytest>=9.1.1",
     "pytest-cov>=6",
     "ruff>=0.17.6",
     "ty>=0.0.38",

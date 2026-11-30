@@ -1200,7 +1200,10 @@ def test_mge_reassign_makes_genomes_of_the_mge_clusters(hosted_run, run_cli, log
         mges = after.loc[list(summary.BinName), column].to_numpy(float)
         np.testing.assert_allclose(mges, summary[column].to_numpy(float), rtol=1e-12, atol=0)
         assert after.loc[kept, column].isna().all()
-    missing = after.loc[list(summary.BinName), list(values.columns)].map(lambda value: value == "" or pd.isna(value))
+    # Column by column: DataFrame.map is pandas 2.1's, and metaTOR supports 2.0.
+    missing = after.loc[list(summary.BinName), list(values.columns)].apply(
+        lambda column: column.map(lambda value: value == "" or pd.isna(value))
+    )
     assert missing.all().all()
     _check_mge_round(mc, summary)
     # The clusters of the rounds are kept, but the genome of each, which

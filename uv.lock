@@ -2027,15 +2027,15 @@ requires-dist = [
     { name = "jinja2", specifier = ">=3.1" },
     { name = "matplotlib", specifier = ">=3.9" },
     { name = "metacooler", specifier = ">=0.4.0" },
-    { name = "micomplete" },
-    { name = "numpy" },
-    { name = "pandas" },
+    { name = "micomplete", specifier = ">=1.1.1" },
+    { name = "numpy", specifier = ">=1.24" },
+    { name = "pandas", specifier = ">=2.0" },
     { name = "pyhmmer", specifier = ">=0.10.11" },
     { name = "pyrodigal", specifier = ">=3.0" },
     { name = "pysam", specifier = ">=0.22" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rich-click", specifier = ">=1.9" },
-    { name = "scipy" },
+    { name = "scipy", specifier = ">=1.10" },
 ]
 
 [package.metadata.requires-dev]
@@ -2044,7 +2044,7 @@ dev = [
     { name = "diff-cover", specifier = ">=9" },
     { name = "h5py", specifier = ">=3.8" },
     { name = "pre-commit", specifier = ">=4" },
-    { name = "pytest", specifier = ">=8" },
+    { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-cov", specifier = ">=6" },
     { name = "ruff", specifier = ">=0.17.6" },
     { name = "ty", specifier = ">=0.0.38" },
