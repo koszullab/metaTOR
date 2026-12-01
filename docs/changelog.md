@@ -259,6 +259,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   and every write of it left the previous one behind: about 2 KB a run.
   metaTOR requires metacooler 0.5.1, which keeps the last 16 entries of each
   list and rewrites them in place.
+  ([#108](https://github.com/koszullab/metaTOR/pull/108))
 - `mge` refuses an unreadable `--mges` list before any work (it stopped with
   a traceback), and skips blank lines (`IndexError`).
 - `--depth` is read by contig name: a file in another order than the
