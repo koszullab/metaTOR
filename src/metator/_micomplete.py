@@ -27,6 +27,7 @@ Usage::
     python -m metator._micomplete <miComplete arguments>
 """
 
+import contextlib
 import functools
 import logging
 import os
@@ -154,10 +155,8 @@ def hmm_search(self):
     int:
         0, or 1 when the proteome holds no protein.
     """
-    try:
+    with contextlib.suppress(AttributeError):
         self.logger.log(logging.INFO, "Starting hmmsearch")
-    except AttributeError:
-        pass
     hmms = read_hmms(self.hmms)
     try:
         with pyhmmer.easel.SequenceFile(self.fasta, format="fasta", digital=True, alphabet=hmms[0].alphabet) as proteome:

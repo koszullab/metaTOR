@@ -4,15 +4,17 @@ site_url = "https://koszullab.github.io/metator/"
 site_description = "Bin metagenomes from their Hi-C contacts."
 site_author = "Romain Koszul Laboratory"
 copyright = "&copy; 2021-2026 Romain Koszul Laboratory"
-repo_url = "https://github.com/koszullab/metator"
-repo_name = "koszullab/metator"
+repo_url = "https://github.com/koszullab/metaTOR"
+repo_name = "koszullab/metaTOR"
 docs_dir = "docs"
 site_dir = "site"
-# chromokit's stylesheet first, then metaTOR's own (docs/stylesheets/site.css),
-# which wins.
+# chromokit's stylesheet first, then the repository's own
+# (docs/stylesheets/site.css), which wins.
 extra_css = ["stylesheets/chromokit.css", "stylesheets/site.css"]
 extra_javascript = ["javascripts/chromokit.js"]
 
+# In this order (CONVENTIONS.md § 8): Home; Getting started; Guides, one per
+# task; Reference; the project.
 nav = [
   { "Home" = "index.md" },
   { "Getting started" = [
@@ -43,17 +45,19 @@ nav = [
       { "Input and output" = "api/io.md" }
     ]}
   ]},
-  { "Contributing" = "contributing.md" },
-  { "Citing metaTOR" = "citation.md" },
-  { "Migrating to 2.0" = "migration.md" },
-  { "Changelog" = "changelog.md" }
+  { "The project" = [
+    { "Contributing" = "contributing.md" },
+    { "Citing metaTOR" = "citation.md" },
+    { "Migrating to 2.0" = "migration.md" },
+    { "Changelog" = "changelog.md" }
+  ]}
 ]
 
-# chromokit (https://github.com/js2264/chromokit): the header and the in-column
-# footer come from overrides/, the palette and the rest of the look from
-# docs/stylesheets/chromokit.css. Those are kit files, listed in chromokit.json:
-# `npx github:js2264/chromokit sync` updates them. Local changes go in
-# docs/stylesheets/site.css.
+# chromokit (https://github.com/js2264/chromokit): the header and the
+# in-column footer come from overrides/, the palette and the rest of the look
+# from docs/stylesheets/chromokit.css. They are kit files, listed in
+# chromokit.json: `npx github:js2264/chromokit sync` updates them, and local
+# changes go in docs/stylesheets/site.css.
 [project.theme]
 custom_dir = "overrides"
 logo = "assets/mark.svg"
@@ -72,8 +76,8 @@ features = [
   "content.tabs.link"
 ]
 
-# Light and dark follow the system until the header toggle picks one. The
-# colours come from chromokit, so `primary` and `accent` are "custom".
+# Light and dark follow the system until the header's toggle picks one. The
+# colours are chromokit's, so `primary` and `accent` are "custom".
 [[project.theme.palette]]
 media = "(prefers-color-scheme: light)"
 scheme = "default"
@@ -91,18 +95,18 @@ toggle.icon = "lucide/moon"
 toggle.name = "Switch to light mode"
 
 [project.extra]
-# Beside the name in the header and in every page's footer. bump-my-version
-# keeps it in step with the package (see [tool.bumpversion] in pyproject.toml).
+# Beside the name in the header and in every page's footer: bump-my-version
+# keeps it in step with the package (pyproject.toml, [tool.bumpversion]).
 release = "1.4.0"
 # The small word after the name ("" for none).
 kicker = "docs"
 
-# Zensical's default Markdown extensions (admonitions, tabs, attribute lists,
+# zensical's default Markdown extensions (admonitions, tabs, attribute lists,
 # icons, keys, Mermaid diagrams, highlighting with language classes) are what
 # the kit styles: declaring [project.markdown_extensions] would replace them.
 
-# The Python API pages: `::: metator.<module>` in docs/api/*.md. metaTOR's
-# docstrings follow the numpydoc layout.
+# The Python API pages: `::: metator.<module>` in docs/api/*.md, read
+# from the sources without importing them.
 [project.plugins.mkdocstrings.handlers.python]
 paths = ["src"]
 

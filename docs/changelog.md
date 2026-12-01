@@ -198,6 +198,11 @@ tools](other-tools.md) says what replaces each removed command. Below,
   `progress` on its iteration functions; `metator.log.duration`.
 - The documentation page [The end-to-end pipeline](end-to-end.md): from the
   reads to MAGs and MGE hosts, with MEGAHIT, hicstuff, geNomad and metaTOR.
+- Docker images for linux/arm64 too, tagged `X.Y.Z` beside `vX.Y.Z` and
+  `latest`. ([#106](https://github.com/koszullab/metaTOR/pull/106))
+- `CITATION.cff`, which GitHub shows as "Cite this repository": metaTOR, and
+  the Frontiers in Genetics 2019 paper to cite.
+  ([#106](https://github.com/koszullab/metaTOR/pull/106))
 
 ### Changed
 - The validation runs Prodigal and HMMER through pyrodigal and pyhmmer:
@@ -222,6 +227,29 @@ tools](other-tools.md) says what replaces each removed command. Below,
   and the CheckM curation scripts (`docs/example/scripts/`) are gone.
 - The documentation was trimmed: shorter pages, each fact said once.
 - Shorter numpy-style docstrings.
+- The page of the report, `<name>.report.html`, is in the look of
+  [chromokit](https://github.com/js2264/chromokit)'s report kit, which
+  writes the report: light or dark, as the system is, with a toggle. Its
+  numbers, tables, plots and links are those of 1.4.0's page;
+  `report.txt` (format 1) and `report_mqc.yaml` (id `metator`, the same
+  columns) are unchanged.
+  ([#106](https://github.com/koszullab/metaTOR/pull/106))
+- The package's metadata gives its license as an SPDX expression,
+  `GPL-3.0-or-later`, in place of a classifier.
+  ([#106](https://github.com/koszullab/metaTOR/pull/106))
+- Dependency floors, each the oldest version that metaTOR's tests pass
+  with: `micomplete>=1.1.1` (0.1 lacks the marker sets that `markers`
+  reads); `numpy>=1.24`, `pandas>=2.0` and `scipy>=1.10`, as metacooler
+  0.4.0 requires them. ([#106](https://github.com/koszullab/metaTOR/pull/106))
+- The documentation takes chromokit 0.2.1's look; its last pages are
+  grouped under *The project*.
+  ([#106](https://github.com/koszullab/metaTOR/pull/106))
+
+### Removed
+- The `docs` extra: `pip install metator[docs]` warns, and installs metaTOR
+  alone. The documentation's tools are a dependency group:
+  `uv run --only-group docs zensical serve`.
+  ([#106](https://github.com/koszullab/metaTOR/pull/106))
 
 ### Fixed
 - `mge` refuses an unreadable `--mges` list before any work (it stopped with
@@ -522,12 +550,12 @@ tools](other-tools.md) says what replaces each removed command. Below,
 
 ## [1.3.6] - 2025-02-21
 - Prepare for bioconda release.
-- Only rely on python `pypairix` package (installable from pip). 
-- Binaries are now put into `./bin` instead of `./external/artifacts/`. 
-- micomplete is now available from `bioconda`. 
+- Only rely on python `pypairix` package (installable from pip).
+- Binaries are now put into `./bin` instead of `./external/artifacts/`.
+- micomplete is now available from `bioconda`.
 
 ## [1.3.4] - 2025-02-19
-- Package now relies on `pyproject.toml` for build configuration with `hatch`. 
+- Package now relies on `pyproject.toml` for build configuration with `hatch`.
 - Binaries for `louvain` and `leiden` clustering algorithms are now embedded in the package.
 - Uses pre-commit hooks for code formatting and linting.
 - Fix deprecated Bio.SeqUtils.GC to Bio.SeqUtils.gc_fraction.
@@ -548,7 +576,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
 
 ## [1.3.0] - 2023-11-09
 - Merge MetaVIR (https://github.com/ABignaud/MetaVir) module to MetaTOR.
-- Automatic generation of the compressed and sorted pairs files in the main 
+- Automatic generation of the compressed and sorted pairs files in the main
 pipeline.
 - Correct QC issues with low-quality libraries.
 - Add a conda environment file.
@@ -565,7 +593,7 @@ pipeline.
 ## [1.2.5] - 2023-04-05
 - Remove recursive parallel which seems to failed in some case.
 - Correct bug of contigs data final bin value from multiple recursive steps.
-- Add exception to avoid error while mutliple metator are started from the same 
+- Add exception to avoid error while mutliple metator are started from the same
 working directory.
 
 ## [1.2.4] - 2023-04-04
@@ -586,7 +614,7 @@ working directory.
 - Remove the option to start with network file.
 - Allow parallel scaffolding at the end of the pipeline.
 - Force pairix index used in the contact map module.
-- Change pairs from option to arguments to handle easier multiple files as 
+- Change pairs from option to arguments to handle easier multiple files as
 arguments.
 - Debug scaffold module default parameters.
 - Update docs.
@@ -594,7 +622,7 @@ arguments.
 ## [1.2.0] - 2023-03-17
 - Remove the skip validation option.
 - Use miComplete instead of checkM for the recursive step.
-- Make multiple recursive step if necessary. 
+- Make multiple recursive step if necessary.
 - Sort pairs and do the scaffolding in the pipeline module.
 - Add QC, pairs and scaffold modules.
 - Correct pairs indexed loading.
@@ -672,7 +700,7 @@ Correct some minor issues:
 - Organize temporary folder.
 
 ## [1.0.3] - 2021-05-04
-  
+
 - Add clustering matrix in the output of the partition, validation and pipeline modules.
 - Add output files documentation.
 - Add codeco.

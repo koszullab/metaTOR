@@ -482,7 +482,8 @@ def test_network_digest_is_that_of_the_network(tmp_path, normalization):
         nan = weights.copy()
         nan[0] = np.nan
         payload = nan.copy()
-        payload.view(np.uint64)[0] |= 1
+        # A uint64 1: numpy 1.x makes a Python 1 an int64, which |= cannot cast.
+        payload.view(np.uint64)[0] |= np.uint64(1)
         assert np.isnan(payload[0]) and payload.tobytes() != nan.tobytes()
         assert mtn.network_digest(contacts, payload, names, normalization) == mtn.network_digest(
             contacts, nan, names, normalization

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# coding: utf-8
 
 """Basic logging setup for metator
 
@@ -15,7 +14,6 @@ removes...), are not shown: CURRENT_LOG_LEVEL shows them.
 
 import logging
 import logging.handlers
-
 
 CURRENT_LOG_LEVEL = logging.INFO
 

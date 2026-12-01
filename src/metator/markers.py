@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# coding: utf-8
 
 """The marker genes of the contigs of a .metacool map, as miComplete finds
 those of a bin: metator markers.

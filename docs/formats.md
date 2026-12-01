@@ -581,9 +581,13 @@ data:
 A page to open in a browser: the numbers and tables of the run, with links
 to the FASTA and cool files of the MAGs, the tables, the plots and the other
 two report files, when they are beside it (as `export` and `pipeline` write
-them). Its plots are drawn by [plotly.js](https://plotly.com/javascript/),
-loaded from its CDN (a pinned version): offline, the page shows only its
-numbers and tables.
+them). Its tables sort on a click, filter as you type and download as CSV.
+Its plots are drawn by [plotly.js](https://plotly.com/javascript/), loaded
+from its CDN (a pinned version): offline, the page shows only its numbers and
+tables. The page is in the look of
+[chromokit](https://github.com/js2264/chromokit)'s report kit, which writes
+the report's three files: light or dark, as the system is, until its toggle
+picks one.
 
 ## Logs
 

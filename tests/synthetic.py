@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import math
 import os
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -34,7 +34,7 @@ class MgeSpec:
     host: str
     gc: float
     abundance: float
-    contig_lengths: Tuple[int, ...]
+    contig_lengths: tuple[int, ...]
 
 
 @dataclass
@@ -63,8 +63,8 @@ class Molecule:
     abundance: float
     circular: bool
     seq: str
-    host: Optional[str] = None
-    contigs: List[Contig] = field(default_factory=list)
+    host: str | None = None
+    contigs: list[Contig] = field(default_factory=list)
 
     @property
     def length(self) -> int:
@@ -106,11 +106,11 @@ def cut_lengths(
     total: int,
     median: float,
     sigma: float,
-    bounds: Tuple[int, int],
-) -> List[int]:
+    bounds: tuple[int, int],
+) -> list[int]:
     """Cut ``total`` bp into log-normal lengths clipped to ``bounds``."""
     low, high = bounds
-    lengths: List[int] = []
+    lengths: list[int] = []
     remaining = total
     while remaining > 0:
         length = int(np.clip(rng.lognormal(math.log(median), sigma), low, high))
@@ -124,7 +124,7 @@ def cut_lengths(
 class Metagenome:
     """A simulated metaHiC experiment with its ground truth."""
 
-    def __init__(self, molecules: List[Molecule], contigs: List[Contig], pairs: pd.DataFrame):
+    def __init__(self, molecules: list[Molecule], contigs: list[Contig], pairs: pd.DataFrame):
         self.molecules = molecules
         self.contigs = contigs
         self.pairs = pairs
@@ -132,11 +132,11 @@ class Metagenome:
     # -- Truth -------------------------------------------------------------
 
     @property
-    def genomes(self) -> List[Molecule]:
+    def genomes(self) -> list[Molecule]:
         return [m for m in self.molecules if m.kind == "genome"]
 
     @property
-    def mges(self) -> List[Molecule]:
+    def mges(self) -> list[Molecule]:
         return [m for m in self.molecules if m.kind == "mge"]
 
     def molecule(self, name: str) -> Molecule:
@@ -167,13 +167,13 @@ class Metagenome:
         table.index.name = None
         return table.loc[[c.name for c in self.contigs]]
 
-    def genome_of(self) -> Dict[str, str]:
+    def genome_of(self) -> dict[str, str]:
         """Contig name -> source molecule name."""
         return {c.name: c.molecule for c in self.contigs}
 
     # -- Files -------------------------------------------------------------
 
-    def write_fasta(self, path, names: Optional[Sequence[str]] = None, width: int = 80) -> Path:
+    def write_fasta(self, path, names: Sequence[str] | None = None, width: int = 80) -> Path:
         """Write the assembly, or only the contigs ``names`` in that order."""
         by_name = {c.name: c for c in self.contigs}
         selected = [by_name[n] for n in names] if names is not None else self.contigs
@@ -211,7 +211,7 @@ class Metagenome:
         self.truth.to_csv(path, sep="\t", index=False)
         return Path(path)
 
-    def write_all(self, directory) -> Dict[str, Path]:
+    def write_all(self, directory) -> dict[str, Path]:
         """Write assembly, depth, pairs and truth in ``directory``."""
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
@@ -230,7 +230,7 @@ def make_metagenome(
     n_pairs: int = 60_000,
     contig_median: float = 10_000,
     contig_sigma: float = 0.7,
-    contig_bounds: Tuple[int, int] = (2_000, 40_000),
+    contig_bounds: tuple[int, int] = (2_000, 40_000),
     p_noise: float = 0.02,
     mge_host_share: float = 0.4,
     min_distance: int = 100,
@@ -243,7 +243,7 @@ def make_metagenome(
     """Simulate a metaHiC experiment on a mock community."""
     rng = np.random.default_rng(seed)
 
-    molecules: List[Molecule] = []
+    molecules: list[Molecule] = []
     for spec in genomes:
         seq = random_sequence(rng, spec.length, spec.gc)
         molecule = Molecule(spec.name, "genome", spec.gc, spec.abundance, spec.circular, seq)
@@ -267,7 +267,7 @@ def make_metagenome(
     return Metagenome(molecules, contigs, pairs)
 
 
-def _add_contigs(molecule: Molecule, lengths: List[int], rng: np.random.Generator, strands: str) -> None:
+def _add_contigs(molecule: Molecule, lengths: list[int], rng: np.random.Generator, strands: str) -> None:
     if strands not in ("random", "forward", "alternate"):
         raise ValueError(f"Unknown strands mode: {strands}")
     start = 0
@@ -418,9 +418,9 @@ MICOMPLETE_COLUMNS = [
 ]
 
 
-def read_fasta(path) -> Dict[str, str]:
+def read_fasta(path) -> dict[str, str]:
     """Minimal FASTA reader: name -> sequence."""
-    sequences: Dict[str, List[str]] = {}
+    sequences: dict[str, list[str]] = {}
     name = None
     with open(path) as fasta:
         for line in fasta:
@@ -433,14 +433,14 @@ def read_fasta(path) -> Dict[str, str]:
     return {name: "".join(parts) for name, parts in sequences.items()}
 
 
-def bin_quality(contig_names: Sequence[str], metagenome: Metagenome) -> Tuple[float, float]:
+def bin_quality(contig_names: Sequence[str], metagenome: Metagenome) -> tuple[float, float]:
     """Completeness and redundancy of a bin, as an oracle miComplete would see
     them: the completeness is the share of the best represented genome present
     in the bin, and every other genome present adds its share to the redundancy
     (two complete genomes: redundancy 2)."""
     truth = metagenome.truth
     genome_length = {g.name: g.length for g in metagenome.genomes}
-    present: Dict[str, int] = {}
+    present: dict[str, int] = {}
     for name in contig_names:
         row = truth.loc[name]
         if row["Kind"] == "genome":
@@ -451,7 +451,7 @@ def bin_quality(contig_names: Sequence[str], metagenome: Metagenome) -> Tuple[fl
     return shares[0], 1.0 + sum(shares[1:])
 
 
-def _nx(lengths: List[int], fraction: float) -> Tuple[int, int]:
+def _nx(lengths: list[int], fraction: float) -> tuple[int, int]:
     """Nx and Lx of contig lengths."""
     lengths = sorted(lengths, reverse=True)
     target, total = fraction * sum(lengths), 0
@@ -503,7 +503,7 @@ def write_micomplete_summary(fasta_dir, outfile, metagenome: Metagenome) -> pd.D
     return pd.DataFrame.from_dict(rows, orient="index", columns=MICOMPLETE_COLUMNS)
 
 
-def fake_micomplete(metagenome: Metagenome, calls: Optional[list] = None) -> Callable:
+def fake_micomplete(metagenome: Metagenome, calls: list | None = None) -> Callable:
     """A drop-in replacement of ``metator.validation.micomplete_quality``."""
 
     def micomplete_quality(fasta_dir, outfile, threads):
@@ -568,8 +568,8 @@ def contaminated_twice(metagenome: Metagenome) -> Callable:
 # -- Comparing a binning with the truth -------------------------------------
 
 
-def _codes(labels: Sequence) -> List[int]:
-    index: Dict = {}
+def _codes(labels: Sequence) -> list[int]:
+    index: dict = {}
     return [index.setdefault(label, len(index)) for label in labels]
 
 

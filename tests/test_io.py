@@ -5,9 +5,10 @@ import gzip
 import os
 import zipfile
 
-import metator.io as mio
 import pandas as pd
 import pytest
+
+import metator.io as mio
 
 
 def test_check_is_fasta(tmp_path):

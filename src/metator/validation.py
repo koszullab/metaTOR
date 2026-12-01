@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# coding: utf-8
 
 """Validates bins with miComplete, and partitions contaminated ones again.
 
@@ -19,12 +18,7 @@ output directory of the run (see metator.figures).
 """
 
 import gzip
-import metator.clusters as mtc
-import metator.figures as mtf
-import metator.io as mio
-import metator.partition as mtp
 import os
-import pandas as pd
 import shutil
 import subprocess as sp
 import sys
@@ -32,8 +26,15 @@ import tempfile
 import time
 from functools import partial
 from importlib.metadata import version
-from metator.log import duration, logger
 from os.path import join
+
+import pandas as pd
+
+import metator.clusters as mtc
+import metator.figures as mtf
+import metator.io as mio
+import metator.partition as mtp
+from metator.log import duration, logger
 
 # The fasta files of the bins that miComplete evaluates.
 FASTA_EXTENSIONS = (".fa", ".fasta", ".fna")
@@ -197,7 +198,7 @@ def give_results_info(bin_summary):
         ("Contaminated", "Contaminated potential MAGs"),
         ("Other", "Other clusters"),
     ):
-        logger.info("{0}: {1}\tTotal Size: {2}".format(label, *counts[quality]))
+        logger.info("{}: {}\tTotal Size: {}".format(label, *counts[quality]))
 
 
 def merge_micomplete(out_bact105, out_arch131, outfile):
@@ -221,12 +222,12 @@ def merge_micomplete(out_bact105, out_arch131, outfile):
         out.write("## miComplete\n")
         out.write(f"## v{version('micomplete')}\n")
         out.write("## Weights: Bact105 and Arch131\n")
-        out.write("Name\t{0}\tMarkers\n".format("\t".join(list(arch131.columns))))
+        out.write("Name\t{}\tMarkers\n".format("\t".join(list(arch131.columns))))
         for bin_id in bact105.index:
             if bact105.loc[bin_id, "Weighted completeness"] >= arch131.loc[bin_id, "Weighted completeness"]:
-                out.write("{0}\t{1}\tBacteria\n".format(bin_id, "\t".join(map(str, list(bact105.loc[bin_id])))))
+                out.write("{}\t{}\tBacteria\n".format(bin_id, "\t".join(map(str, list(bact105.loc[bin_id])))))
             else:
-                out.write("{0}\t{1}\tArchaea\n".format(bin_id, "\t".join(map(str, list(arch131.loc[bin_id])))))
+                out.write("{}\t{}\tArchaea\n".format(bin_id, "\t".join(map(str, list(arch131.loc[bin_id])))))
 
 
 def micomplete_compare_bins(
@@ -568,7 +569,7 @@ def recursive_clustering(
             or contamination
         )
 
-        logger.debug("Recursive step for {0} is done.".format(bin_id))
+        logger.debug(f"Recursive step for {bin_id} is done.")
 
     return contamination, contigs_data, parent_dict, groups
 
@@ -595,10 +596,8 @@ def contaminated_bins(bin_summary):
             completness = float(bin_summary[bin_id]["Weighted completeness"])
             conta = float(bin_summary[bin_id]["Weighted redundancy"])
             recursive = bin_summary[bin_id]["recursive"]
-            if recursive:
-                if completness >= 0.33:
-                    if (conta - 1) / completness >= 0.05:
-                        bin_ids.append(bin_id)
+            if recursive and completness >= 0.33 and (conta - 1) / completness >= 0.05:
+                bin_ids.append(bin_id)
         except KeyError:
             continue
     return bin_ids
@@ -660,7 +659,7 @@ def recursive_clustering_worker(
         Resolution parameter of Leiden algorithm.
     contigs_data : pandas.DataFrame
         The contig data of the partition, with the recursive bins so far."""
-    logger.debug("Cluster in progress: {0}".format(bin_id))
+    logger.debug(f"Cluster in progress: {bin_id}")
 
     # Extract contigs
     list_contigs = bin_contig_ids(bin_id, contigs_data)
@@ -675,7 +674,7 @@ def recursive_clustering_worker(
         iterations,
         resolution_parameter,
     )
-    logger.debug("Output partition done for {0}.".format(bin_id))
+    logger.debug(f"Output partition done for {bin_id}.")
 
     return output_partition
 

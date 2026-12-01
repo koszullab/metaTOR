@@ -36,11 +36,12 @@ bwa) separately. metaTOR can also make the map from pairs or BAM files: see
 
 ## With Docker
 
-Images are published to the GitHub Container Registry for each release:
+Images are published to the GitHub Container Registry for each release,
+for linux/amd64 and linux/arm64:
 
 ```bash
 docker pull ghcr.io/koszullab/metator:latest
-docker pull ghcr.io/koszullab/metator:v<version>
+docker pull ghcr.io/koszullab/metator:<version>     # or v<version>, as before 2.0
 ```
 
 ## Development version
@@ -54,9 +55,10 @@ uv sync
 uv run metator --help
 ```
 
-`uv sync --extra docs` adds the tools that build this documentation; see
-[Contributing](contributing.md).
+`uv run --only-group docs zensical serve` builds and serves this
+documentation; see [Contributing](contributing.md).
 
 ## Licence
 
-metaTOR is distributed under the GNU General Public License v3 (GPLv3).
+metaTOR is distributed under the GNU General Public License, version 3 or
+later (GPL-3.0-or-later).

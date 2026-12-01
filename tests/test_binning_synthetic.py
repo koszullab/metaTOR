@@ -29,9 +29,10 @@ import metator.report as mtr
 import metator.validation as mtv
 from metator.version import __version__
 from tests import alignments, synthetic
+from tests.ansi import squeezed
 from tests.hdf5 import walk
-from tests.maps import contig_map, pairs_map
 from tests.logs import logs
+from tests.maps import contig_map, pairs_map
 
 NORMALIZATIONS = ["None", "abundance", "length", "RS", "empirical_hit", "theoritical_hit"]
 
@@ -1869,7 +1870,7 @@ def _report_page(path, without=None):
     """What report.html shows of a run: its figures, and the outputs of the run
     that it links to (but those under without)."""
     page = Path(path).read_text()
-    (figures,) = re.findall(r'<script id="metator-figures" type="application/json">(.*?)</script>', page, re.S)
+    (figures,) = re.findall(r'<script id="cx-report-figures" type="application/json">(.*?)</script>', page, re.S)
     links = [link for link in re.findall(r'href="([^"#][^"]*)"', page) if not link.startswith("https://")]
     return json.loads(figures), sorted(link for link in links if without is None or not link.startswith(without))
 
@@ -1991,7 +1992,7 @@ def test_export_refusals(case, metagenome_inputs, tmp_path, run_cli):
     assembly = metagenome_inputs["assembly"]
     if case == "a tmpdir in cool":
         result = run_cli("export", metacool, "-o", out, "-T", out / "cool" / "tmp", exit_code=2)
-        assert f"is in {out / 'cool'}, which the run makes anew" in " ".join(result.output.replace("│", " ").split())
+        assert squeezed(f"is in {out / 'cool'}, which the run makes anew") in squeezed(result.output)
         assert not out.exists()
         return
     kept = []

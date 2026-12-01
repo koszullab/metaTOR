@@ -22,6 +22,7 @@ import metator.io as mio
 import metator.metacool as mtmc
 import metator.report as mtr
 from metator.version import __version__
+from tests.ansi import squeezed
 from tests.locks import described, held_lock, killed_lock, lock_file, refusal
 from tests.logs import logs
 
@@ -1349,6 +1350,20 @@ def test_pipeline_metacool_from_a_map_metacooler_failure(error, stub_pipeline, t
     assert logged.count("ERROR ::") == 1
 
 
+def _locks_name_this_machine(metacool):
+    """Whether metacooler's own locks name this machine beyond its host name: its
+    machine id or the PID namespace of their process, which Linux has, and
+    macOS neither. Where they do, a lock that names neither cannot be checked
+    (see _lock); where they do not, a lock of this host is checked by its pid.
+    Asked of metacooler: what the lock of the map metacool, which it takes and
+    releases, says."""
+    import metacooler
+
+    with metacooler.lock(metacool):
+        holder = json.loads(lock_file(metacool).read_text())
+    return holder.get("machine_id") is not None or holder.get("pid_ns") is not None
+
+
 def _map_run(metacool, tmp_path, *options):
     """The arguments of a pipeline run from the map metacool."""
     out = tmp_path / "out"
@@ -1358,9 +1373,10 @@ def _map_run(metacool, tmp_path, *options):
 def _lock(metacool, pid, host=None, start="2026-11-18T10:00:00+0000"):
     """A lock file of the map metacool that names a process pid of host (this host
     by default), but not the machine and the PID namespace where it runs, which
-    metacooler's locks name: metacooler cannot check it (as a lock of another
-    host, or one that metaTOR wrote before its map writes went through
-    metacooler), and never takes it over."""
+    metacooler's locks name where the machine has them (Linux): metacooler
+    cannot check it there (as a lock of another host, or one that metaTOR wrote
+    before its map writes went through metacooler), and never takes it over
+    (see _locks_name_this_machine)."""
     import socket
 
     holder = {"pid": pid, "host": host or socket.gethostname(), "start": start, "command": "metator pipeline",
@@ -1671,7 +1687,10 @@ def test_pipeline_from_a_map_refused_with_a_lock_it_cannot_check(holder, stub_pi
     process of another host; one that does not name the machine and the PID
     namespace of its process (as metaTOR's own locks did, before its map writes
     went through metacooler), even of a process that is gone; or one that says
-    nothing readable (not JSON, or JSON but not an object)."""
+    nothing readable (not JSON, or JSON but not an object). Where metacooler's
+    locks name neither (macOS, which has no machine id or PID namespaces), it
+    checks a lock of this host by its pid: that of a process that is gone is
+    stale, and the run takes it over."""
     import subprocess
 
     metacool = _contig_map(tmp_path / "input.metacool")
@@ -1683,7 +1702,12 @@ def test_pipeline_from_a_map_refused_with_a_lock_it_cannot_check(holder, stub_pi
     else:
         gone = subprocess.Popen([sys.executable, "-c", "pass"])
         gone.wait()
+        named = _locks_name_this_machine(metacool)
         _lock(metacool, 1, host="elsewhere") if holder == "another host" else _lock(metacool, gone.pid)
+        if holder == "no machine named" and not named:
+            run_cli("pipeline", *_map_run(metacool, tmp_path, "--inplace"))
+            assert not lock.exists()
+            return
         reason = refusal(metacool, json.loads(lock.read_text()))
         assert "a process this host cannot check" in reason
     with pytest.raises(mtmc.MetacoolError, match=f"^{re.escape(reason)} Or write this run's map elsewhere"):
@@ -2727,10 +2751,7 @@ def test_the_map_of_the_run_is_no_earlier_output(command, stub_pipeline, tmp_pat
     out = tmp_path / "out"
     (out / "final_bin").mkdir(parents=True)
     metacool = _contig_map(out / "final_bin" / "network.metacool", network=True, partition=True)
-    if command == "validation":
-        args = _step_run("validation", metacool, tmp_path)
-    else:
-        args = _map_run(metacool, tmp_path)
+    args = _step_run("validation", metacool, tmp_path) if command == "validation" else _map_run(metacool, tmp_path)
     run_cli(command, *args)
     assert (out / "fasta" / "mags_with-mges").is_dir()
 
@@ -2782,7 +2803,7 @@ def test_tmpdir_in_the_clusters_refused(command, where, stub_pipeline, tmp_path,
         else "which the run makes anew (-F replaces an earlier one)"
     )
     message = f"Invalid value for '-T' / '--tmpdir': {tmpdir} is in {clusters}, {where}: give a temporary directory outside it."
-    assert message in " ".join(result.output.replace("│", " ").split())
+    assert squeezed(message) in squeezed(result.output)
     assert all(path.exists() for path in earlier)
     assert sorted(path.relative_to(tmp_path) for path in tmp_path.rglob("*")) == before
     assert not stub_pipeline
@@ -2808,7 +2829,7 @@ def test_tmpdir_in_an_output_of_the_pipeline_refused(directory, mges, stub_pipel
         f"Invalid value for '-T' / '--tmpdir': {tmpdir} is in {out / directory}, which the run makes anew (-F replaces "
         "an earlier one): give a temporary directory outside it."
     )
-    assert message in " ".join(result.output.replace("│", " ").split())
+    assert squeezed(message) in squeezed(result.output)
     assert not out.exists() and not stub_pipeline
 
 

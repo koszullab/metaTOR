@@ -1,12 +1,14 @@
 # Test for validation module
 
-import metator.io as mio
-import metator.validation as mtv
+import os
+import pickle
+
 import numpy as np
 import pandas as pd
-import pickle
 import pytest
-import os
+
+import metator.io as mio
+import metator.validation as mtv
 
 threads = 8
 arch_output = "tests_data/outdir_validation/tmp_micomplete/arch131.tsv"
@@ -26,9 +28,8 @@ contigs_data["Recursive_cluster_ID"] = f"{0:05d}"
 contigs_data["Recursive_cluster_contigs"] = pd.Series("-", index=contigs_data.index, dtype=object)
 contigs_data["Recursive_cluster_size"] = pd.Series("-", index=contigs_data.index, dtype=object)
 network = pd.read_csv("tests_data/outdir_validation/network.txt", sep="\t", header=None, names=["contig1", "contig2", "weight"])
-fileObj = open("tests_data/outdir_validation/recursive_bins.obj", "rb")
-recursive_bins = pickle.load(fileObj)
-fileObj.close()
+with open("tests_data/outdir_validation/recursive_bins.obj", "rb") as fileObj:
+    recursive_bins = pickle.load(fileObj)
 
 
 def test_get_bin_coverage():
@@ -89,7 +90,8 @@ def test_micomplete_compare_bins_keeps_parent_over_worse_children(tmp_path):
 
 def _two_bins(directory, contigs=40):
     """Two FASTA bins of the first contigs of tests_data/assembly.fa."""
-    records = open("tests_data/assembly.fa").read().split(">")[1:]
+    with open("tests_data/assembly.fa") as assembly:
+        records = assembly.read().split(">")[1:]
     directory.mkdir()
     for i, name in enumerate(["MetaTOR_00001_00000", "MetaTOR_00002_00000"]):
         part = records[i * contigs : (i + 1) * contigs]

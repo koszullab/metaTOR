@@ -1,13 +1,23 @@
+# CONVENTIONS.md § 5. ruff's rev is the ruff of uv.lock: CI's lint job fails when they differ.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
-      - id: check-yaml
-      - id: end-of-file-fixer
+      # metaTOR's own: the test data stay as their tools wrote them (a trailing
+      # tab is the empty last field of miComplete's tables).
       - id: trailing-whitespace
+        exclude: ^tests_data/
+      - id: end-of-file-fixer
+        exclude: ^tests_data/
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: debug-statements
+      - id: check-added-large-files
+        args: [--maxkb=5000]
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    # Keep in step with the ruff version in uv.lock.
-    rev: v0.17.4
+    rev: v0.17.6
     hooks:
       - id: ruff-check
         args: [--fix]

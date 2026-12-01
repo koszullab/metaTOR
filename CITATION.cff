@@ -1,0 +1,41 @@
+# GitHub shows this file as "Cite this repository", and Zenodo reads it for
+# each release (CONVENTIONS.md § 17). bump-my-version updates version and
+# date-released.
+cff-version: 1.2.0
+message: "If you use metaTOR, please cite it as below."
+type: software
+title: "metaTOR"
+abstract: "A pipeline for binning metagenomic datasets from metaHiC data."
+version: "1.4.0"
+date-released: "2026-11-17"
+license: "GPL-3.0-or-later"
+repository-code: "https://github.com/koszullab/metaTOR"
+url: "https://koszullab.github.io/metator/"
+keywords:
+  - "metagenomics"
+  - "bioinformatics"
+  - "hi-c"
+authors:
+  - family-names: "Bignaud"
+    given-names: "Amaury"
+  - family-names: "Serizay"
+    given-names: "Jacques"
+preferred-citation:
+  type: article
+  title: "MetaTOR: A Computational Pipeline to Recover High-Quality Metagenomic Bins From Mammalian Gut Proximity-Ligation (meta3C) Libraries"
+  journal: "Frontiers in Genetics"
+  year: 2019
+  volume: 10
+  start: 753
+  doi: "10.3389/fgene.2019.00753"
+  authors:
+    - family-names: "Baudry"
+      given-names: "Lyam"
+    - family-names: "Foutel-Rodier"
+      given-names: "Théo"
+    - family-names: "Thierry"
+      given-names: "Agnès"
+    - family-names: "Koszul"
+      given-names: "Romain"
+    - family-names: "Marbouty"
+      given-names: "Martial"

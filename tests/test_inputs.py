@@ -19,8 +19,8 @@ import metator.inputs as mti
 import metator.metacool as mtmc
 import metator.network as mtn
 from tests import alignments
-from tests.maps import contig_map
 from tests.logs import logs
+from tests.maps import contig_map
 
 TESTS_DATA = Path(__file__).resolve().parents[1] / "tests_data"
 

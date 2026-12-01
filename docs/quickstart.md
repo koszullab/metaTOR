@@ -178,8 +178,8 @@ clusters = pd.read_csv("binning/tables/cluster_summary.txt", sep="\t", index_col
 contigs = pd.read_csv("binning/tables/contig_data_final.txt", sep="\t", index_col="Name", dtype={"Name": str})
 
 mc = metacooler.MetaCooler("binning/sample.metacool")
-mc.genomes   # one row per cluster, and __unbinned__, with the columns of cluster_summary.txt
-mc.contigs   # one row per contig: GC content, hits, coverage, restriction sites
+mc.genomes  # one row per cluster, and __unbinned__, with the columns of cluster_summary.txt
+mc.contigs  # one row per contig: GC content, hits, coverage, restriction sites
 ```
 
 ## Next steps

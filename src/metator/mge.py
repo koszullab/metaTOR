@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# coding: utf-8
 
 """Cluster the contigs of a .metacool map that are mobile genetic elements.
 
@@ -10,10 +9,9 @@ between reads at least 1001 bp apart.
 
 import numpy as np
 import pandas as pd
-from metator.log import logger
-from typing import List, Tuple
 
 import metator.metacool as mtmc
+from metator.log import logger
 
 # The contacts within a contig that mge counts: those of reads more than
 # 1 kb apart, closer ones saying nothing about the element. metacooler's
@@ -291,7 +289,7 @@ def generate_bin_summary(contigs_data: "pd.DataFrame", mge_bins: dict) -> "pd.Da
     summary = pd.DataFrame(cols, index=list(mge_bins))
     contigs_data = contigs_data.set_index("Name", drop=False)
     # Iterates on the bins to fill the table.
-    for bin_id in mge_bins.keys():
+    for bin_id in mge_bins:
         summary.loc[bin_id, "BinName"] = f"MetaTOR_MGE_{bin_id:05d}"
         contigs = mge_bins[bin_id]["Contigs"]
         summary.loc[bin_id, "ContigsNumber"] = int(f"{len(contigs):1d}")
@@ -310,10 +308,10 @@ def generate_bin_summary(contigs_data: "pd.DataFrame", mge_bins: dict) -> "pd.Da
 
 def mge_binning(
     metacool: str,
-    mges_list: List[str],
+    mges_list: list[str],
     threshold_bin: float = 0.8,
     random: bool = False,
-) -> Tuple[pd.DataFrame, dict]:
+) -> tuple[pd.DataFrame, dict]:
     """Main function to cluster the MGE contigs of a map.
 
     Parameters
@@ -407,7 +405,7 @@ def write_mges_fasta(metacool, assembly, mge_bins, out_dir, temp_dir=None):
     logger.info(f"{len(groups)} clusters have been extracted, each as its contigs and stitched: {out_dir}")
 
 
-def resolve_matrix(mat: "np.ndarray", threshold: float = 0.8) -> List[Tuple]:
+def resolve_matrix(mat: "np.ndarray", threshold: float = 0.8) -> list[tuple]:
     """Main function to bin mges contigs.
 
     Contacts are divided by the geometric mean of the intra-contig contacts
@@ -485,7 +483,7 @@ def resolve_matrix(mat: "np.ndarray", threshold: float = 0.8) -> List[Tuple]:
 
 def shuffle_mge_bins(
     mges_data: pd.DataFrame,
-) -> Tuple[pd.DataFrame, dict]:
+) -> tuple[pd.DataFrame, dict]:
     """Function to shuffle id to imitate a random binning with the same bins
     distribution as the one created by Metator MGE.
 
@@ -519,7 +517,7 @@ def shuffle_mge_bins(
     return mges_data, mges_bins
 
 
-def update_mge_data(mges_data: pd.DataFrame, bins: List[Tuple]) -> Tuple[pd.DataFrame, dict]:
+def update_mge_data(mges_data: pd.DataFrame, bins: list[tuple]) -> tuple[pd.DataFrame, dict]:
     """Function to update the mge bins data.
 
     Parameters

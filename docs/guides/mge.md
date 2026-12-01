@@ -90,8 +90,8 @@ import metacooler
 
 mc = metacooler.MetaCooler("binning/sample.metacool")
 mc.clusters[mc.clusters["round"] == "mge"]  # one row per MGE cluster
-mc.cluster_members("mge")                   # their contigs, in map order
-mc.metadata["metator"]["mge"]               # the run
+mc.cluster_members("mge")  # their contigs, in map order
+mc.metadata["metator"]["mge"]  # the run
 ```
 
 - `metator dump` writes the round `mge` (and `mge_random`) in
@@ -221,8 +221,8 @@ import metacooler
 mc = metacooler.MetaCooler("binning/sample.metacool")
 mge = mc.clusters[mc.clusters["round"] == "mge"]
 mge[["name", "n_hosts", "hosts", "host_shares"]]  # the hosts of each MGE cluster
-mc.genomes[["name", "n_mges", "mges"]]              # the MGE clusters of each MAG
-mc.metadata["metator"]["host"]                      # the run
+mc.genomes[["name", "n_mges", "mges"]]  # the MGE clusters of each MAG
+mc.metadata["metator"]["host"]  # the run
 ```
 
 `metator dump` writes the hosts of each MGE cluster in `clusters.txt`, and

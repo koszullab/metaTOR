@@ -1,48 +1,53 @@
 [build-system]
-requires = ["hatchling"]
+# 1.27 is the first hatchling that writes PEP 639 license metadata.
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "metator"
+# The version is __version__ in src/metator/version.py (CONVENTIONS.md § 2).
 dynamic = ["version"]
 description = "A pipeline for binning metagenomic datasets from metaHiC data."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "GNU General Public License v3 (GPLv3)" }
-
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 authors = [
-    {name = "Amaury Bignaud", email = "amaury.bignaud@pasteur.fr"}, 
-    {name = "Jacques Serizay", email = "jacques.serizay@pasteur.fr"},
+    { name = "Amaury Bignaud", email = "amaury.bignaud@pasteur.fr" },
+    { name = "Jacques Serizay", email = "jacques.serizay@pasteur.fr" },
 ]
-keywords = [
-    "metagenomics",
-    "bioinformatics"
+maintainers = [
+    { name = "Jacques Serizay", email = "jacques.serizay@pasteur.fr" },
 ]
+keywords = ["metagenomics", "bioinformatics", "hi-c"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
-    "Programming Language :: Python",
-    "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Bio-Informatics",
-    "Topic :: Scientific/Engineering :: Visualization",
-    "Operating System :: Unix",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
 ]
+# Every runtime dependency has a floor, and every floor a reason, the oldest
+# version the bounds job passes with (CONVENTIONS.md § 3).
 dependencies = [
     "igraph>=0.10.3",
     "biopython>=1.80",
-    "numpy",
-    "pandas",
+    # numpy, pandas and scipy: the floors of metacooler 0.4.0, which the
+    # bounds job passes with.
+    "numpy>=1.24",
+    "pandas>=2.0",
     "matplotlib>=3.9",
-    "scipy",
-    "micomplete",
+    "scipy>=1.10",
+    # The marker sets that metator.markers reads (share/Bact105.hmm...), which
+    # 0.1 lacks; 1.1.1, miComplete's last release, is what metator._micomplete
+    # patches.
+    "micomplete>=1.1.1",
     # Prodigal and HMMER for miComplete, in place of the programs (see
     # metator._micomplete).
     "pyrodigal>=3.0",
@@ -67,32 +72,37 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The documentation site (docs/, zensical.toml): `uv sync --extra docs`, then
-# `uv run zensical serve`.
+# Optional runtime features only, never tools (CONVENTIONS.md § 2).
+
+[dependency-groups]
+# Never published (CONVENTIONS.md § 2): `uv sync` installs dev, and
+# `uv run --only-group docs …` the docs alone.
+dev = [
+    "bump-my-version>=1.2",
+    "diff-cover>=9",
+    # The tests read maps object by object (tests/hdf5.py); metaTOR itself
+    # reads and writes them through metacooler.
+    "h5py>=3.8",
+    "pre-commit>=4",
+    # 9.1: caplog captures metaTOR's logger, which does not propagate; 9.1.0
+    # refuses the indirect parametrization of a parametrized fixture
+    # (tests/test_network_metacool.py), which 9.1.1 takes again.
+    "pytest>=9.1.1",
+    "pytest-cov>=6",
+    "ruff>=0.17.6",
+    "ty>=0.0.38",
+]
 docs = [
     "zensical>=0.0.43",
     "mkdocstrings[python]>=0.25",
 ]
 
-[dependency-groups]
-# Installed by `uv sync`; never published as package metadata.
-dev = [
-    "bump-my-version>=0.28",
-    "pre-commit>=3",
-    "pytest>=8",
-    "pytest-cov>=5",
-    # The tests read maps object by object (tests/hdf5.py); metaTOR itself
-    # reads and writes them through metacooler.
-    "h5py>=3.8",
-    "ruff>=0.8",
-    "ty>=0.0.38",
-]
-
 [project.urls]
-homepage = "https://github.com/koszullab/metator"
-documentation = "https://koszullab.github.io/metator"
-repository = "https://github.com/koszullab/metator"
-changelog = "https://koszullab.github.io/metator/changelog/"
+Homepage = "https://github.com/koszullab/metaTOR"
+Documentation = "https://koszullab.github.io/metator/"
+Repository = "https://github.com/koszullab/metaTOR"
+Changelog = "https://koszullab.github.io/metator/changelog/"
+Issues = "https://github.com/koszullab/metaTOR/issues"
 
 [project.scripts]
 metator = "metator.cli:cli"
@@ -100,61 +110,77 @@ metator = "metator.cli:cli"
 [tool.hatch.version]
 path = "src/metator/version.py"
 
+[tool.hatch.build.targets.wheel]
+packages = ["src/metator"]
+
 [tool.hatch.build.targets.sdist]
-# Keep the source distribution small: the test data and documentation images
-# live in the repository only.
+# The sources, the tests and their data, README, LICENSE, CITATION.cff and the
+# changelog: what packagers build and test from. Repository tooling and media
+# stay out.
 exclude = [
     "/.github",
-    "/tests_data",
+    "/uv.lock",
+    "/.pre-commit-config.yaml",
+    "/Makefile",
+    "/AGENTS.md",
+    "/benchmarks",
     "/docs/images",
+    # tests_data/ is 28 MB; the tests run from a clone
+    "/tests_data",
 ]
+
+[tool.uv]
+# uv notices a new version in src/metator/version.py (CONVENTIONS.md § 2).
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/metator/version.py" }]
 
 [tool.ruff]
 line-length = 130
-src = ["src"]
-exclude = [
-    "bench/*",
-    ".venv",
-    "__main__.py",
+target-version = "py310"
+# chromokit's report kit, linted and formatted in chromokit.
+extend-exclude = ["src/metator/_report"]
+
+[tool.ruff.lint]
+# An explicit list, so that upgrading ruff never changes the rules.
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF"]
+ignore = [
+    "E501",  # the formatter wraps code; long strings and docstrings are allowed
 ]
-# E501: ruff format wraps the code; long strings and docstrings are allowed.
-lint.ignore = ["E402", "E501", "I001"]
-# An explicit list: ruff upgrades must not change the rule set.
-lint.select = [
-    "B",  # bugbear
-    "E",  # style errors
-    "F",  # pyflakes
-    "I",  # isort
-    "RUF", # ruff-specific rules
-    # "UP", # pyupgrade
-    "W",  # style  warnings
-]
-lint.isort.known-first-party = ["metator"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ty.src]
+# chromokit's report kit, type-checked in chromokit.
+exclude = ["src/metator/_report"]
 
 [tool.pytest.ini_options]
-minversion = "7"
-log_cli_level = "INFO"
+minversion = "8"
+testpaths = ["tests"]
 xfail_strict = true
 addopts = [
     "-ra",
     "--strict-config",
     "--strict-markers",
     "--cov=metator",
-    "--cov-config=pyproject.toml",
     "--cov-report=term-missing",
-    "--cov-report=html",
     "--cov-report=xml",
+    # metaTOR's own: coverage's settings below, and its report as a page too
+    # (htmlcov/index.html).
+    "--cov-config=pyproject.toml",
+    "--cov-report=html",
 ]
+# metaTOR's own: the live log (pytest -o log_cli=true) at INFO, and no
+# PendingDeprecationWarning in the summary.
+log_cli_level = "INFO"
 filterwarnings = ["ignore::PendingDeprecationWarning"]
-testpaths = ["tests"]
 
 [tool.coverage.run]
 source = ["src/metator"]
 # Measure the Python subprocesses too: miComplete runs as
 # `python -m metator._micomplete` (needs coverage >= 7.10).
 patch = ["subprocess"]
-
-omit = []
+# chromokit's report kit is tested in chromokit.
+omit = ["*/metator/_report/*"]
 
 [tool.coverage.report]
 exclude_lines = [
@@ -185,7 +211,18 @@ search = 'release = "{current_version}"'
 replace = 'release = "{new_version}"'
 
 [[tool.bumpversion.files]]
-# Promote the "Unreleased" entries to a dated section and open a fresh one.
+# The Unreleased entries become this version's section, under a fresh Unreleased.
 filename = "docs/changelog.md"
 search = "## Unreleased"
 replace = "## Unreleased\n\n## [{new_version}] - {now:%Y-%m-%d}"
+
+[[tool.bumpversion.files]]
+filename = "CITATION.cff"
+search = 'version: "{current_version}"'
+replace = 'version: "{new_version}"'
+
+[[tool.bumpversion.files]]
+filename = "CITATION.cff"
+regex = true
+search = 'date-released: "\d{{4}}-\d{{2}}-\d{{2}}"'
+replace = 'date-released: "{now:%Y-%m-%d}"'
