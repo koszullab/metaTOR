@@ -199,9 +199,10 @@ tools](other-tools.md) says what replaces each removed command. Below,
 - The documentation page [The end-to-end pipeline](end-to-end.md): from the
   reads to MAGs and MGE hosts, with MEGAHIT, hicstuff, geNomad and metaTOR.
 - Docker images for linux/arm64 too, tagged `X.Y.Z` beside `vX.Y.Z` and
-  `latest`.
+  `latest`. ([#106](https://github.com/koszullab/metaTOR/pull/106))
 - `CITATION.cff`, which GitHub shows as "Cite this repository": metaTOR, and
   the Frontiers in Genetics 2019 paper to cite.
+  ([#106](https://github.com/koszullab/metaTOR/pull/106))
 
 ### Changed
 - The validation runs Prodigal and HMMER through pyrodigal and pyhmmer:
@@ -232,19 +233,23 @@ tools](other-tools.md) says what replaces each removed command. Below,
   numbers, tables, plots and links are those of 1.4.0's page;
   `report.txt` (format 1) and `report_mqc.yaml` (id `metator`, the same
   columns) are unchanged.
+  ([#106](https://github.com/koszullab/metaTOR/pull/106))
 - The package's metadata gives its license as an SPDX expression,
   `GPL-3.0-or-later`, in place of a classifier.
+  ([#106](https://github.com/koszullab/metaTOR/pull/106))
 - Dependency floors, each the oldest version that metaTOR's tests pass
   with: `micomplete>=1.1.1` (0.1 lacks the marker sets that `markers`
   reads); `numpy>=1.24`, `pandas>=2.0` and `scipy>=1.10`, as metacooler
-  0.4.0 requires them.
+  0.4.0 requires them. ([#106](https://github.com/koszullab/metaTOR/pull/106))
 - The documentation takes chromokit 0.2.1's look; its last pages are
   grouped under *The project*.
+  ([#106](https://github.com/koszullab/metaTOR/pull/106))
 
 ### Removed
 - The `docs` extra: `pip install metator[docs]` warns, and installs metaTOR
   alone. The documentation's tools are a dependency group:
   `uv run --only-group docs zensical serve`.
+  ([#106](https://github.com/koszullab/metaTOR/pull/106))
 
 ### Fixed
 - `mge` refuses an unreadable `--mges` list before any work (it stopped with
