@@ -29,6 +29,7 @@ import metator.report as mtr
 import metator.validation as mtv
 from metator.version import __version__
 from tests import alignments, synthetic
+from tests.ansi import squeezed
 from tests.hdf5 import walk
 from tests.logs import logs
 from tests.maps import contig_map, pairs_map
@@ -1991,7 +1992,7 @@ def test_export_refusals(case, metagenome_inputs, tmp_path, run_cli):
     assembly = metagenome_inputs["assembly"]
     if case == "a tmpdir in cool":
         result = run_cli("export", metacool, "-o", out, "-T", out / "cool" / "tmp", exit_code=2)
-        assert f"is in {out / 'cool'}, which the run makes anew" in " ".join(result.output.replace("│", " ").split())
+        assert squeezed(f"is in {out / 'cool'}, which the run makes anew") in squeezed(result.output)
         assert not out.exists()
         return
     kept = []
