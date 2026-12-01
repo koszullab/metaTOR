@@ -207,8 +207,9 @@ tools](other-tools.md) says what replaces each removed command. Below,
 ### Changed
 - The validation runs Prodigal and HMMER through pyrodigal and pyhmmer:
   metaTOR needs no program that pip does not install.
-- metaTOR requires metacooler 0.4.0, which writes the FASTA files of the
-  clusters. A gzip assembly is decompressed once per run.
+- metaTOR requires metacooler 0.5.1: 0.4.0 writes the FASTA files of the
+  clusters, and 0.5.1 keeps a map updated in place from growing (see
+  Fixed). A gzip assembly is decompressed once per run.
 - Numbers read back from the tables are exact, under pandas 2 and 3.
 - The partition computes core-cluster distances in threads, not processes.
 - Python warnings are shown and logged.
@@ -240,7 +241,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
 - Dependency floors, each the oldest version that metaTOR's tests pass
   with: `micomplete>=1.1.1` (0.1 lacks the marker sets that `markers`
   reads); `numpy>=1.24`, `pandas>=2.0` and `scipy>=1.10`, as metacooler
-  0.4.0 requires them. ([#106](https://github.com/koszullab/metaTOR/pull/106))
+  requires them. ([#106](https://github.com/koszullab/metaTOR/pull/106))
 - The documentation takes chromokit 0.2.1's look; its last pages are
   grouped under *The project*.
   ([#106](https://github.com/koszullab/metaTOR/pull/106))
@@ -252,6 +253,13 @@ tools](other-tools.md) says what replaces each removed command. Below,
   ([#106](https://github.com/koszullab/metaTOR/pull/106))
 
 ### Fixed
+- A map that a run updates in place, run after run (`--inplace`, or a run in
+  the output directory that holds it), no longer grows. With metacooler 0.4.0
+  and 0.5.0, its history kept every run's entries, each naming the map's path,
+  and every write of it left the previous one behind: about 2 KB a run.
+  metaTOR requires metacooler 0.5.1, which keeps the last 16 entries of each
+  list and rewrites them in place.
+  ([#108](https://github.com/koszullab/metaTOR/pull/108))
 - `mge` refuses an unreadable `--mges` list before any work (it stopped with
   a traceback), and skips blank lines (`IndexError`).
 - `--depth` is read by contig name: a file in another order than the

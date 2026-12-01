@@ -38,8 +38,8 @@ classifiers = [
 dependencies = [
     "igraph>=0.10.3",
     "biopython>=1.80",
-    # numpy, pandas and scipy: the floors of metacooler 0.4.0, which the
-    # bounds job passes with.
+    # numpy, pandas and scipy: the floors of metacooler, which the bounds job
+    # passes with.
     "numpy>=1.24",
     "pandas>=2.0",
     "matplotlib>=3.9",
@@ -53,14 +53,16 @@ dependencies = [
     "pyrodigal>=3.0",
     "pyhmmer>=0.10.11",
     "rich-click>=1.9",
-    # metaTOR 2.0 needs metacooler 0.4.0: the map's lock and edit sessions,
+    # metaTOR 2.0 needs metacooler 0.4.0 (the map's lock and edit sessions,
     # metacooler fasta, the contig network as a table of ids, the QC split
-    # at 1001 bp. The bioconda recipe of metaTOR, which the docs recommend,
-    # must require metacooler>=0.4.0 too, pysam, pyrodigal and pyhmmer, and
-    # drop hicstuff, pypairix, pyfastx, prodigal and hmmer: metacooler
-    # must be on bioconda or conda-forge first (submit its recipe if it is
-    # not), or the conda package of 2.0 cannot be built.
-    "metacooler>=0.4.0",
+    # at 1001 bp), and 0.5.1, with which a map updated in place no longer
+    # grows: 0.4.0 and 0.5.0 kept every run's history in it, about 2 KB a
+    # run. The bioconda recipe of metaTOR, which the docs recommend, must
+    # require metacooler>=0.5.1 too, pysam, pyrodigal and pyhmmer, and drop
+    # hicstuff, pypairix, pyfastx, prodigal and hmmer: metacooler must be on
+    # bioconda or conda-forge first (submit its recipe if it is not), or the
+    # conda package of 2.0 cannot be built.
+    "metacooler>=0.5.1",
     # The BAM files that network and pipeline make the map of the contigs
     # from (metator.inputs): pysam reads them, and groups or sorts them by
     # read name with the samtools it carries (no samtools program needed).
