@@ -100,14 +100,51 @@ def community(tmp_path_factory):
     )
 
 
-def fake_refine(calls, errors=None, circular=()):
+def _layout(records, turned=False):
+    """The scaffolds that fake_refine makes of the contigs of a MAG (records:
+    name -> sequence, in the order of its FASTA file), each a list of parts of
+    contigs, (contig, orientation, start, end): the first two contigs joined,
+    as they are, and each other contig a scaffold of its own; turned, the
+    second of the two reverse complemented, then two circular scaffolds cut as
+    refine cuts them at their origin (see instagraal.refine.rotate): the third
+    and the fourth contigs, the fourth turned, read from a third of the third,
+    which ends the scaffold; and the fifth, turned, read from a third of it."""
+    parts = [[(name, 1, 0, len(seq))] for name, seq in records.items()]
+    if not turned or len(parts) < 5:
+        return [parts[0] + parts[1], *parts[2:]] if len(parts) > 1 else parts
+    (one, two, three, four, five), lengths = list(records)[:5], {name: len(seq) for name, seq in records.items()}
+    cut, end = lengths[three] // 3, lengths[five] - lengths[five] // 3
+    return [
+        [(one, 1, 0, lengths[one]), (two, -1, 0, lengths[two])],
+        [(three, 1, cut, lengths[three]), (four, -1, 0, lengths[four]), (three, 1, 0, cut)],
+        [(five, -1, 0, end), (five, -1, end, lengths[five])],
+        *parts[5:],
+    ]
+
+
+def _scaffold_sequence(records, parts, junction):
+    """The sequence of a scaffold of parts of contigs (see _layout), as refine
+    writes it: the parts, reverse complemented where they are turned, a
+    junction between two parts of different contigs."""
+    pieces, previous = [], None
+    for name, orientation, start, end in parts:
+        if previous is not None and name != previous:
+            pieces.append(junction)
+        seq = records[name][start:end]
+        pieces.append(seq if orientation == 1 else synthetic.reverse_complement(seq))
+        previous = name
+    return "".join(pieces)
+
+
+def fake_refine(calls, errors=None, circular=(), turned=False):
     """A stand-in for metator.scaffold.run_refine, instaGRAAL's refine: records
     what it is given (calls), its contact map read; stops on the MAGs of errors
     (MAG -> the exception it raises); else writes the files of refine, as
     refine names them: the first two contigs of the MAG joined in a scaffold,
     as they are in its FASTA file, by the junction, and each other contig a
-    scaffold of its own; the first scaffold circular for the MAGs of
-    circular."""
+    scaffold of its own; the first scaffold circular for the MAGs of circular.
+    turned: the scaffolds of turned contigs and of circular ones cut in a
+    contig (see _layout), the second and third circular."""
     errors = errors or {}
 
     def run_refine(cool, fasta, outdir, junction=mtsc.JUNCTION):
@@ -128,25 +165,29 @@ def fake_refine(calls, errors=None, circular=()):
         )
         if mag in errors:
             raise errors[mag]
-        records = list(synthetic.read_fasta(fasta).items())
-        layout = [records[:2], *([record] for record in records[2:])]
+        records = synthetic.read_fasta(fasta)
+        layout = _layout(records, turned)
         names = [f"{mtsc.REFINED_PREFIX}{number}" for number in range(1, len(layout) + 1)]
         os.makedirs(outdir)
         with open(os.path.join(outdir, "refined_genome.fa"), "w") as handle:
-            for name, contigs in zip(names, layout, strict=True):
-                handle.write(f">{name}\n{junction.join(seq for _, seq in contigs)}\n")
+            for name, parts in zip(names, layout, strict=True):
+                handle.write(f">{name}\n{_scaffold_sequence(records, parts, junction)}\n")
         with open(os.path.join(outdir, "refined_info_frags.txt"), "w") as handle:
-            for name, contigs in zip(names, layout, strict=True):
+            for name, parts in zip(names, layout, strict=True):
                 handle.write(f">{name}\ninit_contig\tid_frag\torientation\tstart\tend\n")
-                handle.writelines(f"{contig}\t{i}\t1\t0\t{len(seq)}\n" for i, (contig, seq) in enumerate(contigs))
+                handle.writelines(
+                    f"{contig}\t{i}\t{orientation}\t{start}\t{end}\n" for i, (contig, orientation, start, end) in enumerate(parts)
+                )
+        first = list(records)
         with open(os.path.join(outdir, "junctions.tsv"), "w") as handle:
             handle.write("layout\tscaffold\tend_a\tend_b\tscore\tobs_exp\tcontacts\tstatus\n")
             if len(records) > 1:
-                handle.write(f"refined\t{names[0]}\t{records[0][0]}:R\t{records[1][0]}:L\t100.00\t1.000\t10\tjoined\n")
+                handle.write(f"refined\t{names[0]}\t{first[0]}:R\t{first[1]}:L\t100.00\t1.000\t10\tjoined\n")
         with open(os.path.join(outdir, "refine_report.txt"), "w") as handle:
             handle.write(f"instagraal-refine (a stand-in)\nRefined: {len(records) > 1:d} joins, {len(names)} scaffolds\n")
             handle.writelines(f"  {name}\n" for name in names)
-        return {"scaffolds": len(names), "circular": names[:1] if mag in circular else []}
+        closed = names[1:3] if turned and len(records) >= 5 else names[:1] if mag in circular else []
+        return {"scaffolds": len(names), "circular": closed}
 
     return run_refine
 
@@ -159,6 +200,17 @@ def refine(monkeypatch):
     monkeypatch.setattr("metator.scaffold.has_refine", lambda: True)
     monkeypatch.setattr("metator.scaffold.instagraal_version", lambda: None)
     monkeypatch.setattr("metator.scaffold.run_refine", fake_refine(calls))
+    return calls
+
+
+@pytest.fixture
+def turning_refine(monkeypatch):
+    """As refine, refine's stand-in turning contigs and cutting circular
+    scaffolds in them (fake_refine, turned)."""
+    calls = []
+    monkeypatch.setattr("metator.scaffold.has_refine", lambda: True)
+    monkeypatch.setattr("metator.scaffold.instagraal_version", lambda: None)
+    monkeypatch.setattr("metator.scaffold.run_refine", fake_refine(calls, turned=True))
     return calls
 
 
@@ -376,10 +428,15 @@ def test_scaffold_from_the_map(community, refine, tmp_path, logged):
         assert call["junction"] == mtsc.JUNCTION and call["outdir"] == str(tmp / "refined" / call["mag"])
         # refine's files, in the temporary directory, are the step's now.
         assert not os.path.exists(call["outdir"])
-    # The files of each MAG scaffolded, and the table, nothing else.
+    # The files of each MAG scaffolded, the table and the map of the scaffolds,
+    # named after the map, nothing else.
     written = sorted(path.name for path in out.iterdir())
     assert written == sorted(
-        [mtsc.SUMMARY_FILE, *(f"{mag}{suffix}" for mag in ("genome_1", "genome_2") for suffix in mtsc.REFINE_FILES.values())]
+        [
+            mtsc.SUMMARY_FILE,
+            f"fine{mtsc.MAP_SUFFIX}",
+            *(f"{mag}{suffix}" for mag in ("genome_1", "genome_2") for suffix in mtsc.REFINE_FILES.values()),
+        ]
     )
     for mag in ("genome_1", "genome_2"):
         order = _map_order(community.fine_map, mag)
@@ -415,7 +472,11 @@ def test_scaffold_from_the_map(community, refine, tmp_path, logged):
     assert ("INFO", "Scaffolding the 2 MAG(s) with instaGRAAL's refine, as its CPU mode runs it.") in messages
     assert ("INFO", f"The contacts of the 2 MAG(s) to scaffold, from the bins of {community.fine_map}.") in messages
     assert ("INFO", f"1 MAG(s) skipped, {SKIPPED_SHORT}: genome_3.") in messages
-    assert messages[-1] == ("INFO", f"The scaffolds of 2 of the 3 MAG(s) of {community.fine_map}, and their table: {out}")
+    assert ("INFO", f"The scaffolds of 2 of the 3 MAG(s) of {community.fine_map}, and their table: {out}") in messages
+    assert messages[-1] == (
+        "INFO",
+        f"The map of the scaffolds, 25 sequence(s) (24 scaffold(s)), 250,000 contact(s): {out / f'fine{mtsc.MAP_SUFFIX}'}",
+    )
     assert not [level for level, _ in messages if level != "INFO"]
 
 
@@ -616,6 +677,349 @@ def test_scaffold_without_instagraal(community, tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# The map of the scaffolds
+# ---------------------------------------------------------------------------
+
+# Contigs of two MAGs and __unbinned__: G1's a, b and c, which refine lays out
+# as two scaffolds, a then b turned, and c in two parts, cut where refine cut
+# it, its circular scaffold; G2's e, which it leaves a scaffold of its own;
+# and d, of no MAG.
+CONTIGS = pd.DataFrame(
+    {"genome": ["G1", "G1", "G1", "__unbinned__", "G2"], "length": [100, 300, 200, 50, 70]}, index=list("abcde")
+)
+LAYOUT = pd.DataFrame(
+    [("S1", "a", 1, 0, 100), ("S1", "b", -1, 0, 300), ("S2", "c", 1, 50, 200), ("S2", "c", 1, 0, 50), ("S3", "e", 1, 0, 70)],
+    columns=["sequence", "contig", "orientation", "start", "end"],
+)
+
+
+def test_read_info_frags(tmp_path):
+    """An info_frags file of refine, its scaffolds and their parts of contigs,
+    in order."""
+    path = tmp_path / "MAG.info_frags.txt"
+    path.write_text(
+        ">MAG_scaffold_1\ninit_contig\tid_frag\torientation\tstart\tend\na\t1\t1\t0\t100\nb\t2\t-1\t0\t300\n"
+        ">MAG_scaffold_2\ninit_contig\tid_frag\torientation\tstart\tend\nc\t3\t1\t50\t200\nc\t3\t1\t0\t50\n"
+    )
+    layout = mtsc.read_info_frags(path)
+    assert layout.values.tolist() == [
+        ["MAG_scaffold_1", "a", 1, 0, 100],
+        ["MAG_scaffold_1", "b", -1, 0, 300],
+        ["MAG_scaffold_2", "c", 1, 50, 200],
+        ["MAG_scaffold_2", "c", 1, 0, 50],
+    ]
+    assert mtsc.read_info_frags(tmp_path / "MAG.info_frags.txt").dtypes["start"] == "int64"
+
+
+def test_sequence_pieces():
+    """The sequences: the scaffolds, then each other contig, whole, in the order
+    of the map; a junction between two parts of different contigs (a, b), none
+    between the two parts of c, the ends of its circular scaffold; each
+    sequence in the genome of its contigs."""
+    pieces, sequences = mtsc.sequence_pieces(CONTIGS, LAYOUT, "NNNNNN")
+    assert pieces[["sequence", "contig", "orientation", "start", "end", "offset"]].values.tolist() == [
+        ["S1", "a", 1, 0, 100, 0],
+        ["S1", "b", -1, 0, 300, 106],
+        ["S2", "c", 1, 50, 200, 0],
+        ["S2", "c", 1, 0, 50, 150],
+        ["S3", "e", 1, 0, 70, 0],
+        ["d", "d", 1, 0, 50, 0],
+    ]
+    assert sequences.to_dict("index") == {
+        "S1": {"length": 406, "genome": "G1"},
+        "S2": {"length": 200, "genome": "G1"},
+        "S3": {"length": 70, "genome": "G2"},
+        "d": {"length": 50, "genome": "__unbinned__"},
+    }
+    # No junction: the parts end to end.
+    _, sequences = mtsc.sequence_pieces(CONTIGS, LAYOUT, "")
+    assert sequences["length"].tolist() == [400, 200, 70, 50]
+
+
+@pytest.mark.parametrize(
+    ("layout", "message"),
+    [
+        (
+            LAYOUT.assign(contig=["a", "b", "c", "c", "z"]),
+            "The layout of the scaffolds names contigs that are not of the map: 'z'.",
+        ),
+        (LAYOUT.drop(index=3), "does not cover each of these contigs once, end to end: 'c'."),
+        (LAYOUT.assign(end=[100, 300, 200, 60, 70]), "does not cover each of these contigs once, end to end: 'c'."),
+        (pd.concat([LAYOUT, LAYOUT.iloc[[0]]]), "does not cover each of these contigs once, end to end: 'a'."),
+        (LAYOUT.assign(sequence=["S1", "S1", "S2", "S2", "d"]), "Scaffolds are named as contigs of the map: 'd'."),
+    ],
+    ids=["unknown contig", "a part missing", "parts overlapping", "a contig twice", "a scaffold named as a contig"],
+)
+def test_sequence_pieces_refuses_a_layout_that_is_not_of_the_contigs(layout, message):
+    """A layout that does not cover each of its contigs once, end to end, that
+    names contigs not of the map, or a scaffold as a contig of its own."""
+    with pytest.raises(mtsc.ScaffoldError, match=re.escape(message)):
+        mtsc.sequence_pieces(CONTIGS, layout)
+
+
+def test_contig_bins_each_within_a_bin_of_the_sequences():
+    """The bins of the contigs that the pairs are counted in tile every contig,
+    in the order of the map, and each is within one bin of the sequences, to
+    which lifted_bin_ids moves it: both of its ends are in it, whichever way
+    its part is turned (b), or cut (c)."""
+    pieces, sequences = mtsc.sequence_pieces(CONTIGS, LAYOUT)
+    bins = mtsc.contig_bins(pieces, CONTIGS, binsize=40)
+    for name, group in bins.groupby("chrom", sort=False):
+        assert group["start"].tolist() == [0, *group["end"].tolist()[:-1]] and group["end"].iloc[-1] == CONTIGS.length[name]
+    assert list(pd.unique(bins["chrom"])) == list(CONTIGS.index)
+    ids = mtsc.lifted_bin_ids(bins, pieces, sequences, binsize=40)
+    first = bins.assign(end=bins["start"] + 1)
+    last = bins.assign(start=bins["end"] - 1)
+    assert (mtsc.lifted_bin_ids(first, pieces, sequences, 40) == ids).all()
+    assert (mtsc.lifted_bin_ids(last, pieces, sequences, 40) == ids).all()
+    # b, turned, from 106 to 406 on S1: its first base is the last of S1.
+    assert mtsc.lifted_bin_ids(pd.DataFrame({"chrom": ["b"], "start": [0], "end": [1]}), pieces, sequences, 40).tolist() == [10]
+    # c from 0 to 50 is the end of S2 (bins 11 to 15): its base 0 at 150.
+    assert mtsc.lifted_bin_ids(pd.DataFrame({"chrom": ["c"], "start": [0], "end": [1]}), pieces, sequences, 40).tolist() == [14]
+    # The sequences in bins of 40 along each: S1, 11 bins; S2, 5; S3, 2; d, 2.
+    assert sorted(set(ids.tolist())) == list(range(20))
+    with pytest.raises(mtsc.ScaffoldError, match=re.escape("1 bin(s) of the map are on no contig of the scaffolds, such as z.")):
+        mtsc.lifted_bin_ids(pd.DataFrame({"chrom": ["a", "z"], "start": [0, 0], "end": [1, 1]}), pieces, sequences)
+
+
+def test_scaffold_tables():
+    """The contigs table of the map of the scaffolds: each sequence, its genome,
+    the contigs of the assembly in it, and whether refine closed it; the mean
+    GC_content of its contigs, by their length (c has none), and the sum of
+    their Hit (the two parts of c sharing it); the other columns of the
+    contigs not carried. Its genomes table: the columns of the genomes of the
+    map but those metacooler computes, and the scaffolds of each MAG."""
+    pieces, sequences = mtsc.sequence_pieces(CONTIGS, LAYOUT)
+    mc = SimpleNamespace(
+        contigs=pd.DataFrame(
+            {
+                "name": list("abcde"),
+                "length": CONTIGS["length"].tolist(),
+                "GC_content": [0.4, 0.6, float("nan"), 0.5, 0.3],
+                "Hit": [10, 30, 20, 5, 7],
+                "markers_Bact105": ["x", "", "", "", ""],
+            }
+        ),
+        genomes=pd.DataFrame(
+            {
+                "name": ["__unbinned__", "G1", "G2"],
+                "length": [50, 600, 70],
+                "n_contigs": [1, 3, 1],
+                "n_bins": [1, 3, 1],
+                "Completeness": [float("nan"), 0.9, 0.5],
+                "parent": ["", "G0", "G0"],
+                "qc_inter_genome": [1, 2, 3],
+            }
+        ),
+    )
+    table = pd.DataFrame(
+        [["G1", 3, 600, 300, 2, 406, 406, 1, mtsc.SCAFFOLDED, ""], ["G2", 1, 70, 70, 1, 70, 70, 0, mtsc.SCAFFOLDED, ""]],
+        columns=mtsc.SUMMARY_COLUMNS,
+    )
+    contigs, genomes = mtsc.scaffold_tables(mc, pieces, sequences, table, ["S2"])
+    assert list(contigs.columns) == ["contig_name", "genome_name", "assembly_contigs", "circular", "GC_content", "Hit"]
+    assert contigs.drop(columns="GC_content").values.tolist() == [
+        ["S1", "G1", 2, 0, 40.0],
+        ["S2", "G1", 1, 1, 20.0],
+        ["S3", "G2", 1, 0, 7.0],
+        ["d", "__unbinned__", 1, 0, 5.0],
+    ]
+    assert contigs["GC_content"].tolist()[0] == pytest.approx(0.55)
+    assert pd.isna(contigs["GC_content"].tolist()[1]) and contigs["GC_content"].tolist()[2:] == [0.3, 0.5]
+    assert list(genomes.columns) == [
+        "genome_name", "Completeness", "parent", "scaffolds", "scaffold_N50", "largest_scaffold", "circular_scaffolds",
+        "scaffold_status",
+    ]  # fmt: skip
+    assert genomes["genome_name"].tolist() == ["__unbinned__", "G1", "G2"]
+    assert genomes["scaffolds"].tolist()[1:] == [2, 1] and pd.isna(genomes["scaffolds"].tolist()[0])
+    assert genomes["scaffold_status"].tolist()[1:] == [mtsc.SCAFFOLDED] * 2
+
+
+def test_write_scaffold_cool_of_a_map_without_contacts(tmp_path):
+    """A map without a contact gives a map of the scaffolds without one: the
+    bins along its sequences, and no pixel."""
+    empty = pd.DataFrame({"bin1_id": [], "bin2_id": [], "count": []}, dtype="int64")
+    cooler.create_cooler(str(tmp_path / "empty.cool"), mtsc.tiled_bins(CONTIGS["length"], 25), empty)
+    genomes = tmp_path / "genomes.tsv"
+    pd.DataFrame({"contig_name": CONTIGS.index, "genome_name": CONTIGS["genome"]}).to_csv(genomes, sep="\t", index=False)
+    metacool = tmp_path / "empty.metacool"
+    metacooler.from_cool(str(tmp_path / "empty.cool"), str(metacool), contig_genome_map=str(genomes), keep_partial=False)
+    pieces, sequences = mtsc.sequence_pieces(CONTIGS, LAYOUT)
+    path = tmp_path / "scaffolds.cool"
+    assert mtsc.write_scaffold_cool(str(metacool), pieces, sequences, str(path), binsize=40) == 0
+    written = cooler.Cooler(str(path))
+    assert (written.chromnames, written.info["nbins"], written.info["nnz"]) == (["S1", "S2", "S3", "d"], 20, 0)
+
+
+def _placed(layouts, junction, binsize=mtsc.BINSIZE):
+    """Where a base of a contig is on the sequences of the map of the scaffolds,
+    computed by hand: a function of the contig and the position of the base,
+    from 1, as a pairs file gives it, which returns its sequence and the start
+    of its bin of binsize there. layouts: the scaffolds, each a list of parts
+    of contigs (contig, orientation, start, end); a contig of none is a
+    sequence of its own."""
+    where = {}
+    for name, parts in layouts.items():
+        offset, previous = 0, None
+        for contig, orientation, start, end in parts:
+            offset += len(junction) if previous not in (None, contig) else 0
+            where.setdefault(contig, []).append((start, end, orientation, name, offset))
+            offset, previous = offset + end - start, contig
+
+    def place(contig, position):
+        base = position - 1
+        for start, end, orientation, name, offset in where.get(contig, [(0, float("inf"), 1, contig, 0)]):
+            if start <= base < end:
+                at = offset + (base - start if orientation == 1 else end - 1 - base)
+                return name, at // binsize * binsize
+        raise AssertionError((contig, position))
+
+    return place
+
+
+def _pixels(metacool):
+    """The contacts of a map, by pair of bins, each named by its sequence and its
+    start, the two in order."""
+    pixels = metacooler.MetaCooler(str(metacool)).pixels(join=True)
+    counted = {}
+    for chrom1, start1, chrom2, start2, count in zip(
+        pixels["chrom1"].astype(str),
+        pixels["start1"],
+        pixels["chrom2"].astype(str),
+        pixels["start2"],
+        pixels["count"],
+        strict=True,
+    ):
+        key = tuple(sorted([(chrom1, int(start1)), (chrom2, int(start2))]))
+        counted[key] = counted.get(key, 0) + int(count)
+    return counted
+
+
+def _all_layouts(out, mags):
+    """The scaffolds of the MAGs that the step wrote in out, each a list of its
+    parts of contigs (see _layouts)."""
+    return {name: parts for mag in mags for name, parts in _layouts(out / f"{mag}.info_frags.txt").items()}
+
+
+def test_scaffold_map_from_pairs(community, turning_refine, tmp_path, logged):
+    """From the pairs of the run, the map of the scaffolds holds every contact,
+    each read counted in the bin of 5 kb of the scaffolds that it falls in,
+    turned contigs and circular scaffolds cut in a contig as well: those of the
+    pairs moved onto the scaffolds by hand. Its sequences are the scaffolds, as
+    in the FASTA files, then the other contigs; its genomes are those of the
+    map, with the scaffolds of each MAG; it records the command and the step."""
+    out = tmp_path / "out"
+    table = mtsc.scaffold(
+        str(community.contig_map),
+        str(community.assembly),
+        str(out),
+        str(tmp_path / "tmp"),
+        pairs=[str(community.pairs)],
+        command="metator scaffold contigs.metacool",
+    )
+    path = out / f"contigs{mtsc.MAP_SUFFIX}"
+    assert metacooler.validate(str(path)) is None
+    mc = metacooler.MetaCooler(str(path))
+    assert (mc.info["bin-size"], mc.info["bin-type"]) == (mtsc.BINSIZE, "fixed")
+    # The sequences: the scaffolds of each MAG, as their FASTA files have them,
+    # and the contigs of genome_3, which the step skipped.
+    records = {name: seq for mag in ("genome_1", "genome_2") for name, seq in synthetic.read_fasta(out / f"{mag}.fa").items()}
+    others = {contig.name: contig.length for contig in community.metagenome.molecule("genome_3").contigs}
+    assert dict(zip(mc.contigs["name"].astype(str), mc.contigs["length"].tolist(), strict=True)) == {
+        **{name: len(seq) for name, seq in records.items()},
+        **others,
+    }
+    layouts = _all_layouts(out, ("genome_1", "genome_2"))
+    contigs = {contig.name: contig.seq for contig in community.metagenome.contigs}
+    assert all(records[name] == _scaffold_sequence(contigs, parts, mtsc.JUNCTION) for name, parts in layouts.items())
+    # The contacts: every pair, moved onto the sequences by hand.
+    place = _placed(layouts, mtsc.JUNCTION)
+    expected = {}
+    for chrom1, pos1, chrom2, pos2 in community.metagenome.pairs[["chr1", "pos1", "chr2", "pos2"]].itertuples(index=False):
+        key = tuple(sorted([place(chrom1, pos1), place(chrom2, pos2)]))
+        expected[key] = expected.get(key, 0) + 1
+    assert _pixels(path) == expected
+    assert mc.info["sum"] == len(community.metagenome.pairs)
+    # The genomes, and the sequences: their contigs, and those refine closed.
+    assert mc.genomes["name"].astype(str).tolist() == ["genome_1", "genome_2", "genome_3"]
+    assert mc.genomes["scaffolds"].tolist()[:2] == table["scaffolds"].tolist()[:2]
+    assert mc.genomes["scaffold_status"].astype(str).tolist() == table["status"].tolist()
+    assert mc.genomes["circular_scaffolds"].tolist()[:2] == [2, 2]
+    sequences = mc.contigs.set_index(mc.contigs["name"].astype(str))
+    assert {name: sequences.loc[name, "assembly_contigs"] for name in layouts} == {
+        name: len({contig for contig, *_ in parts}) for name, parts in layouts.items()
+    }
+    assert sorted(sequences.index[sequences["circular"] == 1]) == [
+        f"{mag}_scaffold_{number}" for mag in ("genome_1", "genome_2") for number in (2, 3)
+    ]
+    assert mc.metadata["commands"] == ["metator scaffold contigs.metacool"]
+    assert mc.metadata["metator"]["scaffold"] == {
+        "map": str(community.contig_map),
+        "instagraal": None,
+        "contacts": "pairs",
+        "enzyme": None,
+        "junction": mtsc.JUNCTION,
+        "binsize": mtsc.BINSIZE,
+    }
+    assert (
+        "INFO",
+        f"The map of the scaffolds, {len(records) + len(others)} sequence(s) ({len(records)} scaffold(s)), 250,000 "
+        f"contact(s): {path}",
+    ) in logged()
+
+
+def test_scaffold_map_from_the_map(community, turning_refine, tmp_path, logged):
+    """From a map whose bins are within its contigs, the map of the scaffolds
+    holds every contact of the map, each bin of the map counted in the bin of 5
+    kb of the scaffolds that holds its middle."""
+    out = tmp_path / "out"
+    mtsc.scaffold(str(community.fine_map), str(community.assembly), str(out), str(tmp_path / "tmp"))
+    path = out / f"fine{mtsc.MAP_SUFFIX}"
+    place = _placed(_all_layouts(out, ("genome_1", "genome_2")), mtsc.JUNCTION)
+    pixels = metacooler.MetaCooler(str(community.fine_map)).pixels(join=True)
+    expected = {}
+    columns = ["chrom1", "start1", "end1", "chrom2", "start2", "end2", "count"]
+    for chrom1, start1, end1, chrom2, start2, end2, count in pixels[columns].itertuples(index=False, name=None):
+        middle1, middle2 = start1 + (end1 - start1 - 1) // 2, start2 + (end2 - start2 - 1) // 2
+        key = tuple(sorted([place(str(chrom1), middle1 + 1), place(str(chrom2), middle2 + 1)]))
+        expected[key] = expected.get(key, 0) + int(count)
+    assert _pixels(path) == expected
+    assert metacooler.MetaCooler(str(path)).metadata["metator"]["scaffold"]["contacts"] == "map"
+    assert any(
+        message.startswith(f"The map of the scaffolds: the contacts of the bins of {community.fine_map}")
+        for _, message in logged()
+    )
+
+
+def test_scaffold_map_has_dendrograms_when_the_map_has(community, refine, tmp_path):
+    """The map of the scaffolds has the dendrograms of its genomes and of their
+    sequences when the map of the clusters has some, and none when it has
+    none."""
+    with_trees = tmp_path / "trees.metacool"
+    with_trees.write_bytes(community.fine_map.read_bytes())
+    metacooler.compute_dendrograms(str(with_trees))
+    for metacool, out in ((with_trees, tmp_path / "with"), (community.fine_map, tmp_path / "without")):
+        mtsc.scaffold(str(metacool), str(community.assembly), str(out), str(out.with_name(f"{out.name}-tmp")))
+        dendrograms = metacooler.MetaCooler(str(out / f"{metacool.stem}{mtsc.MAP_SUFFIX}")).dendrograms
+        if metacool == with_trees:
+            assert {tree.level for tree in dendrograms} == {"genome", "contig"}
+        else:
+            assert not dendrograms
+
+
+def test_scaffold_writes_no_map_without_scaffolds(community, tmp_path, monkeypatch, logged):
+    """A run that scaffolds no MAG, refine stopping on each, writes no map of
+    the scaffolds, and says so."""
+    errors = {mag: ValueError("Not enough contacts.") for mag in ("genome_1", "genome_2")}
+    monkeypatch.setattr("metator.scaffold.has_refine", lambda: True)
+    monkeypatch.setattr("metator.scaffold.run_refine", fake_refine([], errors=errors))
+    out = tmp_path / "out"
+    mtsc.scaffold(str(community.fine_map), str(community.assembly), str(out), str(tmp_path / "tmp"))
+    assert sorted(path.name for path in out.iterdir()) == [mtsc.SUMMARY_FILE]
+    assert logged()[-1] == ("INFO", f"No MAG scaffolded: no map of the scaffolds ({mtsc.MAP_SUFFIX}).")
+
+
+# ---------------------------------------------------------------------------
 # instaGRAAL's own refine
 # ---------------------------------------------------------------------------
 
@@ -689,6 +1093,13 @@ def test_refine_joins_neighbours(source, community, tmp_path):
         report = (out / f"{row.MAG}.report.txt").read_text()
         circular = re.search(r"^Circular scaffolds \([^)]*\): (\w+)", report, re.MULTILINE).group(1)
         assert row.circular == (0 if circular == "none" else int(circular))
+    # The map of the scaffolds: the scaffolds as refine wrote them, every
+    # contact of the run.
+    mc = metacooler.MetaCooler(str(out / f"{Path(metacool).stem}{mtsc.MAP_SUFFIX}"))
+    lengths = dict(zip(mc.contigs["name"].astype(str), mc.contigs["length"].tolist(), strict=True))
+    for mag in table["MAG"][table["status"] == mtsc.SCAFFOLDED]:
+        assert all(lengths[name] == len(seq) for name, seq in synthetic.read_fasta(out / f"{mag}.fa").items())
+    assert mc.info["sum"] == len(community.metagenome.pairs)
 
 
 # ---------------------------------------------------------------------------
@@ -698,13 +1109,18 @@ def test_refine_joins_neighbours(source, community, tmp_path):
 
 def test_metator_scaffold(community, refine, tmp_path, run_cli):
     """metator scaffold MAP -a ASSEMBLY -o DIR writes the scaffolds of the MAGs
-    of the map in DIR/scaffolds, with their table, and no log file; its
-    temporary directory is removed."""
+    of the map in DIR/scaffolds, with their table and the map of the
+    scaffolds, which records the command line, and no log file; its temporary
+    directory is removed."""
     out = tmp_path / "out"
     run_cli("scaffold", community.fine_map, "-a", community.assembly, "-o", out, "-T", tmp_path / "tmp")
     assert sorted(path.name for path in out.iterdir()) == [mtsc.SCAFFOLDS_DIR]
     table = pd.read_csv(out / mtsc.SCAFFOLDS_DIR / mtsc.SUMMARY_FILE, sep="\t")
     assert table["status"].tolist() == [mtsc.SCAFFOLDED, mtsc.SCAFFOLDED, mtsc.SKIPPED]
+    mc = metacooler.MetaCooler(str(out / mtsc.SCAFFOLDS_DIR / f"fine{mtsc.MAP_SUFFIX}"))
+    assert mc.metadata["commands"] == [
+        f"metator scaffold {community.fine_map} -a {community.assembly} -o {out} -T {tmp_path / 'tmp'}"
+    ]
     assert [call["junction"] for call in refine] == [mtsc.JUNCTION] * 2
     assert not logs(out) and not (tmp_path / "tmp").exists()
 
@@ -863,3 +1279,11 @@ def test_pipeline_with_scaffold_from_pairs_or_bam_files(
     steps = re.findall(r" :: INFO :: \[([0-9])/([0-9])\] ([a-z]+): ", log.read_text())
     assert [name for *_, name in steps] == ["map", "network", "partition", "validation", "dendrogram", "scaffold", "export"]
     assert not (tmp_path / "tmp").exists()
+    # The map of the scaffolds: the genomes of the map, every pair of the run,
+    # and the dendrograms, as the map has them.
+    scaffolds = metacooler.MetaCooler(str(out / mtsc.SCAFFOLDS_DIR / f"sample{mtsc.MAP_SUFFIX}"))
+    clusters = mtmc.open_map(str(metacool))
+    assert scaffolds.genomes["name"].astype(str).tolist() == clusters.genomes["name"].astype(str).tolist()
+    assert scaffolds.info["sum"] == clusters.info["sum"] == len(metagenome.pairs)
+    assert {tree.level for tree in scaffolds.dendrograms} == {"genome", "contig"}
+    assert scaffolds.metadata["metator"]["scaffold"]["enzyme"] == enzyme

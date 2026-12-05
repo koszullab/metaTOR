@@ -33,6 +33,18 @@ for each MAG, its scaffolds and what refine wrote of them, the scaffolds
 named after it (``<MAG>_scaffold_1``...), and a table of the MAGs
 (SUMMARY_FILE). It reads the map, and stores nothing in it.
 
+Then the map of the scaffolds (``<name>.scaffolds.metacool``, MAP_SUFFIX):
+the map of the clusters, its contigs replaced by the scaffolds of the MAGs,
+every other contig a sequence of its own (see sequence_pieces), in bins of
+BINSIZE along each sequence. Its contacts are counted where the reads fall on
+the scaffolds, from the pairs of the run: binned in bins of the contigs that
+each fall within one bin of the scaffolds (see contig_bins), then moved onto
+them (see write_scaffold_cool), which counts each read in the bin of the
+scaffolds it falls in, as the pairs moved onto the scaffolds would be. From
+the map, each bin of the map counts in the bin of the scaffolds that holds
+its middle, as refine counts them. Its genomes are those of the map, with
+their columns and those of the table of the MAGs (see scaffold_map).
+
 instaGRAAL is an optional dependency (``pip install "metator[scaffold]"``):
 Python 3.10 to 3.12, as instaGRAAL itself.
 """
@@ -105,6 +117,30 @@ SUMMARY_COLUMNS = [
     "status",
     "reason",
 ]
+
+#: The map of the scaffolds, in SCAFFOLDS_DIR: <name>.scaffolds.metacool, for
+#: the map of the clusters <name>.metacool (see scaffold_map).
+MAP_SUFFIX = ".scaffolds.metacool"
+
+#: The columns of the contigs table of the map that each sequence of the map
+#: of the scaffolds has from those of its contigs: their mean, weighted by
+#: their length (MEAN_COLUMNS), or their sum (SUM_COLUMNS); a contig in parts
+#: shares its value between them by their length. The others are not carried.
+MEAN_COLUMNS = ("GC_content", "Shotgun_coverage")
+SUM_COLUMNS = ("Hit", "Restriction_site")
+
+#: The columns of SUMMARY_FILE that the genomes table of the map of the
+#: scaffolds has, for each MAG, and their names there.
+GENOME_COLUMNS = {
+    "scaffolds": "scaffolds",
+    "scaffold_N50": "scaffold_N50",
+    "largest_scaffold": "largest_scaffold",
+    "circular": "circular_scaffolds",
+    "status": "scaffold_status",
+}
+
+#: The pixels of a map read at a time, when they are moved onto the scaffolds.
+CHUNKSIZE = 5_000_000
 
 #: The status of a MAG in SUMMARY_FILE: scaffolded; skipped, the step did not
 #: run refine on it (no contig of MIN_CONTIG_LENGTH, or more than MAX_CONTIGS
@@ -212,19 +248,19 @@ def mags_and_contigs(mc):
     return {mag: lengths.get(mag, np.array([], dtype=np.int64)) for mag in mto.map_mags(mc)}, contigs
 
 
-def tiled_bins(lengths):
-    """Bins of BINSIZE along each contig (lengths: a Series of their lengths, by
+def tiled_bins(lengths, binsize=BINSIZE):
+    """Bins of binsize along each contig (lengths: a Series of their lengths, by
     name, in order), the last one of a contig shorter: a DataFrame of chrom,
     start and end, as metacooler.from_pairs takes them."""
     sizes = lengths.to_numpy(dtype=np.int64)
-    counts = -(-sizes // BINSIZE)
+    counts = -(-sizes // binsize)
     first = np.repeat(np.cumsum(counts) - counts, counts)
-    starts = (np.arange(counts.sum()) - first) * BINSIZE
+    starts = (np.arange(counts.sum()) - first) * binsize
     return pd.DataFrame(
         {
             "chrom": np.repeat(lengths.index.to_numpy(), counts),
             "start": starts,
-            "end": np.minimum(starts + BINSIZE, np.repeat(sizes, counts)),
+            "end": np.minimum(starts + binsize, np.repeat(sizes, counts)),
         }
     )
 
@@ -375,17 +411,354 @@ def write_mag_files(mag, refined, outdir):
     return fasta_lengths(join(outdir, f"{mag}.fa"))
 
 
-def scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, junction=JUNCTION, enzyme=None):
+def read_info_frags(path):
+    """The scaffolds of an info_frags file of refine (instaGRAAL's format: a
+    line >NAME per scaffold, a header line, then a line per part of a contig,
+    init_contig id_frag orientation start end, from 0, the end excluded), in
+    their order: a DataFrame of sequence, contig, orientation (1, or -1 for a
+    part reverse complemented), start and end, a row per part."""
+    rows = []
+    name = None
+    with open(path) as handle:
+        for line in handle:
+            line = line.rstrip("\n")
+            if line.startswith(">"):
+                name = line[1:].strip()
+            elif line and not line.startswith("init_contig"):
+                contig, _, orientation, start, end = line.split("\t")[:5]
+                rows.append((name, contig, int(orientation), int(start), int(end)))
+    columns = {"sequence": str, "contig": str, "orientation": np.int64, "start": np.int64, "end": np.int64}
+    return pd.DataFrame(rows, columns=list(columns)).astype(columns)
+
+
+def sequence_pieces(contigs, layout, junction=JUNCTION):
+    """The sequences of the map of the scaffolds and the part of a contig that
+    each stretch of them is: the scaffolds (layout: the parts of their contigs,
+    see read_info_frags), then each other contig of the map (contigs: their
+    genome and length, by name, in the order of the map), whole, a sequence of
+    its own, in that order. Two parts of different contigs are apart by the
+    junction, as refine writes the scaffolds; two parts of one contig, the ends
+    of a circular scaffold cut in it, are not.
+
+    Returns
+    -------
+    pieces : pandas.DataFrame
+        A row per part, in the order of the sequences: sequence, contig,
+        orientation, start and end, and offset, where it starts in its
+        sequence.
+    sequences : pandas.DataFrame
+        The length and the genome of each sequence, by name, in order.
+
+    Raises
+    ------
+    ScaffoldError
+        If the layout names a contig that is not of the map, does not cover each
+        of its contigs once, end to end (refine writes every contig of a MAG,
+        whole, or in two parts at the cut of a circular scaffold), or names a
+        scaffold as a contig of the map that is a sequence of its own."""
+    lengths = contigs["length"].astype(np.int64)
+    unknown = sorted(set(layout["contig"]) - set(lengths.index))
+    if unknown:
+        raise ScaffoldError(f"The layout of the scaffolds names contigs that are not of the map: {mtmc._shown(unknown)}.")
+    parts = layout.sort_values(["contig", "start"], kind="stable")
+    sizes = parts["end"] - parts["start"]
+    previous = parts.groupby("contig", sort=False)["end"].shift(fill_value=0)
+    covered = sizes.groupby(parts["contig"], sort=False).sum()
+    uncovered = sorted(
+        set(parts["contig"][(parts["start"] != previous) | (sizes <= 0)])
+        | set(covered.index[covered.to_numpy() != lengths[covered.index].to_numpy()])
+    )
+    if uncovered:
+        raise ScaffoldError(
+            f"The layout of the scaffolds does not cover each of these contigs once, end to end: {mtmc._shown(uncovered)}."
+        )
+    others = lengths.index[~lengths.index.isin(covered.index)]
+    clashes = sorted(set(layout["sequence"]) & set(others))
+    if clashes:
+        raise ScaffoldError(f"Scaffolds are named as contigs of the map: {mtmc._shown(clashes)}.")
+    whole = pd.DataFrame({"sequence": others, "contig": others, "orientation": 1, "start": 0, "end": lengths[others].to_numpy()})
+    pieces = pd.concat([layout, whole], ignore_index=True).astype({"orientation": np.int64, "start": np.int64, "end": np.int64})
+    names, contig = pieces["sequence"].to_numpy(), pieces["contig"].to_numpy()
+    first = np.r_[True, names[1:] != names[:-1]]
+    # A junction before each part that follows a part of another contig.
+    joined = pd.Series(np.r_[False, contig[1:] != contig[:-1]] & ~first, dtype=np.int64)
+    sizes = pieces["end"] - pieces["start"]
+    pieces["offset"] = (
+        sizes.groupby(pieces["sequence"], sort=False).cumsum()
+        - sizes
+        + len(junction) * joined.groupby(pieces["sequence"], sort=False).cumsum()
+    )
+    ends = (pieces["offset"] + sizes).groupby(pieces["sequence"], sort=False).last()
+    sequences = pd.DataFrame(
+        {"length": ends, "genome": contigs["genome"][pieces["contig"][first].to_numpy()].to_numpy()}, index=ends.index
+    )
+    sequences.index.name = None
+    return pieces, sequences
+
+
+def sequence_bins(sequences, binsize=BINSIZE):
+    """Bins of binsize along each sequence (sequences: their length, by name, in
+    order), the last one of a sequence shorter: a DataFrame of chrom, start and
+    end."""
+    return tiled_bins(sequences["length"], binsize)
+
+
+def contig_bins(pieces, contigs, binsize=BINSIZE):
+    """The bins of the contigs that the pairs are counted in for the map of the
+    scaffolds: each part of a contig (pieces: see sequence_pieces) cut where a
+    bin of binsize of its sequence starts, so that each bin of the contigs is
+    within one of the sequences, whatever the orientation of its part. A
+    DataFrame of chrom, start and end, from 0, the end excluded, along every
+    contig, in the order of the contigs of the map (contigs, by name)."""
+    offset, start, end = (pieces[column].to_numpy(dtype=np.int64) for column in ("offset", "start", "end"))
+    size = end - start
+    first = offset // binsize
+    counts = (offset + size - 1) // binsize - first + 1
+    part = np.repeat(np.arange(len(pieces)), counts)
+    rank = np.arange(counts.sum()) - np.repeat(np.cumsum(counts) - counts, counts)
+    # The stretch of each bin of the contigs on its sequence, then on its contig.
+    low = np.maximum(offset[part], (first[part] + rank) * binsize) - offset[part]
+    high = np.minimum(offset[part] + size[part], (first[part] + rank + 1) * binsize) - offset[part]
+    forward = pieces["orientation"].to_numpy()[part] == 1
+    bins = pd.DataFrame(
+        {
+            "chrom": pieces["contig"].to_numpy()[part],
+            "start": np.where(forward, start[part] + low, end[part] - high),
+            "end": np.where(forward, start[part] + high, end[part] - low),
+        }
+    )
+    order = pd.Series(np.arange(len(contigs)), index=contigs.index)
+    return bins.iloc[np.lexsort((bins["start"].to_numpy(), order[bins["chrom"]].to_numpy()))].reset_index(drop=True)
+
+
+def lifted_bin_ids(bins, pieces, sequences, binsize=BINSIZE):
+    """The bin of the map of the scaffolds (see sequence_bins) of each bin of a
+    map of the contigs (bins: chrom, start and end): the one that holds its
+    middle on its sequence (pieces, sequences: see sequence_pieces), the bin of
+    the sequences that holds it whole for a bin of contig_bins. An array of bin
+    ids, in the order of bins.
+
+    Raises
+    ------
+    ScaffoldError
+        If a bin is not on a contig of the pieces."""
+    names = pd.Index(pd.unique(pieces["contig"]))
+    code = names.get_indexer(pieces["contig"])
+    chrom = names.get_indexer(bins["chrom"].astype(str))
+    middle = (
+        bins["start"].to_numpy(dtype=np.int64)
+        + (bins["end"].to_numpy(dtype=np.int64) - bins["start"].to_numpy(dtype=np.int64) - 1) // 2
+    )
+    # The part of a contig that holds each middle: the last that starts before.
+    shift = np.int64(2**40)
+    keys = code.astype(np.int64) * shift + pieces["start"].to_numpy(dtype=np.int64)
+    order = np.argsort(keys, kind="stable")
+    found = np.searchsorted(keys[order], chrom.astype(np.int64) * shift + middle, side="right") - 1
+    part = order[np.clip(found, 0, None)]
+    start, end = pieces["start"].to_numpy()[part], pieces["end"].to_numpy()[part]
+    lost = (chrom < 0) | (found < 0) | (code[part] != chrom) | (middle >= end)
+    if lost.any():
+        raise ScaffoldError(
+            f"{int(lost.sum()):,} bin(s) of the map are on no contig of the scaffolds, such as "
+            f"{bins['chrom'].astype(str).to_numpy()[lost][0]}."
+        )
+    offset = pieces["offset"].to_numpy()[part]
+    position = np.where(pieces["orientation"].to_numpy()[part] == 1, offset + middle - start, offset + end - 1 - middle)
+    counts = -(-sequences["length"].to_numpy(dtype=np.int64) // binsize)
+    firsts = pd.Series(np.cumsum(counts) - counts, index=sequences.index)
+    return firsts[pieces["sequence"].to_numpy()[part]].to_numpy() + position // binsize
+
+
+def write_scaffold_cool(source, pieces, sequences, path, binsize=BINSIZE, chunksize=CHUNKSIZE):
+    """Write the contacts of the map source on the sequences of the scaffolds
+    (pieces, sequences: see sequence_pieces) as a cool file at path, in bins of
+    binsize along them (see sequence_bins): each pixel of the map moved to the
+    bins of the scaffolds of its two bins (see lifted_bin_ids), and those that
+    meet in one summed. Returns the contacts (their sum).
+
+    Raises
+    ------
+    metator.metacool.MetacoolError
+        If the map cannot be read."""
+    import cooler
+
+    with mtmc.read_errors(source):
+        mc = mtmc.open_map(source)
+        target = lifted_bin_ids(mc.bins()[["chrom", "start", "end"]], pieces, sequences, binsize)
+        chunks = mc.iter_pixels(chunksize)
+        total = 0
+
+        def lifted():
+            nonlocal total
+            empty = True
+            for chunk in chunks:
+                one, two = target[chunk["bin1_id"].to_numpy()], target[chunk["bin2_id"].to_numpy()]
+                moved = pd.DataFrame(
+                    {
+                        "bin1_id": np.minimum(one, two),
+                        "bin2_id": np.maximum(one, two),
+                        "count": chunk["count"].to_numpy(dtype=np.int64),
+                    }
+                )
+                total += int(moved["count"].sum())
+                empty = False
+                yield moved.groupby(["bin1_id", "bin2_id"], sort=True, as_index=False)["count"].sum()
+            if empty:
+                yield pd.DataFrame({"bin1_id": [], "bin2_id": [], "count": []}, dtype=np.int64)
+
+        cooler.create_cooler(
+            path,
+            sequence_bins(sequences, binsize),
+            lifted(),
+            dtypes={"count": np.int64},
+            ordered=False,
+            temp_dir=os.path.dirname(os.path.abspath(path)),
+        )
+    return total
+
+
+def scaffold_tables(mc, pieces, sequences, table, circular):
+    """The tables that the map of the scaffolds is made with, from the map of
+    the clusters (mc, opened): the contigs table, a row per sequence (pieces,
+    sequences: see sequence_pieces), with its genome, the contigs of the
+    assembly it holds (assembly_contigs), whether refine closed it (circular:
+    the names of those it did, 1 or 0), and the columns of the contigs of the
+    map that MEAN_COLUMNS and SUM_COLUMNS name; and the genomes table, the
+    columns of that of the map but those metacooler computes (the size of each
+    genome and the contact quality), and those of the table of the MAGs
+    (table: see scaffold) that GENOME_COLUMNS names, for the MAGs."""
+    sizes = pieces["end"] - pieces["start"]
+    contigs_table = pd.DataFrame(
+        {
+            "contig_name": sequences.index,
+            "genome_name": sequences["genome"].to_numpy(),
+            "assembly_contigs": pieces.groupby("sequence", sort=False)["contig"].nunique()[sequences.index].to_numpy(),
+            "circular": sequences.index.isin(set(circular)).astype(np.int64),
+        }
+    )
+    of = mc.contigs.set_index(mc.contigs["name"].astype(str))
+    lengths = of["length"].astype(np.int64)[pieces["contig"]].to_numpy()
+    sequence = pieces["sequence"].to_numpy()
+    for column in (*MEAN_COLUMNS, *SUM_COLUMNS):
+        if column not in of.columns:
+            continue
+        values = pd.to_numeric(of[column], errors="coerce")[pieces["contig"]].to_numpy(dtype=float)
+        known = ~np.isnan(values)
+        # The share of each part: its length, for a mean; the part of its
+        # contig that it is, for a sum.
+        weights = sizes.to_numpy() * known if column in MEAN_COLUMNS else sizes.to_numpy() / lengths
+        summed = pd.Series(np.where(known, values, 0.0) * weights).groupby(sequence, sort=False).sum()
+        if column in MEAN_COLUMNS:
+            summed = summed / pd.Series(weights).groupby(sequence, sort=False).sum()
+        # A sequence none of whose contigs has a value has none.
+        summed = summed.where(pd.Series(known).groupby(sequence, sort=False).any())
+        contigs_table[column] = summed[sequences.index].to_numpy()
+    computed = {"name", "length", "n_contigs", "n_bins", *GENOME_COLUMNS.values()}
+    carried = [column for column in mc.genomes.columns if column not in computed and not column.startswith("qc_")]
+    genomes_table = mc.genomes[carried].copy()
+    genomes_table.insert(0, "genome_name", mc.genomes["name"].astype(str).to_numpy())
+    summary = table.set_index("MAG")[list(GENOME_COLUMNS)].rename(columns=GENOME_COLUMNS)
+    genomes_table = genomes_table.join(summary, on="genome_name")
+    return contigs_table, genomes_table
+
+
+def scaffold_map(
+    metacool, output, contigs, layout, table, circular, tmp_dir, pairs=None, threads=1, junction=JUNCTION, metadata=None
+):
+    """Write the map of the scaffolds at output: the map of the clusters
+    metacool, its contigs (contigs: their genome and length, by name, in its
+    order) replaced by the scaffolds of the MAGs (layout: the parts of their
+    contigs, see read_info_frags; circular: those refine closed), every other
+    contig a sequence of its own (see sequence_pieces), in bins of BINSIZE
+    along each; its genomes those of the map (see scaffold_tables; table: that
+    of the MAGs, see scaffold). Its contacts are counted from the pairs files
+    pairs (threads binning them), each read in the bin of the scaffolds it
+    falls in (see contig_bins); without them, each bin of the map counts in the
+    bin of the scaffolds that holds its middle (see write_scaffold_cool). The
+    dendrograms of its genomes and sequences are computed when the map holds
+    some. metadata: stored in the map, with metacooler's. The cool file and the
+    tables it is made from are written in tmp_dir.
+
+    Raises
+    ------
+    ScaffoldError
+        If the layout is not of the contigs of the map (see sequence_pieces).
+    metator.metacool.MetacoolError
+        If metacooler cannot read the map or the pairs, or write the map of the
+        scaffolds (a ValueError, KeyError or OSError of metacooler, message
+        kept)."""
+    import metacooler
+
+    pieces, sequences = sequence_pieces(contigs, layout, junction)
+    scaffolds = int(sequences.index.isin(set(layout["sequence"])).sum())
+    source = metacool
+    if pairs:
+        source = join(tmp_dir, "scaffold_bins.metacool")
+        logger.info(
+            f"The map of the scaffolds: the contacts of {len(pairs)} pairs file(s), counted where their reads fall on the "
+            f"{scaffolds:,} scaffold(s) and the other {len(sequences) - scaffolds:,} contig(s), in bins of {BINSIZE:,} bp."
+        )
+        with mtmc._metacooler_logging(), mtmc._as_metacool_errors():
+            metacooler.from_pairs(
+                source,
+                bins=contig_bins(pieces, contigs),
+                pairs=list(pairs),
+                contig_genome_map=None,
+                qc=False,
+                ps=False,
+                nproc=threads,
+                keep_partial=False,
+            )
+    else:
+        logger.info(
+            f"The map of the scaffolds: the contacts of the bins of {metacool}, each in the bin of {BINSIZE:,} bp of the "
+            f"{scaffolds:,} scaffold(s) and the other {len(sequences) - scaffolds:,} contig(s) that holds its middle."
+        )
+    cool = join(tmp_dir, "scaffolds.cool")
+    contacts = write_scaffold_cool(source, pieces, sequences, cool)
+    with mtmc.read_errors(metacool):
+        mc = mtmc.open_map(metacool)
+        contigs_table, genomes_table = scaffold_tables(mc, pieces, sequences, table, circular)
+        dendrograms = bool(mc.dendrograms)
+    tables = {"contigs": contigs_table, "genomes": genomes_table}
+    for name, frame in tables.items():
+        frame.to_csv(join(tmp_dir, f"scaffolds_{name}.tsv"), sep="\t", index=False)
+    import metator.report as mtrp
+
+    with mtmc._metacooler_logging(), mtmc._as_metacool_errors():
+        metacooler.from_cool(
+            cool,
+            output,
+            contig_genome_map=join(tmp_dir, "scaffolds_contigs.tsv"),
+            genomes_table=join(tmp_dir, "scaffolds_genomes.tsv"),
+            assembly_name=f"{mtrp.sample_name(metacool)}.scaffolds",
+            metadata=metadata,
+            keep_partial=False,
+        )
+        if dendrograms:
+            metacooler.compute_dendrograms(output)
+    logger.info(
+        f"The map of the scaffolds, {len(sequences):,} sequence(s) ({scaffolds:,} scaffold(s)), {contacts:,} contact(s)"
+        + (", with the dendrograms of its genomes and of their sequences" if dendrograms else "")
+        + f": {output}"
+    )
+
+
+def scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, junction=JUNCTION, enzyme=None, command=None):
     """Scaffold the MAGs of the map metacool with instaGRAAL's refine, from the
     assembly (FASTA, plain or compressed with gzip) and the contacts of the MAGs
     (see contact_maps: from the map, or from the pairs files of the run, pairs,
     counted in the restriction fragments of their contigs with enzyme, the
     enzymes of the library, see restriction_enzymes; unused without pairs), and
     write their scaffolds in outdir (made if missing; see write_mag_files),
-    with the table of the MAGs (SUMMARY_FILE). tmp_dir: the temporary directory
-    of the run, where the FASTA files of the contigs of the MAGs, their contact
-    maps and the outputs of refine are written; threads: those binning the
-    pairs; junction: the sequence between two contigs joined.
+    with the table of the MAGs (SUMMARY_FILE), then the map of the scaffolds,
+    <name>.scaffolds.metacool (MAP_SUFFIX; see scaffold_map, the contacts from
+    the pairs, or else from the map), when it scaffolded some, which records
+    command, the command line of the run. tmp_dir: the temporary directory of
+    the run, where the FASTA files of the contigs of the MAGs, their contact
+    maps, the outputs of refine and what the map of the scaffolds is made from
+    are written; threads: those binning the pairs; junction: the sequence
+    between two contigs joined.
 
     A MAG without a contig of MIN_CONTIG_LENGTH, which refine would not join,
     or of more than MAX_CONTIGS contigs, is skipped, and one that refine stops
@@ -402,11 +775,12 @@ def scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, junctio
     ScaffoldError
         If instaGRAAL's refine is not installed (see check_refine), Biopython
         knows no enzyme of one of the names of enzyme (see
-        restriction_enzymes), or the map does not resolve its contigs and no
-        pairs are given (see contact_maps).
+        restriction_enzymes), the map does not resolve its contigs and no pairs
+        are given (see contact_maps), or refine wrote scaffolds that are not of
+        the contigs of a MAG (see sequence_pieces).
     metator.metacool.MetacoolError
         If the map cannot be read, or the FASTA files or the contact maps of the
-        MAGs cannot be written."""
+        MAGs, or the map of the scaffolds, cannot be written."""
     check_refine()
     enzymes = None if enzyme is None else restriction_enzymes(enzyme)
     with mtmc.read_errors(metacool):
@@ -419,6 +793,9 @@ def scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, junctio
     rows = {mag: _row(mag, lengths) for mag, lengths in mags.items()}
     chosen = [mag for mag, row in rows.items() if not row["reason"]]
     os.makedirs(outdir, exist_ok=True)
+    # The parts of the contigs of each scaffold, and the circular scaffolds, of
+    # the MAGs that refine scaffolded.
+    layouts, circular = [], []
     if chosen:
         version = instagraal_version()
         logger.info(
@@ -447,12 +824,15 @@ def scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, junctio
             scaffolds = write_mag_files(mag, refined, outdir)
             # refine's files, in the temporary directory, are the step's now.
             shutil.rmtree(refined, ignore_errors=True)
+            layouts.append(read_info_frags(join(outdir, f"{mag}{REFINE_FILES['refined_info_frags.txt']}")))
+            closed = [name.replace(REFINED_PREFIX, f"{mag}_scaffold_") for name in summary.get("circular", ())]
+            circular += closed
             row = rows[mag]
             row.update(
                 scaffolds=len(scaffolds),
                 scaffold_N50=n50(scaffolds),
                 largest_scaffold=max(scaffolds, default=0),
-                circular=len(summary.get("circular", ())),
+                circular=len(closed),
                 status=SCAFFOLDED,
             )
             logger.info(
@@ -464,6 +844,37 @@ def scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, junctio
     log_unscaffolded(table)
     done = int((table["status"] == SCAFFOLDED).sum())
     logger.info(f"The scaffolds of {done} of the {len(table)} MAG(s) of {metacool}, and their table: {outdir}")
+    if layouts:
+        import metator.report as mtrp
+
+        version = instagraal_version()
+        scaffold_map(
+            metacool,
+            join(outdir, f"{mtrp.sample_name(metacool)}{MAP_SUFFIX}"),
+            contigs,
+            pd.concat(layouts, ignore_index=True),
+            table,
+            circular,
+            tmp_dir,
+            pairs=pairs,
+            threads=threads,
+            junction=junction,
+            metadata={
+                **({"commands": [command]} if command else {}),
+                "metator": {
+                    "scaffold": {
+                        "map": str(metacool),
+                        "instagraal": version,
+                        "contacts": "pairs" if pairs else "map",
+                        "enzyme": enzyme if pairs else None,
+                        "junction": junction,
+                        "binsize": BINSIZE,
+                    }
+                },
+            },
+        )
+    else:
+        logger.info(f"No MAG scaffolded: no map of the scaffolds ({MAP_SUFFIX}).")
     return table
 
 

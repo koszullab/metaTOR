@@ -148,10 +148,16 @@ tools](other-tools.md) says what replaces each removed command. Below,
   one bin per contig without pairs, an enzyme that Biopython does not know,
   and a run without instaGRAAL are refused before any work. It writes
   `scaffolds/`: for each MAG, its scaffolds (`<MAG>_scaffold_<n>`, joined by
-  `-j/--junctions`, six `N`), their layout, their joins and refine's report,
-  and `scaffolds.txt`, a row per MAG (its scaffolds, their N50, its circular
+  `-j/--junctions`, six `N`), their layout, their joins and refine's report;
+  `scaffolds.txt`, a row per MAG (its scaffolds, their N50, its circular
   chromosomes, and whether it was scaffolded, skipped, without a contig of 15
-  kb or with more than 5,000, or failed, and why); the map is only read.
+  kb or with more than 5,000, or failed, and why); and the map of the
+  scaffolds, `<name>.scaffolds.metacool`: the map of the clusters with the
+  scaffolds of each MAG in place of its contigs, every other contig as it is,
+  in bins of 5 kb, its contacts those of the pairs, each read counted where
+  it falls on the scaffolds (or else those of the map, each bin where its
+  middle falls), its genomes those of the map, with their scaffolds, and
+  their dendrograms. The map of the clusters is only read.
   `pipeline --scaffold` runs it before `export` (`[6/7] scaffold`). instaGRAAL
   is an optional dependency, which runs on Python 3.10 to 3.12: `pip install
   "metator[scaffold]"`, which needs the release of instaGRAAL that brings
@@ -234,7 +240,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   `metator.validation.contaminated_bins`; `metator.partition.iterate`, and
   `progress` on its iteration functions; `metator.log.duration`;
   `metator.scaffold` (`scaffold`, `contact_maps`, `restriction_fragments`,
-  `resolves_contigs`...);
+  `resolves_contigs`, `scaffold_map`, `sequence_pieces`...);
   `metator.inputs.library_pairs`.
 - The documentation page [The end-to-end pipeline](end-to-end.md): from the
   reads to MAGs and MGE hosts, with MEGAHIT, hicstuff, geNomad and metaTOR.

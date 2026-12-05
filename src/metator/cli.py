@@ -2227,11 +2227,11 @@ def validation(
     is_flag=True,
     panel="Scaffolds",
     help="Add the step scaffold, before export, which orders and orients the contigs of each MAG into scaffolds, from "
-    f"their contacts, with instaGRAAL, as metator scaffold does, and writes them in {mtsc.SCAFFOLDS_DIR}/: from the "
-    "pairs of the run (its pairs files, or those of its BAM files), counted in the restriction fragments of the "
-    f"contigs with --enzyme, as instaGRAAL counts them, else in bins of {mtsc.BINSIZE:,} bp; or from its map, whose "
-    'bins must then be within its contigs. instaGRAAL is an optional dependency (pip install "metator[scaffold]", '
-    "Python 3.10 to 3.12).",
+    f"their contacts, with instaGRAAL, as metator scaffold does, and writes them in {mtsc.SCAFFOLDS_DIR}/, with the map "
+    f"of the scaffolds, NAME{mtsc.MAP_SUFFIX}: from the pairs of the run (its pairs files, or those of its BAM files), "
+    "counted in the restriction fragments of the contigs with --enzyme, as instaGRAAL counts them, else in bins of "
+    f"{mtsc.BINSIZE:,} bp; or from its map, whose bins must then be within its contigs. instaGRAAL is an optional "
+    'dependency (pip install "metator[scaffold]", Python 3.10 to 3.12).',
 )
 @outdir_option(
     help="The output directory, of the map of the clusters, the log, and the outputs of the run: fasta (mags_with-mges, "
@@ -3573,11 +3573,12 @@ def scaffold_pairs(pairs):
 
 def run_scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, junction=mtsc.JUNCTION, enzyme=None):
     """Write the scaffolds of the MAGs of the map metacool in the output
-    directory, outdir, in scaffolds/ (see metator.scaffold.scaffold: from its
-    bins, or from the pairs files pairs, binned threads at a time, in the
-    restriction fragments of the enzymes of the library, enzyme, or in bins of
-    5 kb without them; tmp_dir: the temporary directory of the run), the reason
-    it cannot logged as an error, then raised."""
+    directory, outdir, in scaffolds/, with the map of the scaffolds (see
+    metator.scaffold.scaffold: from its bins, or from the pairs files pairs,
+    binned threads at a time, in the restriction fragments of the enzymes of
+    the library, enzyme, or in bins of 5 kb without them; tmp_dir: the
+    temporary directory of the run), which records the command line of the
+    run, the reason it cannot logged as an error, then raised."""
     try:
         return mtsc.scaffold(
             metacool,
@@ -3588,6 +3589,7 @@ def run_scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, jun
             threads=threads,
             junction=junction,
             enzyme=enzyme,
+            command=shlex.join(["metator", *sys.argv[1:]]),
         )
     except mtmc.MetacoolError as error:
         logger.error(str(error))
@@ -3636,7 +3638,9 @@ def run_scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, jun
 @tmpdir_option(
     help="Temporary directory, where the run writes, in a directory of its own, the FASTA file of the contigs of each "
     "MAG and its contact map, which refine reads, and, with --pairs, the map of the contigs that they are taken from "
-    f"(their restriction fragments with --enzyme, else bins of {mtsc.BINSIZE:,} bp)."
+    f"(their restriction fragments with --enzyme, else bins of {mtsc.BINSIZE:,} bp); then the cool file and the tables "
+    "that the map of the scaffolds is made from, and, with --pairs, the map of the contigs that its contacts are counted "
+    "in."
 )
 @threads_option(help="Threads binning the pairs (--pairs).")
 @no_clean_up_option(
@@ -3689,7 +3693,14 @@ def scaffold(
 
     and scaffolds.txt, one row per MAG: its contigs, its scaffolds, their
     N50 and the circular ones, and its status (scaffolded, skipped, or
-    failed: refine stopped on it, and the log says why).
+    failed: refine stopped on it, and the log says why). Last, the map of the
+    scaffolds, NAME.scaffolds.metacool (NAME.metacool for MAP): the map of
+    the clusters, the contigs of each MAG replaced by its scaffolds and every
+    other contig as it is, in bins of 5 kb along each, its contacts counted
+    where the reads fall on the scaffolds (--pairs), or else each bin of the
+    map in the bin of the scaffolds that holds its middle; its genomes those
+    of the map, with their columns and those of scaffolds.txt, and their
+    dendrograms if the map has some.
 
     The map is read only. instaGRAAL is an optional dependency, which runs on
     Python 3.10 to 3.12: pip install "metator[scaffold]". [cyan]metator

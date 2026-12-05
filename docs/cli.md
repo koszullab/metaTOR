@@ -48,7 +48,7 @@ Besides its map and its log, a run writes:
 | `tables/` | `pipeline`; `host` | The tables of [`dump`](#dump), and `mge_hosts.txt` (`host`, `pipeline --mges`). |
 | `plots/` | `validation`, `host`, `pipeline` | PDF plots of the clusters and of the hosts. |
 | `<name>.report.txt`, `<name>.report.html`, `<name>.report_mqc.yaml` | `pipeline` | The report of the run. |
-| `scaffolds/` | `scaffold`, `pipeline --scaffold` | The scaffolds of each MAG and their table, `scaffolds.txt` (see [`scaffold`](#scaffold)). |
+| `scaffolds/` | `scaffold`, `pipeline --scaffold` | The scaffolds of each MAG, their table, `scaffolds.txt`, and the map of the scaffolds, `<name>.scaffolds.metacool` (see [`scaffold`](#scaffold)). |
 
 [`export`](#export) writes them all again from the map of a run, but
 `scaffolds/`, which [`scaffold`](#scaffold) writes; [`report`](#report) writes
@@ -133,7 +133,8 @@ metator pipeline [OPTIONS] INPUT...
   leaves the step out, and `metacooler dendrogram MAP` stores them later.
 - **With `--scaffold`**: the step `scaffold` (as [`scaffold`](#scaffold))
   orders and orients the contigs of each MAG into scaffolds with instaGRAAL
-  and writes `scaffolds/`, from the pairs of the run (its pairs files, or
+  and writes `scaffolds/`, with the map of the scaffolds,
+  `<name>.scaffolds.metacool`, from the pairs of the run (its pairs files, or
   those it takes from its BAM files), counted in the restriction fragments of
   the contigs with `-e, --enzyme`, as instaGRAAL counts them, or else in bins
   of 5 kb; or from its map, whose bins must then be within the contigs. A run
@@ -166,11 +167,11 @@ metator pipeline [OPTIONS] INPUT...
 | `--mge-min-share` | `10` | `--min-share` of the step `host`. |
 | `--mge-min-contigs` | `5` | `--min-contigs` of the step `host`. |
 | `--no-dendrograms` | off | Leave out the step `dendrogram`: the map of the clusters gets no dendrograms of its genomes and contigs. |
-| `--scaffold` | off | Add the step `scaffold`, before `export`: the scaffolds of each MAG, by instaGRAAL, in `scaffolds/`. Needs instaGRAAL (see [`scaffold`](#scaffold)). |
+| `--scaffold` | off | Add the step `scaffold`, before `export`: the scaffolds of each MAG, by instaGRAAL, and the map of the scaffolds, in `scaffolds/`. Needs instaGRAAL (see [`scaffold`](#scaffold)). |
 | `-o, --outdir` | the current directory | The output directory. |
 | `-p, --prefix` | none | Name the clusters `<prefix>_metator_…`, and a map made from pairs or BAM files `<prefix>.metacool`; letters, digits, `_` and `-` only. |
 | `-F, --force` | off | Replace the map, outputs and report of an earlier run (`tables/mge_hosts.txt` and `plots/mge_hosts.pdf` are replaced without it). |
-| `-T, --tmpdir` | `./tmp` | Temporary directory: the clusters that miComplete checks (up to the size of the assembly), its results, the validation tables, the table of the markers, a decompressed assembly and the pairs of BAM files; with `--scaffold`, what refine reads (see [`scaffold`](#scaffold)). |
+| `-T, --tmpdir` | `./tmp` | Temporary directory: the clusters that miComplete checks (up to the size of the assembly), its results, the validation tables, the table of the markers, a decompressed assembly and the pairs of BAM files; with `--scaffold`, what refine reads and what the map of the scaffolds is made from (see [`scaffold`](#scaffold)). |
 | `-t, --threads` | `1` | Threads for the partition, miComplete, the markers and reading BAM files. |
 | `-N, --no-clean-up` | off | Keep the temporary directory: miComplete's results, the validation tables and the table of the markers. |
 | `--inplace` | off | Update `MAP` in place; refused for a collection entry and for pairs or BAM files. |
@@ -590,8 +591,20 @@ metator scaffold [OPTIONS] MAP
 - **Writes** in `scaffolds/` of the output directory, for each MAG
   scaffolded, its scaffolds, `<MAG>_scaffold_1`, `<MAG>_scaffold_2`…, in
   four files (`<MAG>.fa`, `<MAG>.info_frags.txt`, `<MAG>.junctions.tsv`,
-  `<MAG>.report.txt`), and the table of the MAGs, `scaffolds.txt` (see
+  `<MAG>.report.txt`), the table of the MAGs, `scaffolds.txt`, and the map
+  of the scaffolds, `<name>.scaffolds.metacool` (see
   [Scaffolds](formats.md#scaffolds)).
+- **The map of the scaffolds**: the map of the clusters with the scaffolds of
+  each MAG in place of its contigs, each as `<MAG>.fa` holds it, junctions
+  included, and every other contig as it is (those of `__unbinned__`, of the
+  MGE genomes, of a MAG skipped or failed), in bins of 5 kb along each. Its
+  contacts are those of the pairs of `--pairs`, each read counted in the bin
+  of the scaffolds that it falls in, whatever `-e`; or else those of the map,
+  each bin of the map counted in the bin of the scaffolds that holds its
+  middle, as refine counts them. Its genomes are those of the map, with their
+  columns and those of `scaffolds.txt`, and their dendrograms when the map has
+  some (see [The map of the scaffolds](formats.md#the-map-of-the-scaffolds)).
+  It records the command line. A run that scaffolds no MAG writes none.
 - **instaGRAAL** is an optional dependency, which runs on Python 3.10 to 3.12:
   `pip install "metator[scaffold]"`. Until the release of instaGRAAL that
   brings refine (0.2.0 lacks it), install it from GitHub:
@@ -608,7 +621,7 @@ metator scaffold [OPTIONS] MAP
 | `-j, --junctions` | `NNNNNN` | The sequence between two contigs joined in a scaffold, letters only (that of `instagraal-endtoend`; empty: none). |
 | `-o, --outdir` | the current directory | The output directory, of `scaffolds/`. |
 | `-F, --force` | off | Replace the `scaffolds/` of an earlier run. |
-| `-T, --tmpdir` | `./tmp` | Temporary directory: the FASTA file of the contigs of each MAG and its contact map, which refine reads, and, with `--pairs`, the map of the contigs they are taken from (in restriction fragments with `-e`, else at 5 kb). |
+| `-T, --tmpdir` | `./tmp` | Temporary directory: the FASTA file of the contigs of each MAG and its contact map, which refine reads, and, with `--pairs`, the map of the contigs they are taken from (in restriction fragments with `-e`, else at 5 kb); then the cool file and the tables that the map of the scaffolds is made from, and, with `--pairs`, the map of the contigs that its contacts are counted in. |
 | `-t, --threads` | `1` | Threads binning the pairs. |
 | `-N, --no-clean-up` | off | Keep the temporary directory: `mags/<MAG>.fa` and `contacts_<MAG>.cool`, to run `instagraal-refine` on them with other parameters. |
 
