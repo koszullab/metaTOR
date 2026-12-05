@@ -264,6 +264,36 @@ A `.metacool` file of [metacooler](https://github.com/js2264/metacooler): a
 cooler whose contigs are grouped into genomes, one per final cluster. See
 [The contact map of the clusters](guides/metacool.md).
 
+## Dendrograms
+
+`metator pipeline` (but with `--no-dendrograms`) stores in the map of its
+clusters, in its step `dendrogram`, the dendrograms that
+`metacooler dendrogram` computes: one of the genomes of the map (its MAGs, and
+its MGE clusters with `--mges`; `__unbinned__` is in none), from the contacts
+between them, and one of the contigs of each genome of two contigs or more,
+from the contacts within it. The distance between two genomes, or two
+contigs, is `-log10` of their contacts over the geometric mean of their hits
+(the `empirical_hit` normalization of the network); they merge at average
+linkage, and their leaves are stored in the order they are drawn. The group,
+`/dendrograms`, is part of [metacooler](https://github.com/js2264/metacooler)'s
+format, which reads it:
+
+```python
+import metacooler
+
+mc = metacooler.MetaCooler("binning/sample.metacool")
+genomes = mc.dendrogram()  # the genomes'
+mag = mc.dendrogram("metator_00001_00000")  # the contigs of a MAG
+print(genomes.leaves)  # in the order they are drawn
+print(genomes.to_newick())
+```
+
+They describe the map as the run left it: a later edit that regroups its
+contigs (`metator mge --reassign`, `metator validation`, a reassignment with
+metacooler) drops them, with a warning, as metacooler drops them whenever an
+edit changes what they were computed from, and `metacooler dendrogram MAP`
+computes them again.
+
 ## MGE clusters
 
 `metator mge` (and `pipeline --mges`) stores its MGE clusters in the map as

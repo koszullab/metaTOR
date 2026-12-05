@@ -114,13 +114,24 @@ tools](other-tools.md) says what replaces each removed command. Below,
   map, or the pairs or BAM/SAM files of the libraries (paths, comma-separated
   lists or globs). The run first makes the map in its output directory
   (`<prefix>.metacool` with `pipeline --prefix`, else `<assembly>.metacool`;
-  `[1/6] map` in the log). BAM pairs: primary alignments of both mates, MAPQ
+  `[1/7] map` in the log). BAM pairs: primary alignments of both mates, MAPQ
   ≥ `-q/--min-quality` (30), no duplicates or QC failures, at their 5' ends.
   pysam is a dependency again; `network -t` reads the files. See [The inputs
   of a run](cli.md#inputs).
 - **`pipeline --mges FILE`** runs `mge --reassign` and `host` after the
-  step `markers` (`[5/7] mge`, `[6/7] host`, `[7/7] export`), with
-  `--mge-threshold-bin`, `--mge-min-share` and `--mge-min-contigs`.
+  step `markers` (`[5/8] mge`, `[6/8] host`, then `[7/8] dendrogram` and
+  `[8/8] export`), with `--mge-threshold-bin`, `--mge-min-share` and
+  `--mge-min-contigs`.
+- **`pipeline` stores the dendrograms of the map of its clusters**, in a step
+  of its own once no step regroups the contigs again, before `export`
+  (`[5/6] dendrogram`): as `metacooler dendrogram` computes them, the genomes
+  clustered hierarchically from the contacts between them, and the contigs of
+  each genome from the contacts within it, their distance `-log10` of the
+  contacts over the geometric mean of the hits (the `empirical_hit`
+  normalization), at average linkage. `--no-dendrograms` leaves the step out;
+  a run that stops in it, or before it, says to run `metacooler dendrogram`
+  to complete the map. See [Dendrograms](formats.md#dendrograms).
+  ([compare](https://github.com/koszullab/metaTOR/compare/master...claude/hierarchical-clustering-dendrograms-oaspxa))
 - **`metator markers MAP -a ASSEMBLY`** finds miComplete's marker genes on
   each contig, as miComplete finds them in its genome (pyrodigal trained on
   the contigs of the genome in map order, pyhmmer with miComplete's
@@ -139,7 +150,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   run on the group can differ from (23 of 28 curated groups of a mock
   community exact; the merge of the MAGs of two organisms, a redundancy of
   1.6667 against miComplete's 1.1827).
-  `pipeline` runs it after the validation (`[4/5] markers`), but with
+  `pipeline` runs it after the validation (`[4/6] markers`), but with
   `--no-markers`, which leaves the markers, and the cost of reading them, out
   of the map; every other run keeps them. The entry records the binning that the genes were found in
   (`assignment_digest`, and the genomes trained on, `trained_genomes`): a
@@ -217,7 +228,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   (1.4.0 stopped).
 - **The log:** a hicstuff-style header (`## cmd:`, `## <option>: <value>`)
   and a last line with what the run wrote and how long it took. `pipeline`
-  numbers its steps (`[1/5] network`...); the partition logs its iterations
+  numbers its steps (`[1/6] network`...); the partition logs its iterations
   as they go, the validation each recursive step; bookkeeping is at DEBUG
   level.
 - `metator --help` lists the commands in three panels: Pipeline, Steps and

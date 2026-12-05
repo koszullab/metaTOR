@@ -433,9 +433,15 @@ def stub_pipeline(monkeypatch, tmp_path):
         # write: recorded.
         calls["run_markers"] = (args, kwargs)
 
+    def run_dendrograms(*args, **kwargs):
+        # The step dendrogram of a pipeline run, the dendrograms of the map of
+        # its clusters, which the stub validation does not write: recorded.
+        calls["run_dendrograms"] = (args, kwargs)
+
     monkeypatch.setattr("metator.network.create_contig_data", create_contig_data)
     monkeypatch.setattr("metator.cli.run_export", run_export)
     monkeypatch.setattr("metator.cli.run_markers", run_markers)
+    monkeypatch.setattr("metator.cli.run_dendrograms", run_dendrograms)
     monkeypatch.setattr("metator.network.contig_data_from_map", contig_data_from_map)
     monkeypatch.setattr("metator.network.contig_contacts", recorded_contig_contacts)
     monkeypatch.setattr("metator.partition.partition", partition)
@@ -761,15 +767,23 @@ def test_pipeline_from_a_metacool(stub_pipeline, tmp_path, run_cli):
 
 
 # The steps of a pipeline run, as its log marks them, without --mges.
-STEPS = [("1", "5", "network"), ("2", "5", "partition"), ("3", "5", "validation"), ("4", "5", "markers"), ("5", "5", "export")]
+STEPS = [
+    ("1", "6", "network"),
+    ("2", "6", "partition"),
+    ("3", "6", "validation"),
+    ("4", "6", "markers"),
+    ("5", "6", "dendrogram"),
+    ("6", "6", "export"),
+]
 
 
 def test_pipeline_without_mges_has_no_steps_mge_and_host(stub_pipeline, tmp_path, run_cli):
-    """Without --mges, a pipeline run from a map has five steps ([1/5]
-    network... [4/5] markers, [5/5] export), and says, once it has stored the
-    markers in the map of its clusters, that it has no steps mge and host, and
-    how to run them: with --mges. It writes no MGE fasta and no hosts, and
-    then exports its outputs, from the map of its clusters."""
+    """Without --mges, a pipeline run from a map has six steps ([1/6]
+    network... [4/6] markers, [5/6] dendrogram, [6/6] export), and says, once
+    it has stored the markers in the map of its clusters, that it has no steps
+    mge and host, and how to run them: with --mges. It writes no MGE fasta and
+    no hosts, stores the dendrograms of the map of its clusters in it, and
+    then exports its outputs, from that map."""
     metacool = _contig_map(tmp_path / "input.metacool")
     run_cli("pipeline", *_map_run(metacool, tmp_path))
     out = tmp_path / "out"
@@ -780,17 +794,18 @@ def test_pipeline_without_mges_has_no_steps_mge_and_host(stub_pipeline, tmp_path
         "INFO :: No list of MGE contigs (--mges): the run has no steps mge and host, which cluster the MGE contigs and "
         "find their hosts: give --mges to run them.\n"
     )
-    assert logged.index("[4/5] markers") < logged.index(stop) < logged.index("[5/5] export")
+    assert logged.index("[4/6] markers") < logged.index(stop) < logged.index("[5/6] dendrogram")
     assert stub_pipeline["write_map"] and stub_pipeline["run_markers"] and stub_pipeline["run_export"]
+    assert stub_pipeline["run_dendrograms"] == ((str(out / "input.metacool"),), {})
     assert not (out / "fasta" / "mges").exists() and not (out / "tables").exists()
 
 
 @pytest.mark.parametrize("mges", [False, True], ids=["without --mges", "with --mges"])
 def test_pipeline_without_markers(mges, stub_pipeline, tmp_path, monkeypatch, run_cli):
     """--no-markers leaves the step markers out, and says so: the run finds no
-    marker genes of the contigs, and numbers its steps without it ([1/4]
-    network ... [4/4] export; with --mges, its steps mge and host are its 4th
-    and 5th of 6). The map of its clusters keeps those that the input map held,
+    marker genes of the contigs, and numbers its steps without it ([1/5]
+    network ... [4/5] dendrogram, [5/5] export; with --mges, its steps mge and
+    host are its 4th and 5th of 7). The map of its clusters keeps those that the input map held,
     as every other run keeps them: its validation says that they predate the
     new genomes, or, with --mges, its step mge, the last to regroup the
     contigs (markers_follow)."""
@@ -803,8 +818,14 @@ def test_pipeline_without_markers(mges, stub_pipeline, tmp_path, monkeypatch, ru
     run_cli("pipeline", *_map_run(metacool, tmp_path, *options))
     (log,) = logs(tmp_path / "out", "pipeline")
     logged = log.read_text()
-    stages = "6" if mges else "4"
-    steps = [("1", stages, "network"), ("2", stages, "partition"), ("3", stages, "validation"), (stages, stages, "export")]
+    stages = "7" if mges else "5"
+    steps = [
+        ("1", stages, "network"),
+        ("2", stages, "partition"),
+        ("3", stages, "validation"),
+        (str(int(stages) - 1), stages, "dendrogram"),
+        (stages, stages, "export"),
+    ]
     assert re.findall(r" :: INFO :: \[([0-9])/([0-9])\] ([a-z]+): ", logged) == steps
     out_map = tmp_path / "out" / "input.metacool"
     said = (
@@ -815,9 +836,88 @@ def test_pipeline_without_markers(mges, stub_pipeline, tmp_path, monkeypatch, ru
     assert "run_markers" not in calls and calls["write_map"][3]["markers_follow"] is mges
     if mges:
         args, kwargs = calls["run_mge_steps"]
-        assert (args[0], args[9], args[10], kwargs) == (str(out_map), 3, 6, {"markers": False})
+        assert (args[0], args[9], args[10], kwargs) == (str(out_map), 3, 7, {"markers": False, "dendrograms": True})
     else:
         assert "run_mge_steps" not in calls
+
+
+@pytest.mark.parametrize("mges", [False, True], ids=["without --mges", "with --mges"])
+def test_pipeline_without_dendrograms(mges, stub_pipeline, tmp_path, monkeypatch, run_cli):
+    """--no-dendrograms leaves the step dendrogram out, and says so, and what
+    stores the dendrograms later: the run numbers its steps without it ([1/5]
+    network ... [4/5] markers, [5/5] export; with --mges, its steps mge and
+    host are its 5th and 6th of 7), and the steps before it no longer name it
+    among what completes the map of a run that stops in them."""
+    calls = stub_pipeline
+    monkeypatch.setattr("metator.cli.check_mges", lambda *args, **kwargs: ["c2"])
+    monkeypatch.setattr("metator.cli.run_mge_steps", lambda *args, **kwargs: calls.update(run_mge_steps=(args, kwargs)))
+    metacool = _contig_map(tmp_path / "input.metacool")
+    (tmp_path / "mges.txt").write_text("c2\n")
+    options = ["--no-dendrograms", *(["--mges", tmp_path / "mges.txt"] if mges else [])]
+    run_cli("pipeline", *_map_run(metacool, tmp_path, *options))
+    (log,) = logs(tmp_path / "out", "pipeline")
+    logged = log.read_text()
+    stages = "7" if mges else "5"
+    steps = [("1", stages, "network"), ("2", stages, "partition"), ("3", stages, "validation"), ("4", stages, "markers")]
+    assert re.findall(r" :: INFO :: \[([0-9])/([0-9])\] ([a-z]+): ", logged) == [*steps, (stages, stages, "export")]
+    out_map = tmp_path / "out" / "input.metacool"
+    said = (
+        "INFO :: --no-dendrograms: the run has no step dendrogram, which clusters the genomes and the contigs of each "
+        f"genome hierarchically: metacooler dendrogram {out_map} stores them in the map of the clusters.\n"
+    )
+    assert logged.index("[4/") < logged.index(said) < logged.index(f"[{stages}/{stages}] export")
+    assert "run_dendrograms" not in calls
+    assert calls["run_markers"]
+    if mges:
+        args, kwargs = calls["run_mge_steps"]
+        assert (args[0], args[9], args[10], kwargs) == (str(out_map), 4, 7, {"markers": True, "dendrograms": False})
+
+
+def test_pipeline_stopped_in_its_step_dendrogram_says_what_completes_the_map(monkeypatch, logged):
+    """A pipeline run that stops in its step dendrogram says that the map of its
+    clusters holds the rest of the run, and that metacooler dendrogram
+    completes it, then metator export; the reason metaTOR stopped, a
+    MetacoolError, is logged as an error."""
+
+    def store_dendrograms(metacool):
+        raise mtmc.MetacoolError(f"Cannot read the contact map {metacool}: gone")
+
+    monkeypatch.setattr("metator.metacool.store_dendrograms", store_dendrograms)
+    with pytest.raises(mtmc.MetacoolError, match="gone"):
+        mtcli.run_dendrogram_step("m.metacool", 5, 6)
+    assert logged() == [
+        ("INFO", "[5/6] dendrogram: the genomes and the contigs of each genome, clustered hierarchically"),
+        ("ERROR", "Cannot read the contact map m.metacool: gone"),
+        (
+            "INFO",
+            "The run stopped in its step 5, dendrogram: m.metacool holds the rest of the run; run metacooler "
+            "dendrogram on it to complete the map, then metator export to write the outputs of the run from it.",
+        ),
+    ]
+
+
+@pytest.mark.parametrize("mges", [False, True], ids=["without --mges", "with --mges"])
+def test_pipeline_stopped_in_its_step_markers_names_the_step_dendrogram(mges, monkeypatch, logged):
+    """A pipeline run that stops in its step markers says what completes the map
+    of its clusters: metator markers, with --mges metator mge --reassign and
+    metator host, then metacooler dendrogram, the step it did not reach."""
+
+    def stop(*args, **kwargs):
+        raise RuntimeError("stopped")
+
+    monkeypatch.setattr("metator.cli.run_markers", stop)
+    with pytest.raises(RuntimeError, match="stopped"):
+        mtcli.run_markers_step("m.metacool", "a.fa", 1, "tmp", 4, 6, mges=mges, dendrograms=True)
+    finish = (
+        "metator markers, metator mge --reassign, metator host then metacooler dendrogram"
+        if mges
+        else "metator markers then metacooler dendrogram"
+    )
+    assert logged()[-1] == (
+        "INFO",
+        f"The run stopped in its step 4, markers: m.metacool holds the clusters of the run; run {finish} on it to "
+        "complete the map, then metator export to write the outputs of the run from it.",
+    )
 
 
 def test_pipeline_without_markers_keeps_those_of_the_map(tmp_path, logged):

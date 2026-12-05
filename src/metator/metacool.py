@@ -162,6 +162,30 @@ def _metacooler_logging(level=None):
         mc_logger.level, mc_logger.propagate = saved
 
 
+# The warnings of metacooler that the dendrograms of a map are not in the map
+# that an edit writes (metacooler.io.dendrograms): the format strings that they
+# begin with.
+DROPPED_DENDROGRAMS = ("Dropped the dendrograms", "The dendrograms of %s are not carried")
+
+
+@contextmanager
+def _quiet_dropped_dendrograms():
+    """Leave out of the log the warnings of metacooler that the dendrograms of
+    a map are dropped (DROPPED_DENDROGRAMS) while a run writes a map whose
+    dendrograms it computes again (pipeline, in its step dendrogram): the run
+    loses none."""
+    mc_logger = logging.getLogger("metacooler")
+
+    def kept(record):
+        return not str(record.msg).startswith(DROPPED_DENDROGRAMS)
+
+    mc_logger.addFilter(kept)
+    try:
+        yield
+    finally:
+        mc_logger.removeFilter(kept)
+
+
 def _shown(names, show=repr):
     """A few names, for an error message: the first MAX_SHOWN, each written by
     show (quoted by default), then how many more there are (not a bare "...",
@@ -507,6 +531,49 @@ def _store_normalization(metacool, normalization, weights):
         f"Stored the {normalization} normalization of the network in {metacool}, as the weights "
         f"{normalization_weight_name(normalization)} of its bins" + (f" ({masked} contig(s) without one)." if masked else ".")
     )
+
+
+def store_dendrograms(metacool):
+    """Store in a .metacool map, in place, the dendrograms of its genomes and of
+    the contigs of each of its genomes, as metacooler dendrogram computes them
+    (metacooler.compute_dendrograms): the genomes clustered hierarchically from
+    the contacts between them, and the contigs of each genome of two contigs
+    or more from the contacts within it, their distance -log10 of their
+    contacts over the geometric mean of their hits (the empirical_hit
+    normalization of the network), at average linkage; __unbinned__ is in
+    none. They replace those that the map held, and metacooler drops them when
+    an edit changes what they were computed from: the pixels, or the genomes
+    of the contigs.
+
+    Parameters
+    ----------
+    metacool : str
+        Path to the .metacool file, or URI of an entry of a .mmetacool
+        collection: ``file.mmetacool::entries/<name>``.
+
+    Returns
+    -------
+    list of metacooler.Dendrogram
+        The dendrograms stored: the genomes', then the contigs' of each genome,
+        in the order of the genomes of the map.
+
+    Raises
+    ------
+    MetacoolError
+        If the map cannot be read, is replaced or written as it is read, or
+        metacooler cannot store the dendrograms (a ValueError, OSError or
+        KeyError, message kept)."""
+    import metacooler
+
+    with _metacooler_logging(), _as_metacool_errors(), read_errors(metacool):
+        dendrograms = metacooler.compute_dendrograms(metacool)
+    # None at all: metacooler says why, as a warning.
+    trees = [f"its {tree.n_leaves} genomes" for tree in dendrograms if tree.level == "genome"]
+    contigs = sum(tree.level == "contig" for tree in dendrograms)
+    trees += [f"the contigs of {contigs} of its genomes"] if contigs else []
+    if trees:
+        logger.info(f"The dendrograms of {metacool}: {' and '.join(trees)}.")
+    return dendrograms
 
 
 def _drop_earlier_normalizations(path, normalization=None):
@@ -1281,6 +1348,7 @@ def write_map(
     planned=None,
     mge_follows=False,
     markers_follow=False,
+    dendrograms_follow=False,
 ):
     """Write the map of a run at outfile from its input map, metacool: what the
     run stores in it, everything else as it was. Each step of a run writes its
@@ -1368,6 +1436,11 @@ def write_map(
         finds them again once the map is written (pipeline, in its step
         markers), or regroups the contigs again (pipeline --no-markers --mges,
         in its step mge, which says it).
+    dendrograms_follow : bool
+        Whether the run computes the dendrograms of the map once it is written
+        (pipeline, in its step dendrogram): metacooler's warnings that the
+        write drops those that the map holds, as it regroups the contigs, are
+        left out (see _quiet_dropped_dendrograms).
 
     Raises
     ------
@@ -1444,6 +1517,8 @@ def write_map(
         source = "in place" if in_place else f"from {metacool}"
         logger.info(f"Writing {outfile} {source}{writing}.")
         with _as_metacool_errors(), ExitStack() as session:
+            if dendrograms_follow:
+                session.enter_context(_quiet_dropped_dendrograms())
             make_map_directory(outfile)
             # One staged copy, which replaces the map once it is valid (see
             # _staged_edit).

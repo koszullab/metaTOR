@@ -939,10 +939,10 @@ def log_end(started, what, where=None):
 
 def log_stage(number, name, what, stages=4):
     """The first line of the log of a step of a pipeline run, one of its stages:
-    network, partition, validation, markers and export; one more first from
-    pairs or BAM files (the map), and two more after markers with --mges (mge,
-    host): which step, its name, and what it does, so that the log of the run
-    reads step by step."""
+    network, partition, validation, markers, dendrogram and export; one more
+    first from pairs or BAM files (the map), and two more after markers with
+    --mges (mge, host): which step, its name, and what it does, so that the
+    log of the run reads step by step."""
     logger.info(f"[{number}/{stages}] {name}: {what}")
 
 
@@ -2212,6 +2212,14 @@ def validation(
     panel="Hosts",
     help=f"{MIN_CONTIGS_HELP} The step host, as --min-contigs of metator host.",
 )
+@_option(
+    "--no-dendrograms",
+    is_flag=True,
+    panel="Dendrograms",
+    help="Leave out the step dendrogram, which clusters the genomes of the map of the clusters hierarchically, from the "
+    "contacts between them, and the contigs of each genome, from the contacts within it, as metacooler dendrogram "
+    "does, and stores the trees in the map. metacooler dendrogram MAP stores them later.",
+)
 @outdir_option(
     help="The output directory, of the map of the clusters, the log, and the outputs of the run: fasta (mags_with-mges, "
     "mags, and mges with --mges), cool, tables and plots. Default: current directory."
@@ -2259,6 +2267,7 @@ def pipeline(
     mge_threshold_bin,
     mge_min_share,
     mge_min_contigs,
+    no_dendrograms,
     outdir,
     prefix,
     force,
@@ -2318,6 +2327,13 @@ def pipeline(
     files has them), a list none of whose contigs is in the map (from pairs
     or BAM files, in the assembly, before the run makes its map), and the
     MGE files of an earlier version in the output directory.
+
+    Then, once no step regroups the contigs again, as [cyan]metacooler
+    dendrogram MAP[/] does, the step dendrogram clusters the genomes of the
+    map of the clusters hierarchically, from the contacts between them, and
+    the contigs of each genome, from the contacts within it, and stores the
+    trees in the map, which it updates in place; --no-dendrograms leaves this
+    step out.
 
     Its last step, export, writes the outputs of the run from its map, as
     [cyan]metator export MAP -a ASSEMBLY[/] does, in place of those that
@@ -2408,12 +2424,14 @@ def pipeline(
         # made in the output directory from the contig data measured on the
         # assembly, which the run then updates in place; markers after the
         # validation, but with --no-markers; with --mges, two more after it:
-        # mge and host; and export, last. With --mges, the MGE contigs are
+        # mge and host; dendrogram, but with --no-dendrograms; and export,
+        # last. With --mges, the MGE contigs are
         # checked against the contigs of the assembly, which the map has,
         # before the run makes it.
         step = 0 if inputs.kind == mti.MAP else 1
         markers_step = 0 if no_markers else 1
-        stages = step + 3 + markers_step + (2 if mges_list is not None else 0) + 1
+        dendrogram_step = 0 if no_dendrograms else 1
+        stages = step + 3 + markers_step + (2 if mges_list is not None else 0) + dendrogram_step + 1
         contig_data = None
         if planned is None:
             log_stage(1, "map", f"the contact map of the contigs, from {inputs.describe()}", stages)
@@ -2489,6 +2507,9 @@ def pipeline(
             # with --no-markers, the map keeps those that it held, which the
             # step mge, the last to regroup the contigs, says predate them.
             markers_follow=not no_markers or mges_list is not None,
+            # The step dendrogram computes the dendrograms of the map again,
+            # which metacooler drops as the clusters regroup the contigs.
+            dendrograms_follow=not no_dendrograms,
         )
 
         # The marker genes of the contigs, as metator markers finds them, in
@@ -2499,7 +2520,16 @@ def pipeline(
                 f"markers {metacool_file} -a ASSEMBLY stores them in the map of the clusters."
             )
         else:
-            run_markers_step(metacool_file, plain, threads, tmp_dir, step + 4, stages, mges=mges_list is not None)
+            run_markers_step(
+                metacool_file,
+                plain,
+                threads,
+                tmp_dir,
+                step + 4,
+                stages,
+                mges=mges_list is not None,
+                dendrograms=not no_dendrograms,
+            )
 
         if mges_list is None:
             logger.info(
@@ -2520,7 +2550,19 @@ def pipeline(
                 step + 3 + markers_step,
                 stages,
                 markers=not no_markers,
+                dendrograms=not no_dendrograms,
             )
+
+        # The dendrograms of the genomes and of the contigs of each genome, as
+        # metacooler dendrogram computes them, from the map as its steps left
+        # it, once no step regroups its contigs again: stored in it, in place.
+        if no_dendrograms:
+            logger.info(
+                "--no-dendrograms: the run has no step dendrogram, which clusters the genomes and the contigs of each "
+                f"genome hierarchically: metacooler dendrogram {metacool_file} stores them in the map of the clusters."
+            )
+        else:
+            run_dendrogram_step(metacool_file, stages - 1, stages)
 
         # The outputs of the run, from its map as its steps left it, as
         # metator export writes them: in place of those that its steps wrote,
@@ -2574,7 +2616,13 @@ def check_mges_of_the_assembly(assembly, contig_data, mges_list):
     raise mtmc.MetacoolError(message)
 
 
-def run_markers_step(metacool, assembly, threads, tmp_dir, step=4, stages=5, mges=False):
+def _one_after_the_other(commands):
+    """The commands that complete the map of a run that stopped, as its log
+    says them: one, or each but the last, then the last."""
+    return commands[0] if len(commands) == 1 else f"{', '.join(commands[:-1])} then {commands[-1]}"
+
+
+def run_markers_step(metacool, assembly, threads, tmp_dir, step=4, stages=5, mges=False, dendrograms=False):
     """The step markers of a pipeline run, its step step, after the validation,
     on the map of its clusters, metacool, which it updates in place: the
     marker genes of its contigs, found in its final clusters, from the
@@ -2582,14 +2630,19 @@ def run_markers_step(metacool, assembly, threads, tmp_dir, step=4, stages=5, mge
     as metator markers finds them (see run_markers; tmp_dir: the temporary
     directory of the run). A run that stops in it says what the map holds
     then, which metator markers completes, then, with --mges (mges), metator
-    mge --reassign and metator host, then metator export, the last step of the
+    mge --reassign and metator host, and metacooler dendrogram but with
+    --no-dendrograms (dendrograms), then metator export, the last step of the
     run (see run_export)."""
     log_stage(step, "markers", "the marker genes of the contigs, as miComplete finds them in their clusters", stages)
     try:
         # The map as the validation wrote it, opened by run_markers.
         run_markers(metacool, metacool, None, assembly, threads, tmp_dir)
     except BaseException:
-        finish = "metator markers, metator mge --reassign then metator host" if mges else "metator markers"
+        finish = _one_after_the_other(
+            ["metator markers"]
+            + (["metator mge --reassign", "metator host"] if mges else [])
+            + ([DENDROGRAM_COMMAND] if dendrograms else [])
+        )
         logger.info(
             f"The run stopped in its step {step}, markers: {metacool} holds the clusters of the run; run {finish} on it to "
             "complete the map, then metator export to write the outputs of the run from it."
@@ -2598,7 +2651,19 @@ def run_markers_step(metacool, assembly, threads, tmp_dir, step=4, stages=5, mge
 
 
 def run_mge_steps(
-    metacool, assembly, mges, mges_list, threshold_bin, min_share, min_contigs, outdir, tmp_dir, step=4, stages=7, markers=True
+    metacool,
+    assembly,
+    mges,
+    mges_list,
+    threshold_bin,
+    min_share,
+    min_contigs,
+    outdir,
+    tmp_dir,
+    step=4,
+    stages=7,
+    markers=True,
+    dendrograms=False,
 ):
     """The steps mge and host of a pipeline run with --mges, the last two of its
     stages before export, after its step step (markers; the validation with
@@ -2611,8 +2676,9 @@ def run_mge_steps(
     MGE clusters, as metator host does (see run_host): their outputs go to
     outdir, as theirs (fasta/mges; tables/mge_hosts.txt and
     plots/mge_hosts.pdf). A run that stops in one of them says what the map
-    holds then, which metator mge and metator host complete, then metator
-    export, the last step of the run (see run_export)."""
+    holds then, which metator mge and metator host complete, and metacooler
+    dendrogram but with --no-dendrograms (dendrograms), then metator export,
+    the last step of the run (see run_export)."""
     name = "mge"
     try:
         step += 1
@@ -2631,10 +2697,50 @@ def run_mge_steps(
             ("host", True): "the clusters of the run, the marker genes of its contigs and their MGE clusters",
             ("host", False): "the clusters of the run and their MGE clusters",
         }[name, markers]
-        finish = "metator mge --reassign then metator host" if name == "mge" else "metator host"
+        finish = _one_after_the_other(
+            (["metator mge --reassign"] if name == "mge" else [])
+            + ["metator host"]
+            + ([DENDROGRAM_COMMAND] if dendrograms else [])
+        )
         logger.info(
             f"The run stopped in its step {step}, {name}: {metacool} holds {held}; run {finish} on it to complete the "
             "map, then metator export to write the outputs of the run from it."
+        )
+        raise
+
+
+# The command that stores the dendrograms of a map, as the step dendrogram of a
+# pipeline run does: metacooler's own.
+DENDROGRAM_COMMAND = "metacooler dendrogram"
+
+
+def run_dendrograms(metacool):
+    """Store in the map metacool the dendrograms of its genomes and of the
+    contigs of each genome (see metator.metacool.store_dendrograms), the
+    reason it cannot logged as an error."""
+    try:
+        mtmc.store_dendrograms(metacool)
+    except mtmc.MetacoolError as error:
+        logger.error(str(error))
+        raise
+
+
+def run_dendrogram_step(metacool, step, stages):
+    """The step dendrogram of a pipeline run, its step step, the last before
+    export, on the map of its clusters, metacool, which it updates in place
+    once no step regroups its contigs again: the dendrograms of its genomes
+    and of the contigs of each genome, as metacooler dendrogram computes them
+    (see run_dendrograms). A run that stops in it says that the map holds the
+    rest of the run, which metacooler dendrogram completes, then metator
+    export, the last step of the run (see run_export)."""
+    log_stage(step, "dendrogram", "the genomes and the contigs of each genome, clustered hierarchically", stages)
+    try:
+        run_dendrograms(metacool)
+    except BaseException:
+        logger.info(
+            f"The run stopped in its step {step}, dendrogram: {metacool} holds the rest of the run; run "
+            f"{DENDROGRAM_COMMAND} on it to complete the map, then metator export to write the outputs of the run "
+            "from it."
         )
         raise
 

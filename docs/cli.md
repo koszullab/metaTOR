@@ -31,7 +31,7 @@ heatmap, GC and coverage plots.
 | Several enzymes | Comma-separated: `DpnII,HinfI`. |
 | `-F, --force` | Replace what an earlier run of the command wrote in the output directory (map, folders, cluster plots, tables, report); without it, the command refuses. Outputs of earlier versions (1.x, development builds of 2.0: `final_clusters/`, `plot/`, `mges_binned.fa`…) are always refused and never removed. A run that updates its map in place first warns of the clusters it replaces. |
 | `-T, --tmpdir`, `-N, --no-clean-up` | Each run works in its own directory inside `-T`, removed at the end unless `-N` is given or the run fails; the log names it. |
-| Log files | `<name>.metator_<date>.log`, the date as `%Y%m%d%H%M%S` (`sample.metator_20261123225838.log`), in the output directory (`mge`: in the current directory). It opens with the version, command line and options, and ends with the files written and the run time. `pipeline` numbers its steps: `[1/5] network` … `[4/5] markers`, `[5/5] export`, plus `map` first from pairs or BAM files, and `mge` and `host` before `export` with `--mges`; no `markers` with `--no-markers`. |
+| Log files | `<name>.metator_<date>.log`, the date as `%Y%m%d%H%M%S` (`sample.metator_20261123225838.log`), in the output directory (`mge`: in the current directory). It opens with the version, command line and options, and ends with the files written and the run time. `pipeline` numbers its steps: `[1/6] network` … `[4/6] markers`, `[5/6] dendrogram`, `[6/6] export`, plus `map` first from pairs or BAM files, and `mge` and `host` before `dendrogram` with `--mges`; no `markers` with `--no-markers`, no `dendrogram` with `--no-dendrograms`. |
 | Random numbers | Louvain and Leiden (`partition`, `pipeline`, the recursive partition of `validation`) and `mge --random` draw new random numbers at each run, so two runs give close but not identical clusters. `--seed S` makes a run reproducible for the same map, options, igraph and metaTOR; `pipeline --seed S` gives the clusters of `partition --seed S` then `validation --seed S`. The map records the seed. |
 
 ### Files of a run { #files }
@@ -94,7 +94,7 @@ pairs or BAM files to make it from.
 ### `pipeline` { #pipeline }
 
 Run `network`, `partition`, `validation` and `markers` in one command; with
-`--mges`, then `mge` and `host`; last, `export`. **Guide:**
+`--mges`, then `mge` and `host`; then `dendrogram`; last, `export`. **Guide:**
 [Running the pipeline](guides/pipeline.md).
 
 ```console
@@ -122,6 +122,11 @@ metator pipeline [OPTIONS] INPUT...
   refuse (an unreadable list, a list with no contig in the map, a map without
   the read contact statistics that `mge` needs) is refused before any work. If
   the run stops in one of them, the log says what to run to finish the map.
+- **Dendrogram**: as `metacooler dendrogram`, clusters the genomes of the map
+  of the clusters hierarchically, from the contacts between them, and the
+  contigs of each genome, from the contacts within it, and stores the trees in
+  the map (see [Dendrograms](formats.md#dendrograms)); `--no-dendrograms`
+  leaves the step out, and `metacooler dendrogram MAP` stores them later.
 - **Export**: as [`export`](#export), writes all the outputs from the map,
   replacing those of the steps, and the report last (see
   [Files of a run](#files)). The cool files are balanced with the defaults of
@@ -148,6 +153,7 @@ metator pipeline [OPTIONS] INPUT...
 | `--mge-threshold-bin` | `0.8` | `--threshold-bin` of the step `mge`. |
 | `--mge-min-share` | `10` | `--min-share` of the step `host`. |
 | `--mge-min-contigs` | `5` | `--min-contigs` of the step `host`. |
+| `--no-dendrograms` | off | Leave out the step `dendrogram`: the map of the clusters gets no dendrograms of its genomes and contigs. |
 | `-o, --outdir` | the current directory | The output directory. |
 | `-p, --prefix` | none | Name the clusters `<prefix>_metator_…`, and a map made from pairs or BAM files `<prefix>.metacool`; letters, digits, `_` and `-` only. |
 | `-F, --force` | off | Replace the map, outputs and report of an earlier run (`tables/mge_hosts.txt` and `plots/mge_hosts.pdf` are replaced without it). |

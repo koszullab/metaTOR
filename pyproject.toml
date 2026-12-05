@@ -135,6 +135,12 @@ exclude = [
 # uv notices a new version in src/metator/version.py (CONVENTIONS.md § 2).
 cache-keys = [{ file = "pyproject.toml" }, { file = "src/metator/version.py" }]
 
+[tool.uv.sources]
+# The pipeline's step dendrogram calls metacooler.compute_dendrograms, which
+# no release of metacooler has yet: its branch, until the release that brings
+# it, when the floor above becomes that release and this table goes.
+metacooler = { git = "https://github.com/js2264/metacooler", branch = "claude/hierarchical-clustering-dendrograms-oaspxa" }
+
 [tool.ruff]
 line-length = 130
 target-version = "py310"
