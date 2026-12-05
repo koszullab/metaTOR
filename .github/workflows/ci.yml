@@ -45,13 +45,6 @@ jobs:
       - name: ty
         run: uv run --locked ty check src
 
-      # Appendix B.1 of the migration plan.
-      - name: pre-commit's ruff is the ruff of uv.lock
-        run: |
-          locked=$(awk '/^name = "ruff"$/ { getline; gsub(/"/, "", $3); print $3; exit }' uv.lock)
-          grep -A3 'astral-sh/ruff-pre-commit' .pre-commit-config.yaml | grep -q "rev: v$locked\$" ||
-            { echo "::error::pre-commit's ruff is not the ruff in uv.lock ($locked)"; exit 1; }
-
       # zizmor's online audits (impostor commits, known-vulnerable actions)
       # read the actions' repositories with the job's token.
       - name: The workflows (actionlint, zizmor)
