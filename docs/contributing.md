@@ -42,8 +42,7 @@ uv run ty check src                             # types
 
 - [CI](https://github.com/koszullab/metaTOR/blob/master/.github/workflows/ci.yml)
   runs on every pull request and push to `master`, and weekly:
-    - `lint`: the lock file, ruff, ty, pre-commit's ruff against the lock's,
-      and the workflows (actionlint, zizmor);
+    - `lint`: the lock file, ruff, ty, and the workflows (actionlint, zizmor);
     - `test`: the tests on each supported Python on Linux, and on the newest
       on macOS, the next Python allowed to fail; the report of a run through
       MultiQC;
