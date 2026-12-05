@@ -793,8 +793,28 @@ MARKER_COLUMNS = ("markers_Bact105", "markers_Arch131")
 # of the genome of each contig then (see assignment_digest), as the partition
 # and host entries record the network that they read (NETWORK_DIGEST). The
 # genes key of the entry names the genomes that pyrodigal was trained on
-# (trained_genomes).
+# (trained_genomes). The scaffold entry records it too.
 ASSIGNMENT_DIGEST = "assignment_digest"
+
+# What metator scaffold stores in a map (see write_map and metator.scaffold):
+# where each contig of a MAG that refine scaffolded is in the scaffolds of its
+# MAG, as columns of its contigs table (SCAFFOLD_CONTIG_COLUMNS: its scaffold,
+# its rank among the contigs of its MAG, from 1, in the order of their
+# scaffolds, and its orientation there, 1 as in the assembly, -1 reverse
+# complemented), missing for the other contigs; the scaffolds of each MAG, as
+# columns of its genomes table (SCAFFOLD_GENOME_COLUMNS, those of the table of
+# the MAGs of the run, scaffolds.txt), missing for the genomes that are no MAG;
+# and the run, under the scaffold entry of its metator metadata, with the
+# binning that the scaffolds are of (ASSIGNMENT_DIGEST). The map keeps its
+# order: a viewer orders the contigs of each genome by their rank (chromosomix
+# does). metator scaffold, and the step scaffold of pipeline --scaffold,
+# replace them; a run that regroups the contigs into other genomes
+# (validation, mge) drops them all, with a warning, as the scaffolds of a MAG
+# are of its contigs as they were (see write_map); every other run keeps
+# them.
+SCAFFOLD_ENTRY = "scaffold"
+SCAFFOLD_CONTIG_COLUMNS = ("scaffold", "scaffold_rank", "scaffold_orientation")
+SCAFFOLD_GENOME_COLUMNS = ("scaffolds", "scaffold_N50", "largest_scaffold", "circular_scaffolds", "scaffold_status")
 
 
 def holds_partition(mc):
@@ -930,6 +950,26 @@ def _markers_found_in(mc):
     return markers_binning(mc) or assignment_digest(*map_assignment(mc))
 
 
+def holds_scaffolds(mc):
+    """Whether the map mc holds the scaffolds of its MAGs that metator scaffold
+    found: the scaffold entry of its metator metadata, or a column of
+    SCAFFOLD_CONTIG_COLUMNS in its contigs table."""
+    held = isinstance(_metator_metadata(mc).get(SCAFFOLD_ENTRY), dict)
+    return held or any(column in mc.contigs.columns for column in SCAFFOLD_CONTIG_COLUMNS)
+
+
+def _scaffolds_of(mc):
+    """The digest of the binning that the scaffolds that the map mc holds are of
+    (see assignment_digest), as its scaffold entry records it
+    (ASSIGNMENT_DIGEST) or, when it records none, that of its binning as it
+    is; None when the map holds no scaffolds (see holds_scaffolds)."""
+    if not holds_scaffolds(mc):
+        return None
+    entry = _metator_metadata(mc).get(SCAFFOLD_ENTRY)
+    digest = entry.get(ASSIGNMENT_DIGEST) if isinstance(entry, dict) else None
+    return digest if isinstance(digest, str) else assignment_digest(*map_assignment(mc))
+
+
 def _regrouped(contigs, clusters, genomes):
     """The digest of the binning of a map (see assignment_digest) once a run
     regroups its contigs (contigs: its contigs table): into the final clusters
@@ -1048,6 +1088,107 @@ def _store_markers(path, markers):
             metadata={"metator": metator},
             inplace=True,
         )
+
+
+@dataclass
+class Scaffolds:
+    """The scaffolds of the MAGs of a map, as metator scaffold stores them (see
+    write_map and metator.scaffold.map_scaffolds).
+
+    Attributes
+    ----------
+    contigs : pandas.DataFrame
+        A row per contig of a MAG that refine scaffolded: its name (Name), and
+        where it is in the scaffolds of its MAG (SCAFFOLD_CONTIG_COLUMNS, see
+        metator.scaffold.contig_places).
+    genomes : pandas.DataFrame
+        A row per MAG: its name (genome), and its scaffolds
+        (SCAFFOLD_GENOME_COLUMNS), none for a MAG that the run skipped or that
+        refine stopped on, but its status.
+    entry : dict
+        What the map records of the run, under the scaffold entry of its
+        metator metadata (see metator.cli.scaffold_entry).
+    tmp_dir : str, optional
+        Where the tables are written for metacooler annotate
+        (SCAFFOLD_CONTIGS_FILE, SCAFFOLD_GENOMES_FILE): the temporary
+        directory of the run."""
+
+    contigs: pd.DataFrame
+    genomes: pd.DataFrame
+    entry: dict
+    tmp_dir: str | None = None
+
+
+#: The tables of the scaffolds that metator scaffold stores (see
+#: _store_scaffolds), in the temporary directory of the run: a row per contig
+#: of a scaffold, and a row per MAG.
+SCAFFOLD_CONTIGS_FILE = "contig_scaffolds.txt"
+SCAFFOLD_GENOMES_FILE = "mag_scaffolds.txt"
+
+
+def _store_scaffolds(path, scaffolds):
+    """Store the scaffolds of the MAGs of a map (scaffolds, a Scaffolds) in the
+    map at path, the staged map of an edit session (see write_map), in place
+    of those of an earlier run (see _drop_scaffolds), with metacooler
+    annotate: SCAFFOLD_CONTIG_COLUMNS, last of its contigs table, missing for
+    a contig in no scaffold (none when no contig is); SCAFFOLD_GENOME_COLUMNS,
+    last of its genomes table, missing for a genome that is no MAG (none
+    without a MAG); and the run under the scaffold entry of its metator
+    metadata, whose other entries are kept."""
+    import metacooler
+
+    _drop_scaffolds(path)
+    _store_metator_entries(path, {SCAFFOLD_ENTRY: scaffolds.entry})
+    with ExitStack() as scratch:
+        directory = scaffolds.tmp_dir or scratch.enter_context(tempfile.TemporaryDirectory())
+        if len(scaffolds.contigs):
+            contigs = os.path.join(directory, SCAFFOLD_CONTIGS_FILE)
+            scaffolds.contigs[["Name", *SCAFFOLD_CONTIG_COLUMNS]].to_csv(contigs, sep="\t", index=False)
+            metacooler.annotate(path, contigs_table=contigs, contigs_table_format="Name", inplace=True)
+        if len(scaffolds.genomes):
+            _store_scaffold_genomes(path, scaffolds.genomes, directory)
+
+
+def _store_scaffold_genomes(path, genomes, directory):
+    """Store the scaffolds of each MAG (genomes: a row per MAG, by name, genome,
+    with SCAFFOLD_GENOME_COLUMNS, see Scaffolds) in the genomes table of the
+    map at path, the staged map of an edit session, with metacooler annotate,
+    their table written in directory (SCAFFOLD_GENOMES_FILE)."""
+    import metacooler
+
+    table = os.path.join(directory, SCAFFOLD_GENOMES_FILE)
+    genomes[["genome", *SCAFFOLD_GENOME_COLUMNS]].to_csv(table, sep="\t", index=False)
+    metacooler.annotate(path, genomes_table=table, genomes_table_format="genome", inplace=True)
+
+
+def _drop_scaffolds(path):
+    """Remove what metator scaffold stored in the map at path, the staged map of
+    an edit session (see write_map): the columns SCAFFOLD_CONTIG_COLUMNS of
+    its contigs table and SCAFFOLD_GENOME_COLUMNS of its genomes table, and
+    the scaffold entry of its metator metadata. Everything else is kept as it
+    was."""
+    import metacooler
+
+    mc = open_map(path)
+    held = [f"contigs.{column}" for column in SCAFFOLD_CONTIG_COLUMNS if column in mc.contigs.columns]
+    held += [f"genomes.{column}" for column in SCAFFOLD_GENOME_COLUMNS if column in mc.genomes.columns]
+    if held:
+        metacooler.annotate(path, drop=held, inplace=True)
+    _drop_metator_entries(path, [SCAFFOLD_ENTRY])
+
+
+def _warn_dropped_scaffolds(metacool, outfile, in_place):
+    """Warn, once outfile is written from the map metacool (in place, or to
+    another file), that it does not keep the scaffolds of the MAGs that
+    metator scaffold stored in the map, which were of the contigs of its
+    genomes as they were, which the run regrouped."""
+    where = f"{metacool} no longer holds" if in_place else f"{outfile} does not keep, of {metacool},"
+    logger.warning(
+        f"{where} the scaffolds of its MAGs that metator scaffold found (the {SCAFFOLD_ENTRY} entry of its metator "
+        f"metadata, the columns {', '.join(SCAFFOLD_CONTIG_COLUMNS)} of its contigs table and "
+        f"{', '.join(SCAFFOLD_GENOME_COLUMNS)} of its genomes table), which were of the contigs of its genomes as they "
+        f"were, which this run regrouped. Run metator scaffold again on {outfile} to find them."
+    )
 
 
 def _later_rounds(mc):
@@ -1344,11 +1485,13 @@ def write_map(
     hosts=None,
     drop_hosts=False,
     markers=None,
+    scaffolds=None,
     force=False,
     planned=None,
     mge_follows=False,
     markers_follow=False,
     dendrograms_follow=False,
+    scaffolds_follow=False,
 ):
     """Write the map of a run at outfile from its input map, metacool: what the
     run stores in it, everything else as it was. Each step of a run writes its
@@ -1380,6 +1523,12 @@ def write_map(
     those that the genes were found in (validation, mge --reassign) says so
     once the map is written, as they predate its new genomes (see
     markers_predate), unless markers_follow.
+
+    The scaffolds of the MAGs that metator scaffold stored in the map (see
+    SCAFFOLD_ENTRY) are of the contigs of its genomes as they were: a run that
+    regroups the contigs into other genomes than those that the scaffolds are
+    of (validation, mge) drops them, and warns once the map is written, unless
+    scaffolds_follow; one that regroups them into the same genomes keeps them.
 
     Parameters
     ----------
@@ -1417,6 +1566,9 @@ def write_map(
         The marker genes of the contigs of the map (metator markers), stored
         alone (see _store_markers). Every other write keeps those that the
         map holds (see MARKERS_ENTRY).
+    scaffolds : Scaffolds, optional
+        The scaffolds of the MAGs of the map (metator scaffold), stored alone
+        (see _store_scaffolds), in place of those that the map holds.
     force : bool
         Whether to replace an existing outfile: the input map itself, which a
         run updates in place, or another file.
@@ -1441,13 +1593,19 @@ def write_map(
         (pipeline, in its step dendrogram): metacooler's warnings that the
         write drops those that the map holds, as it regroups the contigs, are
         left out (see _quiet_dropped_dendrograms).
+    scaffolds_follow : bool
+        Whether the run stores the scaffolds of the MAGs of the map once it is
+        written (pipeline --scaffold, in its step scaffold): the warning that
+        the write drops those that the map holds, as it regroups the contigs,
+        is left out.
 
     Raises
     ------
     ValueError
         If clusters come with rounds or round_names: the rounds of a validation
         are those of its clusters; or with mge: the genomes of a validation are
-        its final clusters; or hosts, or markers, with anything else to store.
+        its final clusters; or hosts, markers or scaffolds, with anything
+        else to store.
         If reassign comes without the round mge.
     MetacoolError
         If the outfile is no file's path (a URI), exists (without force), is
@@ -1467,6 +1625,8 @@ def write_map(
         raise ValueError("write_map stores the hosts of the MGE clusters of metator host alone: give hosts alone.")
     if markers is not None and any(store is not None for store in (network, partition, rounds, clusters, mge)):
         raise ValueError("write_map stores the marker genes of the contigs of metator markers alone: give markers alone.")
+    if scaffolds is not None and any(store is not None for store in (network, partition, rounds, clusters, mge, hosts, markers)):
+        raise ValueError("write_map stores the scaffolds of the MAGs of metator scaffold alone: give scaffolds alone.")
     # What the hosts that the map holds describe, which the run replaces (see
     # HOST_ENTRY): none when it keeps them.
     replaced = (
@@ -1511,9 +1671,20 @@ def write_map(
             # map is written, if it regroups them into other genomes.
             regroups = clusters is not None or genomes is not None
             found_in = _markers_found_in(mc) if regroups and not markers_follow else None
+            # The binning that the scaffolds that the map holds are of: a run
+            # that regroups the contigs into other genomes drops them; one
+            # that regroups them into the same genomes keeps them, and the
+            # columns of their MAGs, which a validation replaces with its own.
+            scaffolds_of = _scaffolds_of(mc) if regroups else None
+            drops_scaffolds = scaffolds_of is not None and _regrouped(contigs, clusters, genomes) != scaffolds_of
+            kept_scaffolds = None
+            if scaffolds_of is not None and not drops_scaffolds and clusters is not None:
+                held = [column for column in SCAFFOLD_GENOME_COLUMNS if column in mc.genomes.columns]
+                if held:
+                    kept_scaffolds = mc.genomes[["name", *held]].rename(columns={"name": "genome"})
         if clusters is not None:
             _check_clustered_contigs(metacool, contigs, clusters)
-        writing, written = _what_is_written(contigs, network, rounds, clusters, mge, genomes, hosts, markers)
+        writing, written = _what_is_written(contigs, network, rounds, clusters, mge, genomes, hosts, markers, scaffolds)
         source = "in place" if in_place else f"from {metacool}"
         logger.info(f"Writing {outfile} {source}{writing}.")
         with _as_metacool_errors(), ExitStack() as session:
@@ -1528,6 +1699,11 @@ def write_map(
                 _store_final_clusters(staged, metacool, read, contigs, clusters, partition)
             elif genomes is not None:
                 _store_mge_genomes(staged, metacool, read, genomes)
+            if drops_scaffolds:
+                _drop_scaffolds(staged)
+            elif kept_scaffolds is not None:
+                with tempfile.TemporaryDirectory() as directory:
+                    _store_scaffold_genomes(staged, kept_scaffolds, directory)
             if network is not None:
                 _store_network(staged, network)
             if clusters is not None:
@@ -1547,6 +1723,8 @@ def write_map(
             _drop_metator_entries(staged, [dropped["name"] for dropped in later if _made_by(dropped) == "metaTOR mge"])
             if markers is not None:
                 _store_markers(staged, markers)
+            if scaffolds is not None:
+                _store_scaffolds(staged, scaffolds)
             if hosts is not None:
                 _store_hosts(staged, metacool, *hosts)
             elif replaced is not None:
@@ -1563,13 +1741,19 @@ def write_map(
         _warn_dropped_hosts(metacool, outfile, in_place, replaced)
     if found_in is not None and _regrouped(contigs, clusters, genomes) != found_in:
         _log_markers_predate(metacool, outfile, in_place)
+    if drops_scaffolds and not scaffolds_follow:
+        _warn_dropped_scaffolds(metacool, outfile, in_place)
 
 
-def _what_is_written(contigs, network, rounds, clusters, mge, genomes=None, hosts=None, markers=None):
+def _what_is_written(contigs, network, rounds, clusters, mge, genomes=None, hosts=None, markers=None, scaffolds=None):
     """What the messages of write_map say of the map it writes: while it is
     written, and once it is (each a text that follows the name of the map, and
     the words "the contact map"). genomes: those that the round mge makes (see
     mge_reassignment)."""
+    if scaffolds is not None:
+        mags = scaffolds.genomes
+        scaffolded = int(mags["scaffold_status"].eq("scaffolded").sum()) if len(mags) else 0
+        return f", with the scaffolds of {scaffolded} of its {len(mags)} MAGs", ", with the scaffolds of its MAGs"
     if markers is not None:
         return f", with the marker genes of its {len(contigs)} contigs", ", with the marker genes of its contigs"
     if hosts is not None:

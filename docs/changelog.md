@@ -157,8 +157,18 @@ tools](other-tools.md) says what replaces each removed command. Below,
   in bins of 5 kb, its contacts those of the pairs, each read counted where
   it falls on the scaffolds (or else those of the map, each bin where its
   middle falls), its genomes those of the map, with their scaffolds, and
-  their dendrograms. The map of the clusters is only read.
-  `pipeline --scaffold` runs it before `export` (`[6/7] scaffold`). instaGRAAL
+  their dendrograms. Last, it stores the scaffolds in the map of the
+  clusters, which keeps its order: for each contig of a MAG scaffolded, its
+  scaffold, its rank among the contigs of its MAG in the order of their
+  scaffolds and its orientation there (`scaffold`, `scaffold_rank`,
+  `scaffold_orientation`), which chromosomix orders the contigs of each
+  genome by; for each MAG, the columns of `scaffolds.txt`; and the run, under
+  `metator` → `scaffold`, with the binning that the scaffolds are of. It
+  writes that map as the steps do, to the output directory or in place
+  (`--inplace`), and replaces the scaffolds of an earlier run; a later run
+  that regroups the contigs into other genomes (`validation`, `mge`) drops
+  them, with a warning. `pipeline --scaffold` runs it before `export`
+  (`[6/7] scaffold`), and stores them in the map of its clusters. instaGRAAL
   is an optional dependency, which runs on Python 3.10 to 3.12: `pip install
   "metator[scaffold]"`, which needs the release of instaGRAAL that brings
   refine (0.2.0 lacks it; until then, from GitHub). See
@@ -233,14 +243,16 @@ tools](other-tools.md) says what replaces each removed command. Below,
   `encode_markers`, `decode_markers`...);
   `metator.metacool.write_map`, `map_rounds`, `read_partition`,
   `holds_hosts`, `hosts_network`, `holds_markers`, `markers_entry`,
-  `markers_predate`, `assignment_digest`, `map_assignment`;
+  `markers_predate`, `assignment_digest`, `map_assignment`,
+  `holds_scaffolds`, `Scaffolds`;
   `metator.network.map_network`, `stored_network`, `contig_contacts`,
   `contig_hits`, `normalization_weights`, `relabel_network`;
   `metator.mge.check_mge_map`, `map_matrix`, `write_mges_fasta`;
   `metator.validation.contaminated_bins`; `metator.partition.iterate`, and
   `progress` on its iteration functions; `metator.log.duration`;
   `metator.scaffold` (`scaffold`, `contact_maps`, `restriction_fragments`,
-  `resolves_contigs`, `scaffold_map`, `sequence_pieces`...);
+  `resolves_contigs`, `scaffold_map`, `sequence_pieces`, `contig_places`,
+  `map_scaffolds`...);
   `metator.inputs.library_pairs`.
 - The documentation page [The end-to-end pipeline](end-to-end.md): from the
   reads to MAGs and MGE hosts, with MEGAHIT, hicstuff, geNomad and metaTOR.

@@ -80,7 +80,7 @@ For `metator pipeline sample.metacool --outdir binning`, the run writes into
 
 | File | What it holds |
 |---|---|
-| `sample.metacool` | The contact map of the clusters (from pairs or BAM files, the map the run made) |
+| `sample.metacool` | The contact map of the clusters (from pairs or BAM files, the map the run made); with `--scaffold`, it holds the scaffolds of each MAG too |
 | `fasta/mags_with-mges/` | One FASTA file per final cluster, as the validation made it, MGE contigs included |
 | `fasta/mags/` | Each MAG twice: its contigs (`<MAG>.fa`) and stitched into one record, contigs joined by 200 `N` (`<MAG>.stitched.fa`). With `--mges`, without the MGE contigs |
 | `fasta/mges/` | With `--mges`: each MGE cluster, the same two ways (see [Outputs](mge.md#outputs) of `mge`) |
@@ -213,7 +213,7 @@ scaffolds, their N50 and its circular chromosomes (see
 skipped, and so is one of more than 5,000 contigs; one whose contigs hold too
 few contacts for refine fails, with a warning, and the others go on.
 
-Last, the step writes the map of the scaffolds,
+Then the step writes the map of the scaffolds,
 `scaffolds/sample.scaffolds.metacool`: the map of the clusters with the
 scaffolds of each MAG in place of its contigs, every other contig as it is,
 in bins of 5 kb. A run from pairs or BAM files counts its contacts from its
@@ -228,6 +228,15 @@ reads the map of the clusters (see
 # A MAG, its scaffolds in bins of 5 kb
 metacooler show binning/scaffolds/sample.scaffolds.metacool --genomes metator_00001_00000 --level bin -o scaffolds.png
 ```
+
+Last, the step stores the scaffolds in the map of the clusters,
+`sample.metacool`, which keeps its order: for each contig of a MAG
+scaffolded, its scaffold, its rank among the contigs of its MAG in the order
+of their scaffolds, and its orientation there; for each MAG, the columns of
+`scaffolds.txt` (see
+[In the map of the clusters](../formats.md#in-the-map-of-the-clusters)).
+chromosomix orders the contigs of each genome by their rank (*map by
+scaffolds*), to read the map of the clusters in the order of the scaffolds.
 
 instaGRAAL is an optional dependency, which runs on Python 3.10 to 3.12:
 

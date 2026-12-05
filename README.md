@@ -71,7 +71,7 @@ in `binning/`:
 | `markers` | Stores the marker genes of each contig, as miComplete finds them, in the map. |
 | `mge` | Clusters the contigs of mobile genetic elements. |
 | `host` | Finds the MAGs that host the MGE clusters. |
-| `scaffold` | Orders and orients the contigs of each MAG into scaffolds, with instaGRAAL (an optional dependency: `pip install "metator[scaffold]"`). |
+| `scaffold` | Orders and orients the contigs of each MAG into scaffolds, with instaGRAAL (an optional dependency: `pip install "metator[scaffold]"`), and stores them in the map. |
 | `dump` | Writes the tables of a run from the map of its clusters. |
 | `export` | Writes every output of a run again from the map of its clusters. |
 | `report` | Writes the report of a run from the map of its clusters. |

@@ -383,7 +383,44 @@ metator_00001_00000	102	3494445	115269	52	3381404	3381404	0	scaffolded
 metator_00003_00000	9	63110	8417					skipped	no contig of 15,000 bp or more, which refine joins
 ```
 
-The step reads the map, and stores nothing in it.
+### In the map of the clusters
+
+The step stores the scaffolds in the map of the clusters, which keeps its
+order: what each contig of a MAG scaffolded is in them, in three columns of
+its contigs table, missing for every other contig (those of `__unbinned__`,
+of the MGE genomes, of a MAG skipped or failed):
+
+| Column | What it holds |
+|---|---|
+| `scaffold` | The scaffold of the contig, `<MAG>_scaffold_<n>`, as `<MAG>.fa` names it |
+| `scaffold_rank` | Its place among the contigs of its MAG, from 1, in the order of the scaffolds, then of the contigs in each, as `<MAG>.info_frags.txt` lists them; a contig in two pieces, cut at the origin of a circular chromosome, has the place of its first one |
+| `scaffold_orientation` | `1` where the scaffold holds it as the assembly does, `-1` reverse-complemented |
+
+```text
+name	scaffold	scaffold_rank	scaffold_orientation
+NODE_12	metator_00001_00000_scaffold_1	1	1
+NODE_7	metator_00001_00000_scaffold_1	2	-1
+NODE_31	metator_00001_00000_scaffold_2	3	1
+```
+
+A viewer orders the contigs of each genome by `scaffold_rank` to draw the map
+in the order of the scaffolds, without a new map: chromosomix's *map by
+scaffolds* does. Its genomes table has, for each MAG, the columns of the
+genomes table of [the map of the scaffolds](#the-map-of-the-scaffolds)
+(`scaffolds`, `scaffold_N50`, `largest_scaffold`, `circular_scaffolds`,
+`scaffold_status`), empty for the other genomes. The entry `metator` →
+`scaffold` of its metadata records the run, as the entries of the other steps
+do (`version`, `command`, `parameters`), how the scaffolds were made
+(`instagraal`, `contacts`, `enzyme`, `junction`, `binsize`, as the map of the
+scaffolds records them), and the binning that they are of,
+`assignment_digest`: the digest of the genome of each contig, as the entry
+`markers` records it (see [Marker genes of the contigs](#marker-genes-of-the-contigs)).
+
+A run of `scaffold` replaces those of an earlier one. The scaffolds of a MAG
+are of its contigs as they were: a later run that regroups the contigs into
+other genomes (`validation`; `mge`, when it makes MGE genomes or undoes them)
+drops the columns and the entry, with a warning, and `metator scaffold` finds
+them again; every other run keeps them.
 
 ### The map of the scaffolds
 
