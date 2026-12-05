@@ -2,17 +2,13 @@ name: CI
 
 # CONVENTIONS.md § 6: lint, test on every supported Python, the dependency
 # bounds, and the wheel installed as a user installs it, with a wheel for
-# every platform. On pushes to master, every pull request, by hand, every
-# week, and from release.yml on a tag.
+# every platform. On pushes to master, every pull request, by hand and every
+# week. release.yml does not run it again on a tag (CONVENTIONS.md § 14).
 on:
   push:
     branches: [master]
   pull_request:
   workflow_dispatch:
-  workflow_call:
-    secrets:
-      CODECOV_TOKEN:
-        required: false
   schedule:
     # Weekly: the bounds job is the early warning for upstream releases that
     # land between two lock updates (CONVENTIONS.md § 7).
@@ -21,13 +17,10 @@ on:
 permissions:
   contents: read
 
-# A newer push cancels the run it supersedes; a tag's run, called by
-# release.yml, is never cancelled. The group is not `${{ github.workflow }}-…`:
-# called from release.yml, github.workflow is "Release", and the two runs would
-# wait for each other.
+# A newer push cancels the run it supersedes.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   lint:

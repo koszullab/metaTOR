@@ -113,7 +113,9 @@ such as a broken link, fails it.
 ## Releasing
 
 Releases use [bump-my-version](https://github.com/callowayproject/bump-my-version),
-configured in `pyproject.toml`. From an up-to-date `master` with green CI:
+configured in `pyproject.toml`. From an up-to-date `master` with green CI,
+the release's only test: it does not run CI on the tag again, as macOS
+runners are sometimes too scarce for it to finish.
 
 ```bash
 uv run bump-my-version bump patch   # or minor / major
@@ -131,7 +133,6 @@ Pushing the tag starts
 [release.yml](https://github.com/koszullab/metaTOR/blob/master/.github/workflows/release.yml),
 which:
 
-- runs CI on the tagged commit;
 - builds the sdist and wheel, checks that the tag is `v` and the wheel's
   version, that `docs/changelog.md` has a section for it, and that
   `metator` runs from the wheel in a clean environment;
