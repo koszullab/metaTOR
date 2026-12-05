@@ -133,7 +133,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   normalization), at average linkage. `--no-dendrograms` leaves the step out;
   a run that stops in it, or before it, says to run `metacooler dendrogram`
   to complete the map. See [Dendrograms](formats.md#dendrograms).
-  ([compare](https://github.com/koszullab/metaTOR/compare/master...claude/hierarchical-clustering-dendrograms-oaspxa))
+  ([#112](https://github.com/koszullab/metaTOR/pull/112))
 - **`metator scaffold MAP -a ASSEMBLY [--pairs PAIRS [-e ENZYME]]` and
   `pipeline --scaffold`** order and orient the contigs of each MAG of the map
   of the clusters into scaffolds, from their Hi-C contacts, with instaGRAAL's
@@ -173,7 +173,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   "metator[scaffold]"`, which needs the release of instaGRAAL that brings
   refine (0.2.0 lacks it; until then, from GitHub). See
   [Scaffolds](formats.md#scaffolds).
-  ([compare](https://github.com/koszullab/metaTOR/compare/master...claude/hierarchical-clustering-dendrograms-oaspxa))
+  ([#112](https://github.com/koszullab/metaTOR/pull/112))
 - **`metator markers MAP -a ASSEMBLY`** finds miComplete's marker genes on
   each contig, as miComplete finds them in its genome (pyrodigal trained on
   the contigs of the genome in map order, pyhmmer with miComplete's
