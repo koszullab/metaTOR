@@ -1376,6 +1376,28 @@ wheels = [
 ]
 
 [[package]]
+name = "instagraal"
+version = "0.2.0"
+source = { git = "https://github.com/koszullab/instaGRAAL?branch=master#6031addc2c91dbd7a5dd3ab68da3a76432156e07" }
+dependencies = [
+    { name = "biopython" },
+    { name = "click" },
+    { name = "cooler" },
+    { name = "h5py" },
+    { name = "matplotlib", version = "3.10.9", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or python_full_version >= '3.13'" },
+    { name = "matplotlib", version = "3.11.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' and python_full_version < '3.13'" },
+    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or python_full_version >= '3.13'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
+    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
+    { name = "pandas", version = "2.3.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or python_full_version >= '3.13'" },
+    { name = "pandas", version = "3.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' and python_full_version < '3.13'" },
+    { name = "pyfaidx" },
+    { name = "scipy", version = "1.15.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or python_full_version >= '3.13'" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
+]
+
+[[package]]
 name = "jinja2"
 version = "3.1.6"
 source = { registry = "https://pypi.org/simple" }
@@ -1997,12 +2019,18 @@ dependencies = [
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
 
+[package.optional-dependencies]
+scaffold = [
+    { name = "instagraal", marker = "python_full_version < '3.13'" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "bump-my-version" },
     { name = "diff-cover", version = "10.6.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "diff-cover", version = "11.0.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "h5py" },
+    { name = "instagraal", marker = "python_full_version < '3.13'" },
     { name = "pre-commit", version = "4.6.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "pre-commit", version = "4.7.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "pytest" },
@@ -2021,6 +2049,7 @@ docs = [
 requires-dist = [
     { name = "biopython", specifier = ">=1.80" },
     { name = "igraph", specifier = ">=0.10.3" },
+    { name = "instagraal", marker = "python_full_version < '3.13' and extra == 'scaffold'", git = "https://github.com/koszullab/instaGRAAL?branch=master" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "matplotlib", specifier = ">=3.9" },
     { name = "metacooler", git = "https://github.com/js2264/metacooler?branch=claude%2Fhierarchical-clustering-dendrograms-oaspxa" },
@@ -2034,12 +2063,14 @@ requires-dist = [
     { name = "rich-click", specifier = ">=1.9" },
     { name = "scipy", specifier = ">=1.10" },
 ]
+provides-extras = ["scaffold"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "bump-my-version", specifier = ">=1.2" },
     { name = "diff-cover", specifier = ">=9" },
     { name = "h5py", specifier = ">=3.8" },
+    { name = "instagraal", marker = "python_full_version < '3.13'", git = "https://github.com/koszullab/instaGRAAL?branch=master" },
     { name = "pre-commit", specifier = ">=4" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-cov", specifier = ">=6" },

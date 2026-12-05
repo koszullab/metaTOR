@@ -514,6 +514,14 @@
      },
      {
       "short": null,
+      "long": "--scaffold",
+      "takes_value": false,
+      "metavar": null,
+      "default": false,
+      "required": false
+     },
+     {
+      "short": null,
       "long": "--mge-min-share",
       "takes_value": true,
       "metavar": "FLOAT",
@@ -804,6 +812,89 @@
       "takes_value": true,
       "metavar": "FLOAT",
       "default": "10.0",
+      "required": false
+     }
+    ]
+   },
+   "scaffold": {
+    "positional": [
+     {
+      "name": "map",
+      "required": true,
+      "repeatable": false
+     }
+    ],
+    "options": [
+     {
+      "short": "-a",
+      "long": "--assembly",
+      "takes_value": true,
+      "metavar": "FILE",
+      "default": null,
+      "required": true
+     },
+     {
+      "short": null,
+      "long": "--pairs",
+      "takes_value": true,
+      "metavar": "FILE",
+      "default": null,
+      "required": false
+     },
+     {
+      "short": "-e",
+      "long": "--enzyme",
+      "takes_value": true,
+      "metavar": "STR",
+      "default": null,
+      "required": false
+     },
+     {
+      "short": "-j",
+      "long": "--junctions",
+      "takes_value": true,
+      "metavar": "STR",
+      "default": "NNNNNN",
+      "required": false
+     },
+     {
+      "short": "-o",
+      "long": "--outdir",
+      "takes_value": true,
+      "metavar": "DIR",
+      "default": null,
+      "required": false
+     },
+     {
+      "short": "-F",
+      "long": "--force",
+      "takes_value": false,
+      "metavar": null,
+      "default": false,
+      "required": false
+     },
+     {
+      "short": "-T",
+      "long": "--tmpdir",
+      "takes_value": true,
+      "metavar": "DIR",
+      "default": "./tmp",
+      "required": false
+     },
+     {
+      "short": "-t",
+      "long": "--threads",
+      "takes_value": true,
+      "metavar": "INT",
+      "default": "1",
+      "required": false
+     },
+     {
+      "short": "-N",
+      "long": "--no-clean-up",
+      "takes_value": false,
+      "metavar": null,
+      "default": false,
       "required": false
      }
     ]

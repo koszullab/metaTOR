@@ -112,7 +112,9 @@ metacooler show binning/sample.metacool -o clusters.png
 
 - [Curating MAGs with anvi'o](curation.md): remove the contamination that is
   left, by hand.
-- [Other tools](../other-tools.md): the contact map of a cluster, and its
-  scaffold, with metacooler, hicstuff and instaGRAAL.
+- [Scaffolding the MAGs](pipeline.md#scaffolding-the-mags): their contigs
+  ordered and oriented into scaffolds, with instaGRAAL.
+- [Other tools](../other-tools.md): the contact map of a cluster, with
+  metacooler and hicstuff.
 - [Clustering mobile genetic elements](mge.md): the plasmids and phages, and
   their hosts.

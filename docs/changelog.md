@@ -81,8 +81,9 @@ tools](other-tools.md) says what replaces each removed command. Below,
   replaces `mges_binned.fa`; both old files are refused in the output
   directory.
 - **Removed commands and features** (replacements in [Other
-  tools](other-tools.md)): `metator qc`, `contactmap`, `metacool`, `scaffold`
-  and `pairs`; `pipeline -v/--scaffold`, `-J/--junctions` and `--no-metacool`;
+  tools](other-tools.md)): `metator qc`, `contactmap`, `metacool` and `pairs`;
+  1.x's `scaffold`, which a new `scaffold` replaces (see Added);
+  `pipeline -v`, `-J/--junctions` and `--no-metacool`;
   `-C/--cluster-matrix` and its matrices; `network -s/--self-contacts`; the
   plots `network_heatmap.png`, `MAGs_GC_distribution.png`,
   `MAGs_HiC_cov_distribution.png` and `MAGs_SG_cov_distribution.png`;
@@ -91,7 +92,8 @@ tools](other-tools.md) says what replaces each removed command. Below,
   name no longer draws from Python's `random` module.
 - **Python API.**
   - Removed: the modules `metator.align`, `contact_map`, `main`,
-    `quality_check`, `regions` and `scaffold`; the readers and writers of
+    `quality_check` and `regions`, and 1.x's `scaffold` (`metator.scaffold`
+    is now the new step's); the readers and writers of
     files 2.0 no longer handles (`metator.io.sort_pairs`...);
     the unused CheckM functions and `metator.partition.spinglass_partition`.
     The development map writers (`reassign_metacool`, `store_network`,
@@ -131,6 +133,30 @@ tools](other-tools.md) says what replaces each removed command. Below,
   normalization), at average linkage. `--no-dendrograms` leaves the step out;
   a run that stops in it, or before it, says to run `metacooler dendrogram`
   to complete the map. See [Dendrograms](formats.md#dendrograms).
+  ([compare](https://github.com/koszullab/metaTOR/compare/master...claude/hierarchical-clustering-dendrograms-oaspxa))
+- **`metator scaffold MAP -a ASSEMBLY [--pairs PAIRS [-e ENZYME]]` and
+  `pipeline --scaffold`** order and orient the contigs of each MAG of the map
+  of the clusters into scaffolds, from their Hi-C contacts, with instaGRAAL's
+  refine, as instaGRAAL's CPU mode runs it (`instagraal-endtoend --mode cpu`,
+  no GPU): about a second a MAG. The contacts of each MAG come from the pairs
+  of the run (`--pairs`; a pipeline run from pairs or BAM files uses its
+  own), counted in the restriction fragments of its contigs with the enzymes
+  of the library (`-e, --enzyme`, and the pipeline's), as instaGRAAL counts
+  them, for the scaffolds of `instagraal-endtoend --mode cpu`, byte for byte;
+  else in bins of 5 kb, which changes some joins. Or else from the map, when
+  its bins are within the contigs (`hicstuff pipeline -M metacool`). A map of
+  one bin per contig without pairs, an enzyme that Biopython does not know,
+  and a run without instaGRAAL are refused before any work. It writes
+  `scaffolds/`: for each MAG, its scaffolds (`<MAG>_scaffold_<n>`, joined by
+  `-j/--junctions`, six `N`), their layout, their joins and refine's report,
+  and `scaffolds.txt`, a row per MAG (its scaffolds, their N50, its circular
+  chromosomes, and whether it was scaffolded, skipped, without a contig of 15
+  kb or with more than 5,000, or failed, and why); the map is only read.
+  `pipeline --scaffold` runs it before `export` (`[6/7] scaffold`). instaGRAAL
+  is an optional dependency, which runs on Python 3.10 to 3.12: `pip install
+  "metator[scaffold]"`, which needs the release of instaGRAAL that brings
+  refine (0.2.0 lacks it; until then, from GitHub). See
+  [Scaffolds](formats.md#scaffolds).
   ([compare](https://github.com/koszullab/metaTOR/compare/master...claude/hierarchical-clustering-dendrograms-oaspxa))
 - **`metator markers MAP -a ASSEMBLY`** finds miComplete's marker genes on
   each contig, as miComplete finds them in its genome (pyrodigal trained on
@@ -206,7 +232,10 @@ tools](other-tools.md) says what replaces each removed command. Below,
   `contig_hits`, `normalization_weights`, `relabel_network`;
   `metator.mge.check_mge_map`, `map_matrix`, `write_mges_fasta`;
   `metator.validation.contaminated_bins`; `metator.partition.iterate`, and
-  `progress` on its iteration functions; `metator.log.duration`.
+  `progress` on its iteration functions; `metator.log.duration`;
+  `metator.scaffold` (`scaffold`, `contact_maps`, `restriction_fragments`,
+  `resolves_contigs`...);
+  `metator.inputs.library_pairs`.
 - The documentation page [The end-to-end pipeline](end-to-end.md): from the
   reads to MAGs and MGE hosts, with MEGAHIT, hicstuff, geNomad and metaTOR.
 - Docker images for linux/arm64 too, tagged `X.Y.Z` beside `vX.Y.Z` and

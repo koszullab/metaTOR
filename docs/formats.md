@@ -347,6 +347,42 @@ genomes table, which `metator dump` writes last in `cluster_summary.txt`:
 | `n_mges` | The number of MGE clusters that the MAG hosts; missing for a genome that is not a MAG (empty for the MGE genomes of `--reassign`) |
 | `mges` | Their names, in the order of the round `mge`, comma-separated |
 
+## Scaffolds
+
+`metator scaffold` (and `pipeline --scaffold`) writes `scaffolds/` in its
+output directory: the scaffolds of each MAG of the map, as instaGRAAL's refine
+made them (see [`scaffold`](cli.md#scaffold)), in four files of refine, its
+scaffolds named after the MAG (refine's `refined_scaffold_<n>` become
+`<MAG>_scaffold_<n>`, the longest first), and a table of the MAGs.
+
+| File | What it holds |
+|---|---|
+| `<MAG>.fa` | One record per scaffold, `<MAG>_scaffold_<n>`: its contigs, each as refine oriented it, joined by the junction (`-j`, six `N`), in lines of 60 bases. A contig that refine did not join is a scaffold of its own |
+| `<MAG>.info_frags.txt` | The layout of the scaffolds, in instaGRAAL's `info_frags` format, which `instagraal-post` reads: a `>` line per scaffold, a header line, then a line per contig, in order: `init_contig` (its name), `id_frag` (its rank in the FASTA file of the MAG, from 0), `orientation` (`1` as in the assembly, `-1` reverse-complemented), `start` and `end` (the part of it in the scaffold, 0-based, end excluded: the whole contig but where refine cut a circular chromosome at its origin, which leaves the contig in two pieces, at both ends of the scaffold) |
+| `<MAG>.junctions.tsv` | One row per join: `layout` (`refined`), `scaffold`, `end_a` and `end_b` (the two contig ends joined, `<contig>:L` or `<contig>:R`, its left or right end as in the assembly), `score` (the log-likelihood of the contacts of the two ends' windows as a join, over as unrelated loci), `obs_exp` (their contacts over those expected of a join), `contacts`, and `status`: `joined` (two contigs of 15 kb or more), `placed` (a shorter one placed between them), `extended` (two whole scaffolds, by the second pass, its `score` from the windows of 200 kb), `closure` (the join that closes a circular chromosome) |
+| `<MAG>.report.txt` | refine's report: its parameters, the decay of the contacts with distance within the contigs, the joins, the scaffolds and their N50, the contigs under 15 kb placed, and the circular chromosomes and the GC skew of the scaffolds of 500 kb or more |
+| `scaffolds.txt` | The table of the MAGs, below |
+
+`scaffolds.txt` has one row per MAG, in the order of the genomes of the map;
+a column without a value for the MAG is empty:
+
+| Column | What it holds |
+|---|---|
+| `MAG` | The MAG: a genome of the map but `__unbinned__` and the MGE genomes |
+| `contigs`, `length`, `contig_N50` | Its contigs: their number, their length (bp) and their N50 |
+| `scaffolds`, `scaffold_N50`, `largest_scaffold` | Its scaffolds, as `<MAG>.fa` holds them, junctions included: their number, their N50 and the length of the longest (refine's report gives its N50 without the junctions) |
+| `circular` | Its scaffolds that refine closed into a circle |
+| `status` | `scaffolded`; `skipped`, not given to refine; or `failed`, refine stopped on it |
+| `reason` | Why it was skipped (no contig of 15 kb or more, which refine joins; more than 5,000 contigs), or why refine stopped (`refine stopped: …`, its message: most often too few contacts within its contigs to measure how they decay with distance) |
+
+```text
+MAG	contigs	length	contig_N50	scaffolds	scaffold_N50	largest_scaffold	circular	status	reason
+metator_00001_00000	102	3494445	115269	52	3381404	3381404	0	scaffolded
+metator_00003_00000	9	63110	8417					skipped	no contig of 15,000 bp or more, which refine joins
+```
+
+The step reads the map, and stores nothing in it.
+
 ## Marker genes of the contigs
 
 [`metator markers`](cli.md#markers), and the step `markers` of `pipeline`,
@@ -623,6 +659,7 @@ picks one.
 
 Each command writes its log, `<name>.metator_<date>.log` (date as
 `%Y%m%d%H%M%S`, e.g. `sample.metator_20261123225838.log`), in its output
-directory; `mge` writes it in the current directory. `<name>` is that of the
+directory; `mge` writes it in the current directory, and `scaffold` writes
+none (it logs to the terminal). `<name>` is that of the
 [report](#the-report-of-a-run). The log starts with the version of metaTOR,
 the date and the command line, then follows what the run did.
