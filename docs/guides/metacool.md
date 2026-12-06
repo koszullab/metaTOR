@@ -181,9 +181,9 @@ collection rather than one of its entries), is refused before any work.
 
 The steps of `pipeline MAP` are commands of their own, which take the map as
 their first argument: the map is what they share. Run in one output
-directory, `network` writes the map there, and `partition` and `validation`
-update it in place. The result is the map that `pipeline MAP` writes from
-the same clusters, but for the dates and command lines it stores.
+directory, `network` writes the map there, and the other steps update it in
+place. The result is the map that `pipeline MAP` writes from the same
+clusters, but for the dates and command lines it stores.
 
 ```bash
 # 1. The network, stored in binning/sample.metacool; sample.metacool is left
@@ -199,6 +199,12 @@ metator validation binning/sample.metacool -a assembly.fa -o binning
 
 # 4. The marker genes of the contigs, found in their clusters, in place.
 metator markers binning/sample.metacool -a assembly.fa -o binning
+
+# 5. The dendrograms of the genomes and of the contigs of each genome, in place.
+metacooler dendrogram binning/sample.metacool
+
+# 6. The scaffolds of the MAGs, in place, from the bins of the map.
+metator scaffold binning/sample.metacool -a assembly.fa -o binning
 ```
 
 | Step | What it stores in the map |
@@ -208,6 +214,7 @@ metator markers binning/sample.metacool -a assembly.fa -o binning
 | `validation MAP` | The map of the clusters, as `pipeline MAP` writes it: the final clusters as genomes, every round, the miComplete columns of the overlapping clusters it checked, and the network again, with the contigs grouped by cluster. The FASTA files of the overlapping clusters that reach `--size` go to its temporary directory, for miComplete |
 | `markers MAP` | The marker genes of each contig, found in its final cluster: the columns `markers_Bact105` and `markers_Arch131` and the `markers` metadata entry, with the binning they were found in, which every later run keeps but `markers` and `pipeline`, which find them again (one that regroups the contigs says that they predate its genomes) |
 | `mge MAP --reassign`, then `host MAP` | The MGE clusters, as genomes, and their hosts, as `pipeline MAP --mges` does (see [mge on the map](#mge-on-the-map)) |
+| `metacooler dendrogram MAP` | The dendrograms of the genomes and of the contigs of each genome, replacing those the map held, as the step `dendrogram` of `pipeline MAP` stores them; metacooler drops them when an edit changes the pixels or the genomes of the contigs (see [Dendrograms](../formats.md#dendrograms)) |
 | `scaffold MAP` | Where each contig of a MAG is in its scaffolds, the scaffolds of each MAG and the `scaffold` metadata entry, with the binning they were found in, which a later run that regroups the contigs drops, with a warning (see [Scaffolds](../formats.md#scaffolds)) |
 
 - **Seeds.** Louvain and Leiden draw other random numbers at each run, so

@@ -303,10 +303,13 @@ metator mge binning/sample.metacool -a assembly.fa -m mges.txt --reassign -o bin
 # 6. (MGEs) Find their hosts: tables/mge_hosts.txt, plots/mge_hosts.pdf
 metator host binning/sample.metacool -o binning
 
-# 7. Order and orient the contigs of each MAG, and map the scaffolds: scaffolds/
+# 7. The dendrograms of the genomes and of the contigs of each genome, stored in the map
+metacooler dendrogram binning/sample.metacool
+
+# 8. Order and orient the contigs of each MAG, and map the scaffolds: scaffolds/
 metator scaffold binning/sample.metacool -a assembly.fa -o binning
 
-# 8. Write the other outputs: fasta/mags/, cool/, tables/ and the report
+# 9. Write the other outputs: fasta/mags/, cool/, tables/ and the report
 metator export binning/sample.metacool -a assembly.fa -o binning -F
 ```
 
