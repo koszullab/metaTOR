@@ -10,7 +10,8 @@ dynamic = ["version"]
 description = "A pipeline for binning metagenomic datasets from metaHiC data."
 readme = "README.md"
 # Python 3.10 reached its end of life in October 2026. The bioconda recipe of
-# metaTOR must require python >=3.11 too.
+# metaTOR must require python >=3.11 too, and the floors of numpy, pandas and
+# scipy below.
 requires-python = ">=3.11"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
@@ -39,12 +40,15 @@ classifiers = [
 dependencies = [
     "igraph>=0.10.3",
     "biopython>=1.80",
-    # numpy, pandas and scipy: the floors of metacooler, which the bounds job
-    # passes with.
-    "numpy>=1.24",
-    "pandas>=2.0",
+    # NumPy 2: metacooler reads pairs files with pyarrow, which refuses NumPy
+    # 1.x from its release 26 (Python 3.11 and later) without saying so in its
+    # metadata, so pip would install it beside NumPy 1.x. pandas 2.2.2 and
+    # scipy 1.13: the first releases built for NumPy 2 (older pandas stop on
+    # import with it; older scipy refuse it).
+    "numpy>=2.0",
+    "pandas>=2.2.2",
     "matplotlib>=3.9",
-    "scipy>=1.10",
+    "scipy>=1.13",
     # The marker sets that metator.markers reads (share/Bact105.hmm...), which
     # 0.1 lacks; 1.1.1, miComplete's last release, is what metator._micomplete
     # patches.
@@ -90,8 +94,9 @@ dev = [
     "bump-my-version>=1.2",
     "diff-cover>=9",
     # The tests read maps object by object (tests/hdf5.py); metaTOR itself
-    # reads and writes them through metacooler.
-    "h5py>=3.8",
+    # reads and writes them through metacooler. 3.11: the first built for
+    # NumPy 2.
+    "h5py>=3.11",
     # The tests of metator scaffold run instaGRAAL's refine where it installs
     # (the extra scaffold, above).
     "instagraal>0.2.0; python_version < '3.13'",

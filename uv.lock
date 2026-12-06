@@ -1296,14 +1296,14 @@ requires-dist = [
     { name = "matplotlib", specifier = ">=3.9" },
     { name = "metacooler", specifier = ">=0.6.0" },
     { name = "micomplete", specifier = ">=1.1.1" },
-    { name = "numpy", specifier = ">=1.24" },
-    { name = "pandas", specifier = ">=2.0" },
+    { name = "numpy", specifier = ">=2.0" },
+    { name = "pandas", specifier = ">=2.2.2" },
     { name = "pyhmmer", specifier = ">=0.10.11" },
     { name = "pyrodigal", specifier = ">=3.0" },
     { name = "pysam", specifier = ">=0.22" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rich-click", specifier = ">=1.9" },
-    { name = "scipy", specifier = ">=1.10" },
+    { name = "scipy", specifier = ">=1.13" },
 ]
 provides-extras = ["scaffold"]
 
@@ -1311,7 +1311,7 @@ provides-extras = ["scaffold"]
 dev = [
     { name = "bump-my-version", specifier = ">=1.2" },
     { name = "diff-cover", specifier = ">=9" },
-    { name = "h5py", specifier = ">=3.8" },
+    { name = "h5py", specifier = ">=3.11" },
     { name = "instagraal", marker = "python_full_version < '3.13'", git = "https://github.com/koszullab/instaGRAAL?branch=master" },
     { name = "pre-commit", specifier = ">=4" },
     { name = "pytest", specifier = ">=9.1.1" },

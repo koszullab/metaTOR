@@ -110,9 +110,10 @@ tools](other-tools.md) says what replaces each removed command. Below,
     `compute_mge_mag_interactions`, `annotate_hosts`, and the unused noise
     estimate (`estimate_noise`, `plot_mag_noise`, `classify_mags`,
     `background_noise.png`).
-- **Python 3.11 to 3.14.** Python 3.10, at its end of life since October
-  2026, is no longer supported: pip and uv on Python 3.10 keep installing
-  1.4.0.
+- **Python 3.11 to 3.14, and NumPy 2.** Python 3.10, at its end of life
+  since October 2026, is no longer supported: pip and uv on Python 3.10 keep
+  installing 1.4.0. metaTOR needs NumPy 2.0, pandas 2.2.2 and SciPy 1.13, or
+  later (see Changed).
 
 ### Added
 - **`network` and `pipeline` from pairs or BAM files:** `INPUT...` is the
@@ -302,8 +303,10 @@ tools](other-tools.md) says what replaces each removed command. Below,
   ([#106](https://github.com/koszullab/metaTOR/pull/106))
 - Dependency floors, each the oldest version that metaTOR's tests pass
   with: `micomplete>=1.1.1` (0.1 lacks the marker sets that `markers`
-  reads); `numpy>=1.24`, `pandas>=2.0` and `scipy>=1.10`, as metacooler
-  requires them. ([#106](https://github.com/koszullab/metaTOR/pull/106))
+  reads); `numpy>=2.0`, `pandas>=2.2.2` and `scipy>=1.13`: metacooler reads
+  pairs files with pyarrow, which refuses NumPy 1.x from its release 26, and
+  pandas 2.2.2 and SciPy 1.13 are the first releases built for NumPy 2.
+  ([#106](https://github.com/koszullab/metaTOR/pull/106))
 - The documentation takes chromokit 0.2.1's look; its last pages are
   grouped under *The project*.
   ([#106](https://github.com/koszullab/metaTOR/pull/106))
