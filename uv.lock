@@ -1968,8 +1968,8 @@ wheels = [
 
 [[package]]
 name = "metacooler"
-version = "0.5.1"
-source = { git = "https://github.com/js2264/metacooler?branch=claude%2Fhierarchical-clustering-dendrograms-oaspxa#c460d102c3333b21213e01a1317eb0fb4beec67f" }
+version = "0.6.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
     { name = "cooler" },
@@ -1991,6 +1991,10 @@ dependencies = [
     { name = "scipy", version = "1.15.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0e/97/71713d9410b34847a6448a2b6ec2113c3015933b857683f5272d31f0b82a/metacooler-0.6.0.tar.gz", hash = "sha256:18bc833444a9fdbc2fde7634067baedfcb772e7f7a8e1449dc0910fdc02a3ff0", size = 4749093, upload-time = "2026-12-06T13:22:34.567Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/db/28/8503d9bc2d7038c0d1339c1168af0969af029b8d360d71d32930f97db922/metacooler-0.6.0-py3-none-any.whl", hash = "sha256:61b459ae6878ae1aa3c443c23cd82cc9f26f564f32d9c01cdf70504a53068b0f", size = 482691, upload-time = "2026-12-06T13:22:32.674Z" },
 ]
 
 [[package]]
@@ -2052,7 +2056,7 @@ requires-dist = [
     { name = "instagraal", marker = "python_full_version < '3.13' and extra == 'scaffold'", git = "https://github.com/koszullab/instaGRAAL?branch=master" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "matplotlib", specifier = ">=3.9" },
-    { name = "metacooler", git = "https://github.com/js2264/metacooler?branch=claude%2Fhierarchical-clustering-dendrograms-oaspxa" },
+    { name = "metacooler", specifier = ">=0.6.0" },
     { name = "micomplete", specifier = ">=1.1.1" },
     { name = "numpy", specifier = ">=1.24" },
     { name = "pandas", specifier = ">=2.0" },

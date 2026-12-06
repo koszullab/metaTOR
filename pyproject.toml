@@ -55,14 +55,15 @@ dependencies = [
     "rich-click>=1.9",
     # metaTOR 2.0 needs metacooler 0.4.0 (the map's lock and edit sessions,
     # metacooler fasta, the contig network as a table of ids, the QC split
-    # at 1001 bp), and 0.5.1, with which a map updated in place no longer
-    # grows: 0.4.0 and 0.5.0 kept every run's history in it, about 2 KB a
-    # run. The bioconda recipe of metaTOR, which the docs recommend, must
-    # require metacooler>=0.5.1 too, pysam, pyrodigal and pyhmmer, and drop
+    # at 1001 bp), 0.5.1, with which a map updated in place no longer grows
+    # (0.4.0 and 0.5.0 kept every run's history in it, about 2 KB a run),
+    # and 0.6.0, whose compute_dendrograms the pipeline's step dendrogram
+    # calls. The bioconda recipe of metaTOR, which the docs recommend, must
+    # require metacooler>=0.6.0 too, pysam, pyrodigal and pyhmmer, and drop
     # hicstuff, pypairix, pyfastx, prodigal and hmmer: metacooler must be on
     # bioconda or conda-forge first (submit its recipe if it is not), or the
     # conda package of 2.0 cannot be built.
-    "metacooler>=0.5.1",
+    "metacooler>=0.6.0",
     # The BAM files that network and pipeline make the map of the contigs
     # from (metator.inputs): pysam reads them, and groups or sorts them by
     # read name with the samtools it carries (no samtools program needed).
@@ -144,10 +145,6 @@ exclude = [
 cache-keys = [{ file = "pyproject.toml" }, { file = "src/metator/version.py" }]
 
 [tool.uv.sources]
-# The pipeline's step dendrogram calls metacooler.compute_dendrograms, which
-# no release of metacooler has yet: its branch, until the release that brings
-# it, when the floor above becomes that release and this table goes.
-metacooler = { git = "https://github.com/js2264/metacooler", branch = "claude/hierarchical-clustering-dendrograms-oaspxa" }
 # metator scaffold calls instagraal.refine, which no release of instaGRAAL has
 # yet: its default branch, until the release that brings it, when this entry
 # goes.

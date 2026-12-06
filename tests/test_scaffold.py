@@ -18,6 +18,7 @@ from types import SimpleNamespace
 
 import cooler
 import metacooler
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -241,6 +242,15 @@ def _map_order(metacool, mag):
 def test_n50(lengths, expected):
     """The N50: the length from which the longest make half of their sum."""
     assert mtsc.n50(lengths) == expected
+
+
+def test_row_of_a_mag_without_contigs():
+    """A MAG of the genomes table that no contig of the map is in, which
+    mags_and_contigs gives no length, is skipped as one of no contig: no
+    length, no N50, nothing for refine."""
+    row = mtsc._row("genome_0", np.array([], dtype=np.int64))
+    assert (row["status"], row["reason"]) == (mtsc.SKIPPED, "no contig")
+    assert (row["contigs"], row["length"], row["contig_N50"]) == (0, 0, 0)
 
 
 def test_tiled_bins():

@@ -265,9 +265,10 @@ tools](other-tools.md) says what replaces each removed command. Below,
 ### Changed
 - The validation runs Prodigal and HMMER through pyrodigal and pyhmmer:
   metaTOR needs no program that pip does not install.
-- metaTOR requires metacooler 0.5.1: 0.4.0 writes the FASTA files of the
-  clusters, and 0.5.1 keeps a map updated in place from growing (see
-  Fixed). A gzip assembly is decompressed once per run.
+- metaTOR requires metacooler 0.6.0: 0.4.0 writes the FASTA files of the
+  clusters, 0.5.1 keeps a map updated in place from growing (see Fixed), and
+  0.6.0 computes the dendrograms that `pipeline` stores (see Added). A gzip
+  assembly is decompressed once per run.
 - Numbers read back from the tables are exact, under pandas 2 and 3.
 - The partition computes core-cluster distances in threads, not processes.
 - Python warnings are shown and logged.
@@ -315,8 +316,8 @@ tools](other-tools.md) says what replaces each removed command. Below,
   the output directory that holds it), no longer grows. With metacooler 0.4.0
   and 0.5.0, its history kept every run's entries, each naming the map's path,
   and every write of it left the previous one behind: about 2 KB a run.
-  metaTOR requires metacooler 0.5.1, which keeps the last 16 entries of each
-  list and rewrites them in place.
+  From 0.5.1, metacooler keeps the last 16 entries of each list and rewrites
+  them in place; metaTOR requires 0.6.0 (see Changed).
   ([#108](https://github.com/koszullab/metaTOR/pull/108))
 - `mge` refuses an unreadable `--mges` list before any work (it stopped with
   a traceback), and skips blank lines (`IndexError`).
