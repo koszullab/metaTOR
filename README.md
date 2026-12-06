@@ -29,7 +29,7 @@ mobile genetic elements (MGEs) and finds their host MAGs.
 
 ```sh
 conda create -n metator bioconda::metator   # recommended
-pip install metator                          # Python 3.10 to 3.14
+pip install metator                          # Python 3.11 to 3.14
 ```
 
 Docker images are at `ghcr.io/koszullab/metator`. See

@@ -4,7 +4,7 @@
 # their scaffolds, as refine writes them, named after the MAGs; the MAGs it
 # skips or that refine stops on, and why; and what it refuses. Most of them run
 # a stand-in for instaGRAAL's refine (fake_refine), as instaGRAAL installs on
-# Python 3.10 to 3.12 only; where it is installed, test_refine_joins_neighbours
+# Python 3.11 and 3.12 only; where it is installed, test_refine_joins_neighbours
 # runs instaGRAAL's own, and the restriction fragments and their contacts are
 # held to those of instagraal-pre.
 

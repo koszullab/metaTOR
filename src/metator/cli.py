@@ -2245,7 +2245,7 @@ def validation(
     f"of the scaffolds, NAME{mtsc.MAP_SUFFIX}: from the pairs of the run (its pairs files, or those of its BAM files), "
     "counted in the restriction fragments of the contigs with --enzyme, as instaGRAAL counts them, else in bins of "
     f"{mtsc.BINSIZE:,} bp; or from its map, whose bins must then be within its contigs. instaGRAAL is an optional "
-    'dependency (pip install "metator[scaffold]", Python 3.10 to 3.12).',
+    'dependency (pip install "metator[scaffold]", Python 3.11 or 3.12).',
 )
 @outdir_option(
     help="The output directory, of the map of the clusters, the log, and the outputs of the run: fasta (mags_with-mges, "
@@ -3815,7 +3815,7 @@ def scaffold(
     place, and so does a run in the directory of MAP), and locks it while it
     works.
 
-    instaGRAAL is an optional dependency, which runs on Python 3.10 to 3.12:
+    instaGRAAL is an optional dependency, which runs on Python 3.11 and 3.12:
     pip install "metator[scaffold]". [cyan]metator pipeline --scaffold[/] runs
     this step before its step export.
     """

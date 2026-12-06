@@ -238,7 +238,7 @@ of their scaffolds, and its orientation there; for each MAG, the columns of
 chromosomix orders the contigs of each genome by their rank (*map by
 scaffolds*), to read the map of the clusters in the order of the scaffolds.
 
-instaGRAAL is an optional dependency, which runs on Python 3.10 to 3.12:
+instaGRAAL is an optional dependency, which runs on Python 3.11 and 3.12:
 
 ```bash
 pip install "metator[scaffold]"
