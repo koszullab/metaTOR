@@ -56,6 +56,7 @@ import contextlib
 import importlib.metadata
 import importlib.util
 import io
+import itertools
 import os
 import shutil
 from dataclasses import dataclass
@@ -278,7 +279,10 @@ def restriction_enzymes(enzyme):
     from Bio.Restriction import AllEnzymes, RestrictionBatch
 
     names = enzyme.split(",")
-    unknown = [name for name in names if name not in AllEnzymes]
+    # The names exactly as Biopython writes them: `in AllEnzymes` itself strips
+    # a name in Biopython 1.80, the floor, and took " HinfI" for HinfI.
+    known = {str(one) for one in AllEnzymes}
+    unknown = [name for name in names if name not in known]
     if unknown:
         raise ScaffoldError(
             f"Biopython knows no restriction enzyme named {', '.join(map(repr, unknown))}: give the enzymes of the "
@@ -671,12 +675,19 @@ def write_scaffold_cool(source, pieces, sequences, path, binsize=BINSIZE, chunks
             if empty:
                 yield pd.DataFrame({"bin1_id": [], "bin2_id": [], "count": []}, dtype=np.int64)
 
+        frames = lifted()
+        first = next(frames)
+        # A map with no contact gives one empty frame, written as it is: an
+        # empty pixel table is in order, and cooler 0.10.2, the floor, cannot
+        # merge the one empty chunk it would otherwise sort it into ("No
+        # objects to concatenate").
+        no_contact = first.empty
         cooler.create_cooler(
             path,
             sequence_bins(sequences, binsize),
-            lifted(),
+            first if no_contact else itertools.chain([first], frames),
             dtypes={"count": np.int64},
-            ordered=False,
+            ordered=no_contact,
             temp_dir=os.path.dirname(os.path.abspath(path)),
         )
     return total
