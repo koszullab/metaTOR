@@ -9,7 +9,9 @@ name = "metator"
 dynamic = ["version"]
 description = "A pipeline for binning metagenomic datasets from metaHiC data."
 readme = "README.md"
-requires-python = ">=3.10"
+# Python 3.10 reached its end of life in October 2026. The bioconda recipe of
+# metaTOR must require python >=3.11 too.
+requires-python = ">=3.11"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 authors = [
@@ -24,7 +26,6 @@ classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -78,8 +79,8 @@ dependencies = [
 # Optional runtime features only, never tools (CONVENTIONS.md § 2).
 # metator scaffold and pipeline --scaffold: instaGRAAL's refine
 # (instagraal.refine), which 0.2.0, its last release, lacks (it came with
-# koszullab/instaGRAAL#53): a release after it. instaGRAAL runs on Python 3.10
-# to 3.12 only.
+# koszullab/instaGRAAL#53): a release after it. instaGRAAL does not run on
+# Python 3.13 and later.
 scaffold = ["instagraal>0.2.0; python_version < '3.13'"]
 
 [dependency-groups]
@@ -152,7 +153,7 @@ instagraal = { git = "https://github.com/koszullab/instaGRAAL", branch = "master
 
 [tool.ruff]
 line-length = 130
-target-version = "py310"
+target-version = "py311"
 # chromokit's report kit, linted and formatted in chromokit.
 extend-exclude = ["src/metator/_report"]
 

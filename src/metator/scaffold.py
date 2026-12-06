@@ -49,7 +49,7 @@ its middle, as refine counts them. Its genomes are those of the map, with
 their columns and those of the table of the MAGs (see scaffold_map).
 
 instaGRAAL is an optional dependency (``pip install "metator[scaffold]"``):
-Python 3.10 to 3.12, as instaGRAAL itself.
+Python 3.11 or 3.12, as instaGRAAL does not run on 3.13 and later.
 """
 
 import contextlib
@@ -156,7 +156,7 @@ SCAFFOLDED, SKIPPED, FAILED = "scaffolded", "skipped", "failed"
 #: instaGRAAL is installed from GitHub.
 INSTALL = (
     'pip install "metator[scaffold]", or, until the release of instaGRAAL that brings refine (0.2.0 lacks it), pip '
-    'install "instagraal @ git+https://github.com/koszullab/instaGRAAL"; instaGRAAL runs on Python 3.10 to 3.12'
+    'install "instagraal @ git+https://github.com/koszullab/instaGRAAL"; instaGRAAL does not run on Python 3.13 and later'
 )
 
 

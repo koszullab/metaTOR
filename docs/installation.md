@@ -1,6 +1,6 @@
 # Installation
 
-metaTOR needs Python 3.10 to 3.14, and nothing outside PyPI.
+metaTOR needs Python 3.11 to 3.14, and nothing outside PyPI.
 
 ## With conda (recommended)
 
@@ -36,8 +36,8 @@ bwa) separately. metaTOR can also make the map from pairs or BAM files: see
 
 To scaffold the MAGs ([`metator scaffold`](cli.md#scaffold), `pipeline
 --scaffold`), install [instaGRAAL](https://github.com/koszullab/instaGRAAL)
-with metaTOR's extra `scaffold`, on Python 3.10 to 3.12, which instaGRAAL
-runs on:
+with metaTOR's extra `scaffold`, on Python 3.11 or 3.12: instaGRAAL does not
+run on Python 3.13 and later.
 
 ```bash
 pip install "metator[scaffold]"

@@ -110,6 +110,9 @@ tools](other-tools.md) says what replaces each removed command. Below,
     `compute_mge_mag_interactions`, `annotate_hosts`, and the unused noise
     estimate (`estimate_noise`, `plot_mag_noise`, `classify_mags`,
     `background_noise.png`).
+- **Python 3.11 to 3.14.** Python 3.10, at its end of life since October
+  2026, is no longer supported: pip and uv on Python 3.10 keep installing
+  1.4.0.
 
 ### Added
 - **`network` and `pipeline` from pairs or BAM files:** `INPUT...` is the
@@ -169,7 +172,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   that regroups the contigs into other genomes (`validation`, `mge`) drops
   them, with a warning. `pipeline --scaffold` runs it before `export`
   (`[6/7] scaffold`), and stores them in the map of its clusters. instaGRAAL
-  is an optional dependency, which runs on Python 3.10 to 3.12: `pip install
+  is an optional dependency, which runs on Python 3.11 and 3.12: `pip install
   "metator[scaffold]"`, which needs the release of instaGRAAL that brings
   refine (0.2.0 lacks it; until then, from GitHub). See
   [Scaffolds](formats.md#scaffolds).

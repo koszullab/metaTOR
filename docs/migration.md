@@ -7,6 +7,8 @@ contact map of the clusters.
 
 This page lists the changes since 1.3.10, the last 1.x release (or since
 1.4.0, where a row says so). The [changelog](changelog.md) has the details.
+metaTOR 2.0 needs Python 3.11 to 3.14: on Python 3.10, pip and uv keep
+installing 1.4.0.
 
 ## From 1.x to 2.0
 

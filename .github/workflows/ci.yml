@@ -69,7 +69,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
         include:
           - os: macos-latest
             python-version: "3.14"
@@ -153,7 +153,7 @@ jobs:
         include:
           - bound: lowest
             resolution: lowest-direct
-            python-version: "3.10"
+            python-version: "3.11"
           - bound: highest
             resolution: highest
             python-version: "3.14"
@@ -224,7 +224,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
-        python-version: ["3.10", "3.14"]
+        python-version: ["3.11", "3.14"]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -297,7 +297,7 @@ jobs:
           status=0
           out=$(mktemp -d)
           for platform in x86_64-manylinux_2_28 aarch64-manylinux_2_28 aarch64-apple-darwin x86_64-apple-darwin; do
-            for python in 3.10 3.11 3.12 3.13 3.14; do
+            for python in 3.11 3.12 3.13 3.14; do
               cell="$platform, Python $python"
               # One file per cell: uv prefers the versions of an existing output file
               pins="$out/$platform-$python.txt"
