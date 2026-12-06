@@ -113,7 +113,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
 - **Python 3.11 to 3.14, and NumPy 2.** Python 3.10, at its end of life
   since October 2026, is no longer supported: pip and uv on Python 3.10 keep
   installing 1.4.0. metaTOR needs NumPy 2.0, pandas 2.2.2 and SciPy 1.13, or
-  later (see Changed).
+  later (see Changed). ([#113](https://github.com/koszullab/metaTOR/pull/113))
 
 ### Added
 - **`network` and `pipeline` from pairs or BAM files:** `INPUT...` is the
@@ -306,7 +306,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   reads); `numpy>=2.0`, `pandas>=2.2.2` and `scipy>=1.13`: metacooler reads
   pairs files with pyarrow, which refuses NumPy 1.x from its release 26, and
   pandas 2.2.2 and SciPy 1.13 are the first releases built for NumPy 2.
-  ([#106](https://github.com/koszullab/metaTOR/pull/106))
+  ([#106](https://github.com/koszullab/metaTOR/pull/106), [#113](https://github.com/koszullab/metaTOR/pull/113))
 - The documentation takes chromokit 0.2.1's look; its last pages are
   grouped under *The project*.
   ([#106](https://github.com/koszullab/metaTOR/pull/106))
