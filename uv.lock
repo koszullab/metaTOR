@@ -819,8 +819,8 @@ wheels = [
 
 [[package]]
 name = "instagraal"
-version = "0.2.0"
-source = { git = "https://github.com/koszullab/instaGRAAL?branch=master#4663d98b6d97949d7daa67ee5e0499cf167aceb2" }
+version = "0.3.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "biopython" },
     { name = "click" },
@@ -834,6 +834,10 @@ dependencies = [
     { name = "pyyaml" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b2/7b/d7c4990c4c49ae11f3cd3942b76fbbb658f063a17ad9ab4fca920965d0cb/instagraal-0.3.0.tar.gz", hash = "sha256:d207a0a862f082554980b02b490f5b56c6009e012873825ac8b71c3ee9605f66", size = 21266042, upload-time = "2026-12-06T19:30:53.808Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/38/6c/28c8838771c18375f967e726a33bf2a2859d92b3b4e015d010f593ac7e8c/instagraal-0.3.0-py3-none-any.whl", hash = "sha256:56b3f840888660d9a1e3a07f932accff0324d4b32eeefa6827187fb822ab746e", size = 222406, upload-time = "2026-12-06T19:30:51.716Z" },
 ]
 
 [[package]]
@@ -1287,7 +1291,7 @@ docs = [
 requires-dist = [
     { name = "biopython", specifier = ">=1.80" },
     { name = "igraph", specifier = ">=0.10.3" },
-    { name = "instagraal", git = "https://github.com/koszullab/instaGRAAL?branch=master" },
+    { name = "instagraal", specifier = ">=0.3.0" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "matplotlib", specifier = ">=3.9" },
     { name = "metacooler", specifier = ">=0.6.0" },

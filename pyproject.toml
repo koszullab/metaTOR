@@ -147,11 +147,6 @@ exclude = [
 # uv notices a new version in src/metator/version.py (CONVENTIONS.md § 2).
 cache-keys = [{ file = "pyproject.toml" }, { file = "src/metator/version.py" }]
 
-[tool.uv.sources]
-# instaGRAAL 0.3.0, which brings refine, is not on PyPI yet: its default
-# branch, until it is, when this entry goes.
-instagraal = { git = "https://github.com/koszullab/instaGRAAL", branch = "master" }
-
 [tool.ruff]
 line-length = 130
 target-version = "py311"
