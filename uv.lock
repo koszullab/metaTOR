@@ -820,19 +820,20 @@ wheels = [
 [[package]]
 name = "instagraal"
 version = "0.2.0"
-source = { git = "https://github.com/koszullab/instaGRAAL?branch=master#6031addc2c91dbd7a5dd3ab68da3a76432156e07" }
+source = { git = "https://github.com/koszullab/instaGRAAL?branch=master#4663d98b6d97949d7daa67ee5e0499cf167aceb2" }
 dependencies = [
     { name = "biopython" },
     { name = "click" },
     { name = "cooler" },
     { name = "h5py" },
+    { name = "jinja2" },
     { name = "matplotlib" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version != '3.12.*'" },
-    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pandas" },
-    { name = "pyfaidx" },
-    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version != '3.12.*'" },
-    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
+    { name = "pyyaml" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
 
 [[package]]
@@ -1267,7 +1268,7 @@ dependencies = [
 
 [package.optional-dependencies]
 scaffold = [
-    { name = "instagraal", marker = "python_full_version < '3.13'" },
+    { name = "instagraal" },
 ]
 
 [package.dev-dependencies]
@@ -1275,7 +1276,7 @@ dev = [
     { name = "bump-my-version" },
     { name = "diff-cover" },
     { name = "h5py" },
-    { name = "instagraal", marker = "python_full_version < '3.13'" },
+    { name = "instagraal" },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -1291,7 +1292,7 @@ docs = [
 requires-dist = [
     { name = "biopython", specifier = ">=1.80" },
     { name = "igraph", specifier = ">=0.10.3" },
-    { name = "instagraal", marker = "python_full_version < '3.13' and extra == 'scaffold'", git = "https://github.com/koszullab/instaGRAAL?branch=master" },
+    { name = "instagraal", marker = "extra == 'scaffold'", git = "https://github.com/koszullab/instaGRAAL?branch=master" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "matplotlib", specifier = ">=3.9" },
     { name = "metacooler", specifier = ">=0.6.0" },
@@ -1312,7 +1313,7 @@ dev = [
     { name = "bump-my-version", specifier = ">=1.2" },
     { name = "diff-cover", specifier = ">=9" },
     { name = "h5py", specifier = ">=3.11" },
-    { name = "instagraal", marker = "python_full_version < '3.13'", git = "https://github.com/koszullab/instaGRAAL?branch=master" },
+    { name = "instagraal", git = "https://github.com/koszullab/instaGRAAL?branch=master" },
     { name = "pre-commit", specifier = ">=4" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-cov", specifier = ">=6" },

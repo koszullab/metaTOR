@@ -618,7 +618,7 @@ metator scaffold [OPTIONS] MAP
   with a warning. The run writes its map as [the steps](#conventions) do:
   `<name>.metacool` in the output directory, or `MAP` itself with
   `--inplace`, or when the output directory holds it.
-- **instaGRAAL** is an optional dependency, which runs on Python 3.11 and 3.12:
+- **instaGRAAL** is an optional dependency:
   `pip install "metator[scaffold]"`. Until the release of instaGRAAL that
   brings refine (0.2.0 lacks it), install it from GitHub:
   `pip install "instagraal @ git+https://github.com/koszullab/instaGRAAL"`. A

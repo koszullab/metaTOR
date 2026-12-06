@@ -3,8 +3,8 @@
 # bins of 5 kb or in the restriction fragments of the enzymes of the library;
 # their scaffolds, as refine writes them, named after the MAGs; the MAGs it
 # skips or that refine stops on, and why; and what it refuses. Most of them run
-# a stand-in for instaGRAAL's refine (fake_refine), as instaGRAAL installs on
-# Python 3.11 and 3.12 only; where it is installed, test_refine_joins_neighbours
+# a stand-in for instaGRAAL's refine (fake_refine), which needs no instaGRAAL;
+# where it is installed (the dev group installs it), test_refine_joins_neighbours
 # runs instaGRAAL's own, and the restriction fragments and their contacts are
 # held to those of instagraal-pre.
 

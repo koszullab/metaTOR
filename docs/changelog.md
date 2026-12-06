@@ -173,10 +173,9 @@ tools](other-tools.md) says what replaces each removed command. Below,
   that regroups the contigs into other genomes (`validation`, `mge`) drops
   them, with a warning. `pipeline --scaffold` runs it before `export`
   (`[6/7] scaffold`), and stores them in the map of its clusters. instaGRAAL
-  is an optional dependency, which runs on Python 3.11 and 3.12: `pip install
-  "metator[scaffold]"`, which needs the release of instaGRAAL that brings
-  refine (0.2.0 lacks it; until then, from GitHub). See
-  [Scaffolds](formats.md#scaffolds).
+  is an optional dependency: `pip install "metator[scaffold]"`, which needs
+  the release of instaGRAAL that brings refine (0.2.0 lacks it; until then,
+  from GitHub). See [Scaffolds](formats.md#scaffolds).
   ([#112](https://github.com/koszullab/metaTOR/pull/112))
 - **`metator markers MAP -a ASSEMBLY`** finds miComplete's marker genes on
   each contig, as miComplete finds them in its genome (pyrodigal trained on

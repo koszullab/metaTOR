@@ -83,9 +83,8 @@ dependencies = [
 # Optional runtime features only, never tools (CONVENTIONS.md § 2).
 # metator scaffold and pipeline --scaffold: instaGRAAL's refine
 # (instagraal.refine), which 0.2.0, its last release, lacks (it came with
-# koszullab/instaGRAAL#53): a release after it. instaGRAAL does not run on
-# Python 3.13 and later.
-scaffold = ["instagraal>0.2.0; python_version < '3.13'"]
+# koszullab/instaGRAAL#53): a release after it.
+scaffold = ["instagraal>0.2.0"]
 
 [dependency-groups]
 # Never published (CONVENTIONS.md § 2): `uv sync` installs dev, and
@@ -97,9 +96,9 @@ dev = [
     # reads and writes them through metacooler. 3.11: the first built for
     # NumPy 2.
     "h5py>=3.11",
-    # The tests of metator scaffold run instaGRAAL's refine where it installs
-    # (the extra scaffold, above).
-    "instagraal>0.2.0; python_version < '3.13'",
+    # The tests of metator scaffold run instaGRAAL's refine (the extra
+    # scaffold, above).
+    "instagraal>0.2.0",
     "pre-commit>=4",
     # 9.1: caplog captures metaTOR's logger, which does not propagate; 9.1.0
     # refuses the indirect parametrization of a parametrized fixture
@@ -175,11 +174,6 @@ convention = "numpy"
 [tool.ty.src]
 # chromokit's report kit, type-checked in chromokit.
 exclude = ["src/metator/_report"]
-
-[tool.ty.analysis]
-# instaGRAAL, of the extra scaffold (metator.scaffold), which Python 3.13 and
-# later do not install.
-allowed-unresolved-imports = ["instagraal.**"]
 
 [tool.pytest.ini_options]
 minversion = "8"

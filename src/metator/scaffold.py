@@ -48,8 +48,7 @@ the map, each bin of the map counts in the bin of the scaffolds that holds
 its middle, as refine counts them. Its genomes are those of the map, with
 their columns and those of the table of the MAGs (see scaffold_map).
 
-instaGRAAL is an optional dependency (``pip install "metator[scaffold]"``):
-Python 3.11 or 3.12, as instaGRAAL does not run on 3.13 and later.
+instaGRAAL is an optional dependency (``pip install "metator[scaffold]"``).
 """
 
 import contextlib
@@ -156,7 +155,7 @@ SCAFFOLDED, SKIPPED, FAILED = "scaffolded", "skipped", "failed"
 #: instaGRAAL is installed from GitHub.
 INSTALL = (
     'pip install "metator[scaffold]", or, until the release of instaGRAAL that brings refine (0.2.0 lacks it), pip '
-    'install "instagraal @ git+https://github.com/koszullab/instaGRAAL"; instaGRAAL does not run on Python 3.13 and later'
+    'install "instagraal @ git+https://github.com/koszullab/instaGRAAL"'
 )
 
 
@@ -396,8 +395,7 @@ def run_refine(cool, fasta, outdir, junction=JUNCTION):
     junction between two contigs joined. refine writes its files in outdir and
     prints its report, which is kept in its file only. Returns the summary of
     refine (see instagraal.refine.run_refine)."""
-    # An optional dependency (the extra scaffold), which Python 3.13 and later
-    # do not install.
+    # An optional dependency (the extra scaffold).
     from instagraal.refine import run_refine as refine
 
     with contextlib.redirect_stdout(io.StringIO()):
