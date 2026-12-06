@@ -25,26 +25,17 @@ pip installs metaTOR's Python dependencies, among them
 [metacooler](https://github.com/js2264/metacooler),
 [cooler](https://github.com/open2c/cooler),
 [miComplete](https://pypi.org/project/micomplete/),
-[pyrodigal](https://pypi.org/project/pyrodigal/) and
-[pyhmmer](https://pypi.org/project/pyhmmer/). Install it in its own
-environment, so that it does not change the versions other tools rely on.
+[pyrodigal](https://pypi.org/project/pyrodigal/),
+[pyhmmer](https://pypi.org/project/pyhmmer/) and
+[instaGRAAL](https://github.com/koszullab/instaGRAAL), whose refine
+scaffolds the MAGs ([`metator scaffold`](cli.md#scaffold), and the step
+`scaffold` of `metator pipeline`). Install it in its own environment, so
+that it does not change the versions other tools rely on.
 
 To make the contact map from the reads, install
 [hicstuff](https://koszullab.github.io/hicstuff/) and its aligner (bowtie2 or
 bwa) separately. metaTOR can also make the map from pairs or BAM files: see
 [Quickstart](quickstart.md).
-
-To scaffold the MAGs ([`metator scaffold`](cli.md#scaffold), `pipeline
---scaffold`), install [instaGRAAL](https://github.com/koszullab/instaGRAAL)
-with metaTOR's extra `scaffold`:
-
-```bash
-pip install "metator[scaffold]"
-```
-
-Until the release of instaGRAAL that brings its refine (0.2.0 lacks it),
-install instaGRAAL from GitHub:
-`pip install "instagraal @ git+https://github.com/koszullab/instaGRAAL"`.
 
 ## With Docker
 

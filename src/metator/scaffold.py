@@ -2,16 +2,17 @@
 
 """The scaffolds of the MAGs of a map, by instaGRAAL.
 
-The step scaffold of a run (``metator scaffold``, ``metator pipeline
---scaffold``) orders and orients the contigs of each MAG of the map of its
-clusters into scaffolds, from their Hi-C contacts, as instaGRAAL's CPU mode
-does (``instagraal-endtoend --mode cpu``: ``instagraal-refine --extend on``,
-from the contigs alone, no GPU): refine joins two contigs whose ends are each
-other's clear best partner, from the contacts of the 50 kb next to each end;
-places the contigs under 15 kb where their contacts clearly fit; joins whole
-scaffolds from the contacts of 200 kb next to their ends (its second pass);
-and closes the circular chromosomes of 500 kb or more, which it cuts at their
-replication origin, found from their GC skew. A MAG takes it about a second.
+The step scaffold of a run (``metator scaffold``, and ``metator pipeline``
+whenever it can scaffold) orders and orients the contigs of each MAG of the
+map of its clusters into scaffolds, from their Hi-C contacts, as instaGRAAL's
+CPU mode does (``instagraal-endtoend --mode cpu``:
+``instagraal-refine --extend on``, from the contigs alone, no GPU): refine
+joins two contigs whose ends are each other's clear best partner, from the
+contacts of the 50 kb next to each end; places the contigs under 15 kb where
+their contacts clearly fit; joins whole scaffolds from the contacts of 200 kb
+next to their ends (its second pass); and closes the circular chromosomes of
+500 kb or more, which it cuts at their replication origin, found from their
+GC skew. A MAG takes it about a second.
 
 refine counts the contacts of a contig in bins of 5 kb along it (BINSIZE),
 each bin of the contact map of the MAG in the one that holds its middle, and
@@ -48,7 +49,7 @@ the map, each bin of the map counts in the bin of the scaffolds that holds
 its middle, as refine counts them. Its genomes are those of the map, with
 their columns and those of the table of the MAGs (see scaffold_map).
 
-instaGRAAL is an optional dependency (``pip install "metator[scaffold]"``).
+instaGRAAL 0.3.0, the first with refine, is a dependency of metaTOR.
 """
 
 import contextlib
@@ -150,13 +151,10 @@ CHUNKSIZE = 5_000_000
 SCAFFOLDED, SKIPPED, FAILED = "scaffolded", "skipped", "failed"
 
 #: How to install instaGRAAL for the step, which the refusal of a run without
-#: it says. refine is in no release of instaGRAAL yet (0.2.0 lacks it): until
-#: the release that brings it, the extra resolves to nothing on PyPI, and
-#: instaGRAAL is installed from GitHub.
-INSTALL = (
-    'pip install "metator[scaffold]", or, until the release of instaGRAAL that brings refine (0.2.0 lacks it), pip '
-    'install "instagraal @ git+https://github.com/koszullab/instaGRAAL"'
-)
+#: it says. metaTOR depends on it, which pip installs with it: a run finds no
+#: refine in an environment that lacks it, or holds an instaGRAAL before 0.3.0,
+#: the first with refine.
+INSTALL = 'pip install "instagraal>=0.3.0"'
 
 
 class ScaffoldError(mtmc.MetacoolError):
@@ -180,13 +178,21 @@ def instagraal_version():
         return None
 
 
+def refine_missing():
+    """Why instaGRAAL's refine cannot be imported (see has_refine): that
+    instaGRAAL is not installed, or is, without refine (its version then);
+    None if it can."""
+    if has_refine():
+        return None
+    version = instagraal_version()
+    return "instaGRAAL is not installed" if version is None else f"instaGRAAL {version} is, without refine"
+
+
 def check_refine():
-    """Refuse a run without instaGRAAL's refine (see has_refine): a
+    """Refuse a run without instaGRAAL's refine (see refine_missing): a
     ScaffoldError that says how to install it."""
-    if not has_refine():
-        version = instagraal_version()
-        installed = "instaGRAAL is not installed" if version is None else f"instaGRAAL {version} is, without refine"
-        raise ScaffoldError(f"The step scaffold needs instaGRAAL's refine, and {installed}: {INSTALL}.")
+    if (missing := refine_missing()) is not None:
+        raise ScaffoldError(f"The step scaffold needs instaGRAAL's refine, and {missing}: {INSTALL}.")
 
 
 def resolves_contigs(mc):
@@ -395,7 +401,8 @@ def run_refine(cool, fasta, outdir, junction=JUNCTION):
     junction between two contigs joined. refine writes its files in outdir and
     prints its report, which is kept in its file only. Returns the summary of
     refine (see instagraal.refine.run_refine)."""
-    # An optional dependency (the extra scaffold).
+    # Imported once a MAG is scaffolded (instaGRAAL takes most of a second to
+    # import); the run checked that it is there first (see check_refine).
     from instagraal.refine import run_refine as refine
 
     with contextlib.redirect_stdout(io.StringIO()):

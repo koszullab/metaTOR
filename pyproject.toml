@@ -77,14 +77,15 @@ dependencies = [
     # report_mqc.yaml, the custom content that MultiQC aggregates.
     "jinja2>=3.1",
     "pyyaml>=6.0",
+    # metator scaffold, and the step scaffold, which metator pipeline runs by
+    # default: instaGRAAL's refine (instagraal.refine), which came with
+    # koszullab/instaGRAAL#53, in 0.3.0. The bioconda recipe of metaTOR must
+    # require instagraal>=0.3.0 too.
+    "instagraal>=0.3.0",
 ]
 
 [project.optional-dependencies]
 # Optional runtime features only, never tools (CONVENTIONS.md § 2).
-# metator scaffold and pipeline --scaffold: instaGRAAL's refine
-# (instagraal.refine), which 0.2.0, its last release, lacks (it came with
-# koszullab/instaGRAAL#53): a release after it.
-scaffold = ["instagraal>0.2.0"]
 
 [dependency-groups]
 # Never published (CONVENTIONS.md § 2): `uv sync` installs dev, and
@@ -96,9 +97,6 @@ dev = [
     # reads and writes them through metacooler. 3.11: the first built for
     # NumPy 2.
     "h5py>=3.11",
-    # The tests of metator scaffold run instaGRAAL's refine (the extra
-    # scaffold, above).
-    "instagraal>0.2.0",
     "pre-commit>=4",
     # 9.1: caplog captures metaTOR's logger, which does not propagate; 9.1.0
     # refuses the indirect parametrization of a parametrized fixture
@@ -150,9 +148,8 @@ exclude = [
 cache-keys = [{ file = "pyproject.toml" }, { file = "src/metator/version.py" }]
 
 [tool.uv.sources]
-# metator scaffold calls instagraal.refine, which no release of instaGRAAL has
-# yet: its default branch, until the release that brings it, when this entry
-# goes.
+# instaGRAAL 0.3.0, which brings refine, is not on PyPI yet: its default
+# branch, until it is, when this entry goes.
 instagraal = { git = "https://github.com/koszullab/instaGRAAL", branch = "master" }
 
 [tool.ruff]

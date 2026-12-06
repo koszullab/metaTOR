@@ -522,6 +522,14 @@
      },
      {
       "short": null,
+      "long": "--no-scaffold",
+      "takes_value": false,
+      "metavar": null,
+      "default": false,
+      "required": false
+     },
+     {
+      "short": null,
       "long": "--mge-min-share",
       "takes_value": true,
       "metavar": "FLOAT",

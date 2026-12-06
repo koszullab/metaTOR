@@ -1250,6 +1250,7 @@ source = { editable = "." }
 dependencies = [
     { name = "biopython" },
     { name = "igraph" },
+    { name = "instagraal" },
     { name = "jinja2" },
     { name = "matplotlib" },
     { name = "metacooler" },
@@ -1266,17 +1267,11 @@ dependencies = [
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
 
-[package.optional-dependencies]
-scaffold = [
-    { name = "instagraal" },
-]
-
 [package.dev-dependencies]
 dev = [
     { name = "bump-my-version" },
     { name = "diff-cover" },
     { name = "h5py" },
-    { name = "instagraal" },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -1292,7 +1287,7 @@ docs = [
 requires-dist = [
     { name = "biopython", specifier = ">=1.80" },
     { name = "igraph", specifier = ">=0.10.3" },
-    { name = "instagraal", marker = "extra == 'scaffold'", git = "https://github.com/koszullab/instaGRAAL?branch=master" },
+    { name = "instagraal", git = "https://github.com/koszullab/instaGRAAL?branch=master" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "matplotlib", specifier = ">=3.9" },
     { name = "metacooler", specifier = ">=0.6.0" },
@@ -1306,14 +1301,12 @@ requires-dist = [
     { name = "rich-click", specifier = ">=1.9" },
     { name = "scipy", specifier = ">=1.13" },
 ]
-provides-extras = ["scaffold"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "bump-my-version", specifier = ">=1.2" },
     { name = "diff-cover", specifier = ">=9" },
     { name = "h5py", specifier = ">=3.11" },
-    { name = "instagraal", git = "https://github.com/koszullab/instaGRAAL?branch=master" },
     { name = "pre-commit", specifier = ">=4" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-cov", specifier = ">=6" },

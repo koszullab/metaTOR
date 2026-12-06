@@ -408,7 +408,7 @@ def test_check_refine(version, installed, monkeypatch):
     with pytest.raises(mtsc.ScaffoldError) as refusal:
         mtsc.check_refine()
     assert str(refusal.value) == f"The step scaffold needs instaGRAAL's refine, and {installed}: {mtsc.INSTALL}."
-    assert 'pip install "metator[scaffold]"' in str(refusal.value)
+    assert 'pip install "instagraal>=0.3.0"' in str(refusal.value)
     monkeypatch.setattr("metator.scaffold.has_refine", lambda: True)
     mtsc.check_refine()
 
@@ -1474,21 +1474,24 @@ def test_metator_scaffold_refuses_a_junction_that_is_not_a_sequence(junctions, c
 
 
 # ---------------------------------------------------------------------------
-# metator pipeline --scaffold
+# metator pipeline, its step scaffold
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("inputs", "enzyme"), [("pairs", "DpnII"), ("bam", None)])
+@pytest.mark.parametrize(
+    ("inputs", "enzyme", "given"), [("pairs", "DpnII", []), ("bam", None, ["--scaffold"])], ids=["pairs", "bam"]
+)
 def test_pipeline_with_scaffold_from_pairs_or_bam_files(
-    inputs, enzyme, metagenome, metagenome_inputs, refine, tmp_path, monkeypatch, run_cli
+    inputs, enzyme, given, metagenome, metagenome_inputs, refine, tmp_path, monkeypatch, run_cli
 ):
-    """pipeline --scaffold from the pairs files or the BAM files of a run (one
-    library here): its step scaffold, before export, gives refine the contacts
-    of each MAG of the map of its clusters from the pairs of the run (those
-    that it writes from the BAM files, in its temporary directory), in the
-    restriction fragments of its contigs with the enzymes of the run (-e), or
-    else in bins of BINSIZE along them, and writes its scaffolds in scaffolds/
-    of the output directory, one row per MAG in their table."""
+    """pipeline from the pairs files or the BAM files of a run (one library
+    here), which can scaffold, by default (from pairs here) as with --scaffold
+    (from BAM files): its step scaffold, before export, gives refine the
+    contacts of each MAG of the map of its clusters from the pairs of the run
+    (those that it writes from the BAM files, in its temporary directory), in
+    the restriction fragments of its contigs with the enzymes of the run (-e),
+    or else in bins of BINSIZE along them, and writes its scaffolds in
+    scaffolds/ of the output directory, one row per MAG in their table."""
     import random
 
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
@@ -1502,7 +1505,7 @@ def test_pipeline_with_scaffold_from_pairs_or_bam_files(
     if enzyme is not None:
         arguments += ["-e", enzyme]
     run_cli("pipeline", *arguments, "-a", metagenome_inputs["assembly"], "-d", metagenome_inputs["depth"],
-            "-s", "50000", "-i", "10", "-j", "5", "-p", "sample", "--no-markers", "--scaffold", "-o", out,
+            "-s", "50000", "-i", "10", "-j", "5", "-p", "sample", "--no-markers", *given, "-o", out,
             "-T", tmp_path / "tmp")  # fmt: skip
     metacool = out / "sample.metacool"
     mags = mto.map_mags(mtmc.open_map(str(metacool)))
@@ -1540,5 +1543,5 @@ def test_pipeline_with_scaffold_from_pairs_or_bam_files(
         assert contigs.loc[order, "scaffold_rank"].tolist() == list(range(1, len(order) + 1))
     assert genomes.loc[mags, "scaffold_status"].tolist() == table["status"].tolist()
     assert (entry["contacts"], entry["enzyme"], entry["command"]) == ("pairs", enzyme, entry["command"])
-    assert entry["command"].startswith("metator pipeline ") and entry["parameters"]["scaffold"] is True
+    assert entry["command"].startswith("metator pipeline ") and entry["parameters"]["scaffold"] is bool(given)
     assert entry[mtmc.ASSIGNMENT_DIGEST] == mtmc.assignment_digest(*mtmc.map_assignment(clusters))

@@ -139,7 +139,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   to complete the map. See [Dendrograms](formats.md#dendrograms).
   ([#112](https://github.com/koszullab/metaTOR/pull/112))
 - **`metator scaffold MAP -a ASSEMBLY [--pairs PAIRS [-e ENZYME]]` and
-  `pipeline --scaffold`** order and orient the contigs of each MAG of the map
+  `pipeline`** order and orient the contigs of each MAG of the map
   of the clusters into scaffolds, from their Hi-C contacts, with instaGRAAL's
   refine, as instaGRAAL's CPU mode runs it (`instagraal-endtoend --mode cpu`,
   no GPU): about a second a MAG. The contacts of each MAG come from the pairs
@@ -171,12 +171,14 @@ tools](other-tools.md) says what replaces each removed command. Below,
   writes that map as the steps do, to the output directory or in place
   (`--inplace`), and replaces the scaffolds of an earlier run; a later run
   that regroups the contigs into other genomes (`validation`, `mge`) drops
-  them, with a warning. `pipeline --scaffold` runs it before `export`
-  (`[6/7] scaffold`), and stores them in the map of its clusters. instaGRAAL
-  is an optional dependency: `pip install "metator[scaffold]"`, which needs
-  the release of instaGRAAL that brings refine (0.2.0 lacks it; until then,
-  from GitHub). See [Scaffolds](formats.md#scaffolds).
-  ([#112](https://github.com/koszullab/metaTOR/pull/112))
+  them, with a warning. `pipeline` runs it by default, before `export`
+  (`[6/7] scaffold`), and stores them in the map of its clusters: a run that
+  cannot scaffold, from a map of one bin per contig or without instaGRAAL's
+  refine, has no step `scaffold`, and its log says why; `--scaffold` refuses
+  such a run before any work, and `--no-scaffold` leaves the step out.
+  metaTOR depends on instaGRAAL 0.3.0, the first release with refine, which
+  `pip install metator` installs. See [Scaffolds](formats.md#scaffolds).
+  ([#112](https://github.com/koszullab/metaTOR/pull/112), [#113](https://github.com/koszullab/metaTOR/pull/113))
 - **`metator markers MAP -a ASSEMBLY`** finds miComplete's marker genes on
   each contig, as miComplete finds them in its genome (pyrodigal trained on
   the contigs of the genome in map order, pyhmmer with miComplete's

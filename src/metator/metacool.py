@@ -807,11 +807,10 @@ ASSIGNMENT_DIGEST = "assignment_digest"
 # and the run, under the scaffold entry of its metator metadata, with the
 # binning that the scaffolds are of (ASSIGNMENT_DIGEST). The map keeps its
 # order: a viewer orders the contigs of each genome by their rank (chromosomix
-# does). metator scaffold, and the step scaffold of pipeline --scaffold,
-# replace them; a run that regroups the contigs into other genomes
-# (validation, mge) drops them all, with a warning, as the scaffolds of a MAG
-# are of its contigs as they were (see write_map); every other run keeps
-# them.
+# does). metator scaffold, and the step scaffold of pipeline, replace them; a
+# run that regroups the contigs into other genomes (validation, mge) drops
+# them all, with a warning, as the scaffolds of a MAG are of its contigs as
+# they were (see write_map); every other run keeps them.
 SCAFFOLD_ENTRY = "scaffold"
 SCAFFOLD_CONTIG_COLUMNS = ("scaffold", "scaffold_rank", "scaffold_orientation")
 SCAFFOLD_GENOME_COLUMNS = ("scaffolds", "scaffold_N50", "largest_scaffold", "circular_scaffolds", "scaffold_status")
@@ -1595,7 +1594,7 @@ def write_map(
         left out (see _quiet_dropped_dendrograms).
     scaffolds_follow : bool
         Whether the run stores the scaffolds of the MAGs of the map once it is
-        written (pipeline --scaffold, in its step scaffold): the warning that
+        written (pipeline, in its step scaffold): the warning that
         the write drops those that the map holds, as it regroups the contigs,
         is left out.
 

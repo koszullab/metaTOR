@@ -349,12 +349,12 @@ genomes table, which `metator dump` writes last in `cluster_summary.txt`:
 
 ## Scaffolds
 
-`metator scaffold` (and `pipeline --scaffold`) writes `scaffolds/` in its
-output directory: the scaffolds of each MAG of the map, as instaGRAAL's refine
-made them (see [`scaffold`](cli.md#scaffold)), in four files of refine, its
-scaffolds named after the MAG (refine's `refined_scaffold_<n>` become
-`<MAG>_scaffold_<n>`, the longest first), a table of the MAGs, and the map of
-the scaffolds.
+`metator scaffold` (and `pipeline`, in its step `scaffold`) writes
+`scaffolds/` in its output directory: the scaffolds of each MAG of the map, as
+instaGRAAL's refine made them (see [`scaffold`](cli.md#scaffold)), in four
+files of refine, its scaffolds named after the MAG (refine's
+`refined_scaffold_<n>` become `<MAG>_scaffold_<n>`, the longest first), a
+table of the MAGs, and the map of the scaffolds.
 
 | File | What it holds |
 |---|---|

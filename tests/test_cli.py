@@ -18,6 +18,7 @@ import pytest
 from click.testing import CliRunner
 
 import metator.cli as mtcli
+import metator.inputs as mti
 import metator.io as mio
 import metator.metacool as mtmc
 import metator.report as mtr
@@ -61,7 +62,8 @@ mtmc_write_map = mtmc.write_map
 # pipeline --no-markers leaves out, and --no-dendrograms the step dendrogram.
 # scaffold is back, another command of that name (-j/--junctions too): the
 # scaffolds of the MAGs of a map, by instaGRAAL's refine, which pipeline
-# --scaffold writes in a step of its own, stored in the map (--inplace).
+# writes in a step of its own, stored in the map (--inplace), whenever it can
+# scaffold: --scaffold requires the step, and --no-scaffold leaves it out.
 INVENTORY = json.loads((TESTS_DATA / "cli_inventory.json").read_text())["metator"]
 
 # Options whose value is one of a list, wherever they appear.
@@ -789,7 +791,9 @@ def test_pipeline_without_mges_has_no_steps_mge_and_host(stub_pipeline, tmp_path
     it has stored the markers in the map of its clusters, that it has no steps
     mge and host, and how to run them: with --mges. It writes no MGE fasta and
     no hosts, stores the dendrograms of the map of its clusters in it, and
-    then exports its outputs, from that map."""
+    then exports its outputs, from that map. Nor has it the step scaffold:
+    from a map of one bin per contig, the run cannot scaffold, and says why
+    where the step would be."""
     metacool = _contig_map(tmp_path / "input.metacool")
     run_cli("pipeline", *_map_run(metacool, tmp_path))
     out = tmp_path / "out"
@@ -804,13 +808,16 @@ def test_pipeline_without_mges_has_no_steps_mge_and_host(stub_pipeline, tmp_path
     assert stub_pipeline["write_map"] and stub_pipeline["run_markers"] and stub_pipeline["run_export"]
     assert stub_pipeline["run_dendrograms"] == ((str(out / "input.metacool"),), {})
     assert not (out / "fasta" / "mges").exists() and not (out / "tables").exists()
-    # Nor has it the step scaffold, which it says too.
+    # Nor has it the step scaffold, which it says too, and why.
     no_scaffold = (
-        "INFO :: No --scaffold: the run has no step scaffold, which orders and orients the contigs of each MAG into "
-        "scaffolds with instaGRAAL: give --scaffold to run it.\n"
+        "INFO :: The run has no step scaffold, which orders and orients the contigs of each MAG into scaffolds with "
+        f"instaGRAAL: {metacool} has one bin per contig (or bins wider than 5,000 bp), which tells nothing of where the "
+        "contacts of a contig are, and the step scaffold reads the contacts next to its ends. Give the run the pairs "
+        "files or the BAM files of its libraries in place of the map, which it makes the map from and scaffolds from, "
+        "or run metator scaffold on the map of its clusters with --pairs after the run.\n"
     )
     assert logged.index("[5/6] dendrogram") < logged.index(no_scaffold) < logged.index("[6/6] export")
-    assert not (out / "scaffolds").exists()
+    assert not (out / "scaffolds").exists() and stub_pipeline["write_map"][3]["scaffolds_follow"] is False
 
 
 @pytest.mark.parametrize("mges", [False, True], ids=["without --mges", "with --mges"])
@@ -937,13 +944,16 @@ def _fine_map(path):
     return path
 
 
-def test_pipeline_with_scaffold(stub_pipeline, tmp_path, monkeypatch, run_cli):
-    """--scaffold adds the step scaffold, before export ([6/7] scaffold, then
-    [7/7] export): the scaffolds of the MAGs of the map of the clusters, which
-    no step changes then, written in scaffolds/ of the output directory, as
-    metator scaffold writes them, and stored in the map, in place, which the
-    step reads as the steps before wrote it; from a map, from its bins, with
-    no pairs (nor the enzymes of the run, which count the contacts of pairs).
+@pytest.mark.parametrize("given", [[], ["--scaffold"]], ids=["by default", "with --scaffold"])
+def test_pipeline_with_scaffold(given, stub_pipeline, tmp_path, monkeypatch, run_cli):
+    """A run that can scaffold, from a map whose bins are within its contigs,
+    has the step scaffold, by default as with --scaffold, before export
+    ([6/7] scaffold, then [7/7] export): the scaffolds of the MAGs of the map
+    of the clusters, which no step changes then, written in scaffolds/ of the
+    output directory, as metator scaffold writes them, and stored in the map,
+    in place, which the step reads as the steps before wrote it; from a map,
+    from its bins, with no pairs (nor the enzymes of the run, which count the
+    contacts of pairs).
     The run makes scaffolds/ anew, and does not say that it has no step
     scaffold; the write of its clusters leaves out the warning that the map
     drops the scaffolds of an earlier run, which the step finds again."""
@@ -956,9 +966,9 @@ def test_pipeline_with_scaffold(stub_pipeline, tmp_path, monkeypatch, run_cli):
     earlier.write_text(">old\nA\n")
     metacool = _fine_map(tmp_path / "input.metacool")
     with pytest.raises(ValueError):
-        run_cli("pipeline", *_map_run(metacool, tmp_path, "--scaffold"))
+        run_cli("pipeline", *_map_run(metacool, tmp_path, *given))
     assert _no_step(calls) and earlier.exists()
-    run_cli("pipeline", *_map_run(metacool, tmp_path, "--scaffold", "-e", "DpnII", "-F"))
+    run_cli("pipeline", *_map_run(metacool, tmp_path, *given, "-e", "DpnII", "-F"))
     # The log of the second run: the first, refused, started one too, named
     # after the second it started in, which can be another.
     logged = logs(out, "pipeline")[-1].read_text()
@@ -971,27 +981,37 @@ def test_pipeline_with_scaffold(stub_pipeline, tmp_path, monkeypatch, run_cli):
     assert (args[0], args[1], args[2], args[4], args[6], args[7]) == (metacool_file, metacool_file, None, str(out), [], 1)
     assert kwargs == {"enzyme": None}
     assert calls["write_map"][3]["scaffolds_follow"] is True
-    assert "No --scaffold" not in logged
+    assert "no step scaffold" not in logged
     assert (out / "scaffolds").is_dir() and not earlier.exists()
     # The step dendrogram, before it.
     assert calls["run_dendrograms"]
 
 
-@pytest.mark.parametrize("case", ["one bin per contig", "no instaGRAAL", "an enzyme that Biopython does not know"])
-def test_pipeline_with_scaffold_refused_before_any_work(case, stub_pipeline, tmp_path, monkeypatch, run_cli, logged):
-    """What the step scaffold of a pipeline run would refuse, refused before
-    any work, the reason logged as an error: a map of one bin per contig, as
-    metator pipeline makes it from pairs or BAM files, which tells nothing of
-    where the contacts of a contig are (a run from those files bins their
-    pairs: give them in its place); a run without instaGRAAL's refine; and an
-    enzyme (-e) that Biopython does not know."""
+@pytest.mark.parametrize(
+    ("case", "given"),
+    [
+        ("one bin per contig", ["--scaffold"]),
+        ("no instaGRAAL", ["--scaffold"]),
+        ("an enzyme that Biopython does not know", ["--scaffold"]),
+        ("an enzyme that Biopython does not know", []),
+    ],
+    ids=["one bin per contig", "no instaGRAAL", "an unknown enzyme", "an unknown enzyme, by default"],
+)
+def test_pipeline_with_scaffold_refused_before_any_work(case, given, stub_pipeline, tmp_path, monkeypatch, run_cli, logged):
+    """With --scaffold, what the step scaffold of a pipeline run would refuse,
+    refused before any work, the reason logged as an error: a map of one bin
+    per contig, as metator pipeline makes it from pairs or BAM files, which
+    tells nothing of where the contacts of a contig are (a run from those
+    files bins their pairs: give them in its place); a run without
+    instaGRAAL's refine; and an enzyme (-e) that Biopython does not know,
+    which a run refuses by default too, as its step scaffold would."""
     monkeypatch.setattr("metator.scaffold.has_refine", lambda: case != "no instaGRAAL")
     metacool = (
         _contig_map(tmp_path / "input.metacool") if case == "one bin per contig" else _fine_map(tmp_path / "input.metacool")
     )
     enzyme = ["-e", "DpnII,DpnIII"] if case.startswith("an enzyme") else []
     with pytest.raises(mtmc.MetacoolError):
-        run_cli("pipeline", *_map_run(metacool, tmp_path, "--scaffold", *enzyme))
+        run_cli("pipeline", *_map_run(metacool, tmp_path, *given, *enzyme))
     assert _no_step(stub_pipeline) and not (tmp_path / "out" / "input.metacool").exists()
     (error,) = [message for level, message in logged() if level == "ERROR"]
     if case == "one bin per contig":
@@ -1008,6 +1028,88 @@ def test_pipeline_with_scaffold_refused_before_any_work(case, stub_pipeline, tmp
             "Biopython knows no restriction enzyme named 'DpnIII': give the enzymes of the library as Biopython names "
             "them, separated by commas, such as DpnII or DpnII,HinfI."
         )
+
+
+def test_pipeline_by_default_without_instagraal(stub_pipeline, tmp_path, monkeypatch, run_cli):
+    """By default, a run without instaGRAAL's refine, which metaTOR depends on,
+    goes on without the step scaffold ([1/6] network ... [6/6] export), makes
+    no scaffolds/, and warns where the step would be: that the step needs
+    refine, how to install it, and how to scaffold the MAGs of the map of the
+    clusters then (metator scaffold MAP -a ASSEMBLY, the run being from a map
+    whose bins are within its contigs)."""
+    monkeypatch.setattr("metator.scaffold.has_refine", lambda: False)
+    monkeypatch.setattr("metator.scaffold.instagraal_version", lambda: "0.2.0")
+    metacool = _fine_map(tmp_path / "input.metacool")
+    run_cli("pipeline", *_map_run(metacool, tmp_path))
+    out = tmp_path / "out"
+    (log,) = logs(out, "pipeline")
+    logged = log.read_text()
+    assert re.findall(r" :: INFO :: \[([0-9])/([0-9])\] ([a-z]+): ", logged) == STEPS
+    warning = (
+        "WARNING :: The run has no step scaffold, which orders and orients the contigs of each MAG into scaffolds with "
+        "instaGRAAL: it needs instaGRAAL's refine, and instaGRAAL 0.2.0 is, without refine: pip install "
+        f'"instagraal>=0.3.0", then metator scaffold {out / "input.metacool"} -a ASSEMBLY stores them in the map of the '
+        "clusters.\n"
+    )
+    assert logged.index("[5/6] dendrogram") < logged.index(warning) < logged.index("[6/6] export")
+    assert not (out / "scaffolds").exists() and stub_pipeline["write_map"][3]["scaffolds_follow"] is False
+
+
+def test_pipeline_without_scaffold(stub_pipeline, tmp_path, monkeypatch, run_cli):
+    """--no-scaffold leaves the step scaffold out of a run that could scaffold
+    (from a map whose bins are within its contigs): its steps are numbered
+    without it ([1/6] network ... [6/6] export), the scaffolds/ of an earlier
+    run are left as they are (no -F needed), and the run says, where the step
+    would be, that metator scaffold stores the scaffolds of its MAGs in the
+    map of its clusters."""
+    calls = stub_pipeline
+    monkeypatch.setattr("metator.scaffold.has_refine", lambda: True)
+    monkeypatch.setattr("metator.cli.run_scaffold", lambda *args, **kwargs: calls.update(run_scaffold=(args, kwargs)))
+    out = tmp_path / "out"
+    earlier = out / "scaffolds" / "earlier.fa"
+    earlier.parent.mkdir(parents=True)
+    earlier.write_text(">old\nA\n")
+    metacool = _fine_map(tmp_path / "input.metacool")
+    run_cli("pipeline", *_map_run(metacool, tmp_path, "--no-scaffold"))
+    (log,) = logs(out, "pipeline")
+    logged = log.read_text()
+    assert re.findall(r" :: INFO :: \[([0-9])/([0-9])\] ([a-z]+): ", logged) == STEPS
+    no_scaffold = (
+        "INFO :: --no-scaffold: the run has no step scaffold, which orders and orients the contigs of each MAG into "
+        f"scaffolds with instaGRAAL: metator scaffold {out / 'input.metacool'} -a ASSEMBLY stores them in the map of the "
+        "clusters.\n"
+    )
+    assert logged.index("[5/6] dendrogram") < logged.index(no_scaffold) < logged.index("[6/6] export")
+    assert "run_scaffold" not in calls and calls["write_map"][3]["scaffolds_follow"] is False
+    assert earlier.exists()
+
+
+def test_pipeline_with_scaffold_and_without(tmp_path, run_cli):
+    """--scaffold, which requires the step scaffold, and --no-scaffold, which
+    leaves it out, together: a usage error, before anything is made."""
+    metacool = _contig_map(tmp_path / "input.metacool")
+    result = run_cli("pipeline", *_map_run(metacool, tmp_path, "--scaffold", "--no-scaffold"), exit_code=2)
+    assert "--scaffold requires the step scaffold, and --no-scaffold leaves it out: give one of them" in result.output
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize(
+    ("kind", "enzyme", "command"),
+    [
+        (mti.MAP, "DpnII", "metator scaffold out/m.metacool -a ASSEMBLY"),
+        (mti.PAIRS, None, "metator scaffold out/m.metacool -a ASSEMBLY --pairs PAIRS"),
+        (mti.BAM, "DpnII,HinfI", "metator scaffold out/m.metacool -a ASSEMBLY --pairs PAIRS -e DpnII,HinfI"),
+    ],
+)
+def test_scaffold_later(kind, enzyme, command):
+    """What a run without the step scaffold says stores the scaffolds of its
+    MAGs in the map of its clusters: metator scaffold MAP -a ASSEMBLY, with
+    --pairs for a run from pairs or BAM files (its map has one bin per contig),
+    and -e with the enzymes of the run, which count their contacts; a run from
+    a map reads its bins."""
+    from types import SimpleNamespace
+
+    assert mtcli.scaffold_later("out/m.metacool", SimpleNamespace(kind=kind), enzyme) == command
 
 
 @pytest.mark.parametrize(
