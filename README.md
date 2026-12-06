@@ -64,13 +64,14 @@ in `binning/`:
 
 | Command | What it does |
 |---|---|
-| `pipeline` | Runs `network`, `partition`, `validation` and `markers`; with `--mges`, then `mge` and `host`. |
+| `pipeline` | Runs `network`, `partition`, `validation` and `markers`; with `--mges`, then `mge` and `host`; with `--scaffold`, `scaffold`. |
 | `network` | Builds the network of the contigs and stores it in the map. |
 | `partition` | Partitions the network many times with Louvain or Leiden. |
 | `validation` | Checks the clusters with miComplete, and partitions the contaminated ones again. |
 | `markers` | Stores the marker genes of each contig, as miComplete finds them, in the map. |
 | `mge` | Clusters the contigs of mobile genetic elements. |
 | `host` | Finds the MAGs that host the MGE clusters. |
+| `scaffold` | Orders and orients the contigs of each MAG into scaffolds, with instaGRAAL (an optional dependency: `pip install "metator[scaffold]"`), and stores them in the map. |
 | `dump` | Writes the tables of a run from the map of its clusters. |
 | `export` | Writes every output of a run again from the map of its clusters. |
 | `report` | Writes the report of a run from the map of its clusters. |
@@ -82,8 +83,8 @@ runs metaTOR on the test data of this repository.
 ## Migrating from metaTOR 1.x
 
 metaTOR 2.0 no longer aligns reads, and removed the commands that hicstuff,
-metacooler, instaGRAAL or pairix replace (`qc`, `contactmap`, `metacool`,
-`scaffold`, `pairs`). [Migrating to 2.0](https://koszullab.github.io/metator/migration/)
+metacooler or pairix replace (`qc`, `contactmap`, `metacool`, `pairs`); 1.x's
+`scaffold` gave way to a new `scaffold`, with instaGRAAL. [Migrating to 2.0](https://koszullab.github.io/metator/migration/)
 lists every change, and [Other tools](https://koszullab.github.io/metator/other-tools/)
 what replaces each command.
 

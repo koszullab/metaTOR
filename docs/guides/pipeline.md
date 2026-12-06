@@ -80,7 +80,7 @@ For `metator pipeline sample.metacool --outdir binning`, the run writes into
 
 | File | What it holds |
 |---|---|
-| `sample.metacool` | The contact map of the clusters (from pairs or BAM files, the map the run made) |
+| `sample.metacool` | The contact map of the clusters (from pairs or BAM files, the map the run made); with `--scaffold`, it holds the scaffolds of each MAG too |
 | `fasta/mags_with-mges/` | One FASTA file per final cluster, as the validation made it, MGE contigs included |
 | `fasta/mags/` | Each MAG twice: its contigs (`<MAG>.fa`) and stitched into one record, contigs joined by 200 `N` (`<MAG>.stitched.fa`). With `--mges`, without the MGE contigs |
 | `fasta/mges/` | With `--mges`: each MGE cluster, the same two ways (see [Outputs](mge.md#outputs) of `mge`) |
@@ -89,6 +89,7 @@ For `metator pipeline sample.metacool --outdir binning`, the run writes into
 | `plots/` | `bins_distribution.pdf` and `bins_size_distribution.pdf` (see [Viewing the clusters](binning.md#viewing-the-clusters)); with `--mges`, `mge_hosts.pdf` |
 | `sample.report.html` | The report of the run, to open in a browser: its numbers, a table of the MAGs with links to their files, the MGE clusters and their hosts, and interactive plots (see [`report`](../cli.md#report)) |
 | `sample.report.txt`, `sample.report_mqc.yaml` | The same report as text for scripts, and as a row of the General Statistics table of [MultiQC](https://multiqc.info) (see [The report of a run](../formats.md#the-report-of-a-run)) |
+| `scaffolds/` | With `--scaffold`: the scaffolds of each MAG, by instaGRAAL, their table, `scaffolds.txt`, and the map of the scaffolds, `sample.scaffolds.metacool` (see [below](#scaffolding-the-mags)) |
 | `sample.metator_<date>.log` | The log of the run |
 
 `sample` is the name of the map without `.metacool`.
@@ -123,6 +124,8 @@ A run does not overwrite the outputs of an earlier run without `--force`
 | `--mges` | none | The MGE contigs, one name per line: adds the steps `mge` and `host` (see [below](#mobile-genetic-elements-and-their-hosts)) |
 | `--mge-threshold-bin` | 0.8 | Step `mge`: the score above which MGE contigs are merged (see [How it works](mge.md#how-it-works)) |
 | `--mge-min-share`, `--mge-min-contigs` | 10, 5 | Step `host`: the share of signal (%) and the number of contacting contigs a MAG needs to be a host (see [The hosts](mge.md#the-hosts)) |
+| `--no-dendrograms` | off | Leaves out the step `dendrogram` (see [below](#the-dendrograms-of-the-genomes-and-their-contigs)) |
+| `--scaffold` | off | Adds the step `scaffold`: the contigs of each MAG ordered and oriented into scaffolds, by instaGRAAL, and the map of the scaffolds (see [below](#scaffolding-the-mags)) |
 | `--prefix` | none | Names the clusters `<prefix>_metator_…` |
 | `--threads` | 1 | Threads for the partition, the validation and the markers |
 | `--tmpdir` | `./tmp` | Temporary files. Give it room for the FASTA files of the checked clusters (at most the size of the assembly) and the decompressed copy of a gzipped assembly |
@@ -157,7 +160,93 @@ once per MAG (70 s in place of 47 s on that map). `--no-markers` leaves the
 step out, and the markers with it: the map of the clusters holds none (but
 those of an earlier run that the input map held, which every run keeps), and
 `metator markers` stores them later. The log then numbers the steps without
-it (`[1/4] network` … `[4/4] export`).
+it (`[1/5] network` … `[5/5] export`).
+
+## The dendrograms of the genomes and their contigs
+
+Once no step regroups the contigs again (after `markers`, or after `host`
+with `--mges`), the step `dendrogram`, as `metacooler dendrogram`, clusters
+the genomes of the map of the clusters hierarchically, from the contacts
+between them, and the contigs of each genome, from the contacts within it,
+and stores the trees in the map: how the MAGs relate to one another, and how
+the contigs of a MAG group within it. The distance between two genomes, or
+two contigs, is `-log10` of their contacts over the geometric mean of their
+hits, the `empirical_hit` normalization of the network, at average linkage.
+The step takes under a second on the quickstart's library (1,219 contigs);
+`--no-dendrograms` leaves it out, and `metacooler dendrogram MAP` stores them
+later, or again (see [Dendrograms](../formats.md#dendrograms)).
+
+## Scaffolding the MAGs
+
+With `--scaffold`, the run adds the step `scaffold`, before `export`, as
+[`metator scaffold`](../cli.md#scaffold): it orders and orients the contigs
+of each MAG into scaffolds, from their Hi-C contacts, with
+[instaGRAAL](https://github.com/koszullab/instaGRAAL)'s refine, as
+instaGRAAL's CPU mode runs it (`instagraal-endtoend --mode cpu`, no GPU). Two
+contigs of 15 kb or more are joined when their ends are each other's clear
+best partner, from the contacts of the 50 kb next to each end; shorter
+contigs are placed where their contacts clearly fit; whole scaffolds are then
+joined from the contacts of the 200 kb next to their ends; and a circular
+chromosome of 500 kb or more is closed, then cut at its replication origin,
+which its GC skew gives. A MAG takes about a second.
+
+refine counts the contacts of each contig in bins of 5 kb along it. A run
+from pairs or BAM files bins its pairs (those it takes from its BAM files,
+for BAM files) along the contigs of each MAG: with the enzymes of the library
+(`-e`, as for the network), each read in the restriction fragment it falls in,
+as instaGRAAL's own pre-processing counts them, and the scaffolds are those of
+`instagraal-endtoend --mode cpu`; without them, in bins of 5 kb, which changes
+some joins. A run from a map reads the contacts of the map, whose bins must
+then be within the contigs: a map of `hicstuff pipeline -M metacool` (one bin
+per restriction fragment, or `--binning 1000`) is, and a map of one bin per
+contig, as metaTOR makes it from pairs or BAM files, is refused before any
+work. `metator scaffold --pairs` scaffolds the MAGs of such a map from its
+pairs after the run.
+
+The run writes `scaffolds/` in the output directory: for each MAG, its
+scaffolds, `<MAG>_scaffold_1`, `<MAG>_scaffold_2`…, joined by six `N`
+(`<MAG>.fa`), their contigs in order and orientation (`<MAG>.info_frags.txt`),
+each join and its score (`<MAG>.junctions.tsv`) and refine's report
+(`<MAG>.report.txt`); and `scaffolds.txt`, a row per MAG: its contigs, its
+scaffolds, their N50 and its circular chromosomes (see
+[Scaffolds](../formats.md#scaffolds)). A MAG without a contig of 15 kb is
+skipped, and so is one of more than 5,000 contigs; one whose contigs hold too
+few contacts for refine fails, with a warning, and the others go on.
+
+Then the step writes the map of the scaffolds,
+`scaffolds/sample.scaffolds.metacool`: the map of the clusters with the
+scaffolds of each MAG in place of its contigs, every other contig as it is,
+in bins of 5 kb. A run from pairs or BAM files counts its contacts from its
+pairs, each read in the bin of the scaffolds that it falls in; a run from a
+map, each bin of the map in the bin of the scaffolds that holds its middle.
+Its genomes are those of the map, with the scaffolds of each MAG, their N50
+and its circular ones, and their dendrograms. metacooler reads it as it
+reads the map of the clusters (see
+[The map of the scaffolds](../formats.md#the-map-of-the-scaffolds)):
+
+```bash
+# A MAG, its scaffolds in bins of 5 kb
+metacooler show binning/scaffolds/sample.scaffolds.metacool --genomes metator_00001_00000 --level bin -o scaffolds.png
+```
+
+Last, the step stores the scaffolds in the map of the clusters,
+`sample.metacool`, which keeps its order: for each contig of a MAG
+scaffolded, its scaffold, its rank among the contigs of its MAG in the order
+of their scaffolds, and its orientation there; for each MAG, the columns of
+`scaffolds.txt` (see
+[In the map of the clusters](../formats.md#in-the-map-of-the-clusters)).
+chromosomix orders the contigs of each genome by their rank (*map by
+scaffolds*), to read the map of the clusters in the order of the scaffolds.
+
+instaGRAAL is an optional dependency, which runs on Python 3.10 to 3.12:
+
+```bash
+pip install "metator[scaffold]"
+# Until the release of instaGRAAL that brings refine (0.2.0 lacks it):
+pip install "instagraal @ git+https://github.com/koszullab/instaGRAAL"
+```
+
+A run with `--scaffold` without it is refused before any work.
 
 ## Mobile genetic elements and their hosts
 
@@ -217,6 +306,9 @@ metator host binning/sample.metacool -o binning
 
 # 7. Write the other outputs: fasta/mags/, cool/, tables/ and the report
 metator export binning/sample.metacool -a assembly.fa -o binning -F
+
+# 8. (Scaffolds) Order and orient the contigs of each MAG, and map the scaffolds: scaffolds/
+metator scaffold binning/sample.metacool -a assembly.fa -o binning
 ```
 
 The map is what the steps share: each one reads and updates
@@ -232,19 +324,21 @@ them as FASTA files.
 
 The log, `sample.metator_<date>.log` in the output directory, starts with
 the version, the date, the command line and the options. It then marks each
-step: `[1/5] network`, `[2/5] partition`, `[3/5] validation`, `[4/5] markers`,
-`[5/5] export` (`[1/6] map` first from pairs or BAM files; `[5/7] mge` and
-`[6/7] host` with `--mges`; no `markers` with `--no-markers`). It reports the
+step: `[1/6] network`, `[2/6] partition`, `[3/6] validation`, `[4/6] markers`,
+`[5/6] dendrogram`, `[6/6] export` (`[1/7] map` first from pairs or BAM
+files; `[5/8] mge` and `[6/8] host` with `--mges`; `[6/7] scaffold` before
+`export` with `--scaffold`; no `markers` with `--no-markers`, no `dendrogram`
+with `--no-dendrograms`). It reports the
 contacts, the progress of the partition, each
 recursive step of the validation, the number of clusters in each
 [quality class](../concepts.md#cluster-quality), and with `--mges` the MGE
 clusters and their hosts.
 
 ```console
-INFO :: [1/5] network: the contigs of sample.metacool and their contacts
+INFO :: [1/6] network: the contigs of sample.metacool and their contacts
 INFO :: 41563 contacts in sample.metacool, 18632 of them between contigs (3D ratio: 0.4483).
 ...
-INFO :: [5/5] export: the outputs of the run, from its map
+INFO :: [6/6] export: the outputs of the run, from its map
 ...
 INFO :: Final contact map written after 0h 0m 9s: binning/sample.metacool
 ```

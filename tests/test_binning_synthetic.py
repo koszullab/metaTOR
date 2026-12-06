@@ -1159,6 +1159,9 @@ def test_pipeline_from_pairs_or_bam_files(metagenome, metagenome_inputs, tmp_pat
         assert mc.cluster_rounds == ref_mc.cluster_rounds
         pd.testing.assert_frame_equal(mc.clusters, ref_mc.clusters)
         assert clr.info["metadata"]["qc"] == ref.info["metadata"]["qc"]
+        # The step dendrogram: the same trees, the genomes' first.
+        newick = [[tree.to_newick() for tree in each.dendrograms] for each in (mc, ref_mc)]
+        assert newick[0] == newick[1] and mc.dendrograms[0].name == "genomes"
         assert clr.info["metadata"]["commands"][0].startswith("metator pipeline ")
         parameters = clr.info["metadata"]["metator"]["validation"]["parameters"]
         assert parameters["input"] == arguments and parameters["map"] == str(written)
@@ -1172,12 +1175,13 @@ def test_pipeline_from_pairs_or_bam_files(metagenome, metagenome_inputs, tmp_pat
         assert sorted(path.name for path in out.iterdir()) == sorted(outputs)
         steps = [line.split(" :: ", 2)[2] for line in log.read_text().splitlines() if " :: INFO :: [" in line]
         assert steps == [
-            f"[1/6] map: the contact map of the contigs, from {what}",
-            f"[2/6] network: the contigs of {written} and their contacts",
-            "[3/6] partition: the clusters of the network",
-            "[4/6] validation: miComplete checks the clusters, and the contaminated ones are partitioned again",
-            "[5/6] markers: the marker genes of the contigs, as miComplete finds them in their clusters",
-            "[6/6] export: the outputs of the run, from its map",
+            f"[1/7] map: the contact map of the contigs, from {what}",
+            f"[2/7] network: the contigs of {written} and their contacts",
+            "[3/7] partition: the clusters of the network",
+            "[4/7] validation: miComplete checks the clusters, and the contaminated ones are partitioned again",
+            "[5/7] markers: the marker genes of the contigs, as miComplete finds them in their clusters",
+            "[6/7] dendrogram: the genomes and the contigs of each genome, clustered hierarchically",
+            "[7/7] export: the outputs of the run, from its map",
         ]
         # Without --mges, the run has no steps mge and host, and says so.
         assert "INFO :: No list of MGE contigs (--mges): the run has no steps mge and host, " in log.read_text()
@@ -1406,6 +1410,8 @@ def test_steps_on_a_map_give_the_map_of_pipeline(metagenome, metagenome_inputs, 
     assert {name: value for name, value in after.items() if not name.startswith("/clusters")} == before
     run_cli("validation", "input.metacool", *common, "-i", "5")
     run_cli("markers", "input.metacool", "-a", assembly, "-o", "out", "-T", "tmp", "--inplace")
+    # The step dendrogram of the pipeline, metacooler dendrogram's.
+    metacooler.compute_dendrograms("input.metacool")
 
     pipeline, steps = runs["pipeline"] / "out", runs["steps"] / "out"
     for name in ["cluster_summary.txt", "contig_data_final.txt", "binning.txt", "clusters.txt", "cluster_members.txt"]:
@@ -1535,7 +1541,7 @@ RECURSIVE_LOGS = {
 
 @pytest.mark.parametrize("case", list(RECURSIVE_LOGS))
 def test_the_log_follows_the_steps_of_the_run(case, metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli, logged):
-    """The log of a pipeline run marks its five steps ([1/5] network... [5/5]
+    """The log of a pipeline run marks its six steps ([1/6] network... [6/6]
     export), says
     how many clusters miComplete found contaminated, then follows each
     recursive step of the validation (Recursive step 1/9...), what it
@@ -1568,7 +1574,7 @@ def test_the_log_follows_the_steps_of_the_run(case, metagenome, metagenome_input
             "-i", "10", "-j", "5")  # fmt: skip
     messages = [message for level, message in logged() if level == "INFO"]
     stages = [message for message in messages if message.startswith("[")]
-    assert [stage[:5] for stage in stages] == ["[1/5]", "[2/5]", "[3/5]", "[4/5]", "[5/5]"]
+    assert [stage[:5] for stage in stages] == ["[1/6]", "[2/6]", "[3/6]", "[4/6]", "[5/6]", "[6/6]"]
     assert messages.index(stages[0]) < messages.index(stages[1]) < messages.index(stages[2])
     _, contaminated, expected = RECURSIVE_LOGS[case]
     checked = [message for message in messages if message.startswith("miComplete checked")]
@@ -1601,8 +1607,9 @@ def test_pipeline_with_mges_is_the_steps_one_by_one(metagenome, metagenome_input
     test_steps_on_a_map_give_the_map_of_pipeline: but the command lines of the
     runs), and, with export MAP -a ASSEMBLY last, the same outputs (see
     _assert_same_outputs): its steps markers, mge and host, 4 to 6 here, are
-    markers, mge --reassign and host, on the map of its clusters, and its step
-    export, 7, is export. Its log marks its seven steps. Each MGE cluster is a genome of
+    markers, mge --reassign and host, on the map of its clusters, its step
+    dendrogram, 7, is metacooler dendrogram, and its step export, 8, is
+    export. Its log marks its eight steps. Each MGE cluster is a genome of
     the map, and its host is the final cluster of the genome that hosts it.
     The outputs: fasta/mags, the MAGs without their MGE contigs, which
     fasta/mags_with-mges keeps; cool, a cool file per MAG with the MGE
@@ -1629,6 +1636,7 @@ def test_pipeline_with_mges_is_the_steps_one_by_one(metagenome, metagenome_input
     run_cli("markers", "input.metacool", "-a", assembly, "-o", "out", "-T", "tmp", "--inplace")
     run_cli("mge", "input.metacool", "-a", assembly, "-m", mges, "--reassign", "-o", "out", "-T", "tmp", "--inplace")
     run_cli("host", "input.metacool", "-o", "out", "--inplace")
+    metacooler.compute_dendrograms("input.metacool")
     run_cli("export", "input.metacool", "-a", assembly, "-o", "out", "-T", "tmp", "-F")
 
     pipeline, steps = runs["pipeline"] / "out", runs["steps"] / "out"
@@ -1649,12 +1657,12 @@ def test_pipeline_with_mges_is_the_steps_one_by_one(metagenome, metagenome_input
     for step in ["markers", "mge", "host"]:
         assert metator["pipeline"][step]["command"].startswith("metator pipeline input.metacool")
         assert metator["steps"][step]["command"].startswith(f"metator {step} input.metacool")
-    # The seven steps of the run, in its log, and no word of a stop.
+    # The eight steps of the run, in its log, and no word of a stop.
     (log,) = logs(pipeline, "pipeline")
     logged = log.read_text()
-    names = ["network", "partition", "validation", "markers", "mge", "host", "export"]
+    names = ["network", "partition", "validation", "markers", "mge", "host", "dendrogram", "export"]
     assert re.findall(r" :: INFO :: \[([0-9])/([0-9])\] ([a-z]+): ", logged) == [
-        (str(number), "7", name) for number, name in enumerate(names, start=1)
+        (str(number), "8", name) for number, name in enumerate(names, start=1)
     ]
     assert "No list of MGE contigs" not in logged and "The run stopped" not in logged
     # Each MGE cluster, a genome of the map, and its host, the final cluster
@@ -1704,7 +1712,8 @@ def test_pipeline_with_mges_again_on_the_map_it_wrote(metagenome, metagenome_inp
     them, and the hosts of the MGE clusters that the map holds; but not, once
     it has written the map of its clusters, that the map no longer holds the
     round mge and the hosts, which its steps mge and host store again (nor the
-    marker genes of its contigs, which its step markers stores again)."""
+    marker genes of its contigs, which its step markers stores again, nor the
+    dendrograms, which its step dendrogram computes again)."""
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
     metacool = _contig_map(metagenome_inputs, tmp_path / "contigs.metacool")
     mges = _mge_list(metagenome, tmp_path / "mges.txt")
@@ -1730,6 +1739,7 @@ def test_pipeline_with_mges_again_on_the_map_it_wrote(metagenome, metagenome_inp
     assert [entry["name"] for entry in mc.cluster_rounds][-1] == mtcl.MGE
     assert set(mc.metadata["metator"]) == {"network", "partition", "validation", "markers", "mge", "host"}
     assert (mc.genomes.mge == "True").any() and mc.genomes.n_mges.notna().any()
+    assert mc.dendrogram() is not None
 
 
 @pytest.mark.parametrize("step", [4, 5, 6], ids=["markers", "mge", "host"])
@@ -1739,7 +1749,8 @@ def test_pipeline_stopped_in_an_mge_step_keeps_its_clusters(step, metagenome, me
     its step 5, mge, the map with the marker genes of its contigs too, which
     markers wrote; and one that stops in its step 6, host, the map with its MGE
     clusters too, which mge wrote; the log says so, and what to run on the map
-    to complete the run."""
+    to complete the run: then metacooler dendrogram, the step dendrogram that
+    the run did not reach."""
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
 
     def fails(*args, **kwargs):
@@ -1768,9 +1779,21 @@ def test_pipeline_stopped_in_an_mge_step_keeps_its_clusters(step, metagenome, me
     assert not list((out / "cool").iterdir())
     (log,) = logs(out, "pipeline")
     name, what, finish = {
-        4: ("markers", "the clusters of the run", "metator markers, metator mge --reassign then metator host"),
-        5: ("mge", "the clusters of the run and the marker genes of its contigs", "metator mge --reassign then metator host"),
-        6: ("host", "the clusters of the run, the marker genes of its contigs and their MGE clusters", "metator host"),
+        4: (
+            "markers",
+            "the clusters of the run",
+            "metator markers, metator mge --reassign, metator host then metacooler dendrogram",
+        ),
+        5: (
+            "mge",
+            "the clusters of the run and the marker genes of its contigs",
+            "metator mge --reassign, metator host then metacooler dendrogram",
+        ),
+        6: (
+            "host",
+            "the clusters of the run, the marker genes of its contigs and their MGE clusters",
+            "metator host then metacooler dendrogram",
+        ),
     }[step]
     logged = log.read_text()
     assert "ERROR :: cannot\n" in logged
@@ -1786,9 +1809,9 @@ def test_pipeline_with_mges_from_pairs_files(metagenome, metagenome_inputs, tmp_
     first, in a step more, then gives what it gives from that map, as
     metacooler create pairs makes it: the same clusters, MGE clusters and
     hosts, and the same files (the FASTA files of the clusters, of the MAGs and
-    of the MGE clusters, and the hosts). Its log marks its eight steps: map, the
-    three of the binning, markers, then mge and host, 6 and 7 here, and
-    export."""
+    of the MGE clusters, and the hosts). Its log marks its nine steps: map, the
+    three of the binning, markers, then mge and host, 6 and 7 here,
+    dendrogram, and export."""
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
     assembly, depth = str(metagenome_inputs["assembly"]), str(metagenome_inputs["depth"])
     mges = _mge_list(metagenome, tmp_path / "mges.txt")
@@ -1819,9 +1842,9 @@ def test_pipeline_with_mges_from_pairs_files(metagenome, metagenome_inputs, tmp_
     hosts = os.path.join("tables", "mge_hosts.txt")
     assert (tmp_path / "pairs" / hosts).read_bytes() == (tmp_path / "map" / hosts).read_bytes()
     (log,) = logs(tmp_path / "pairs", "pipeline")
-    names = ["map", "network", "partition", "validation", "markers", "mge", "host", "export"]
+    names = ["map", "network", "partition", "validation", "markers", "mge", "host", "dendrogram", "export"]
     assert re.findall(r" :: INFO :: \[([0-9])/([0-9])\] ([a-z]+): ", log.read_text()) == [
-        (str(number), "8", name) for number, name in enumerate(names, start=1)
+        (str(number), "9", name) for number, name in enumerate(names, start=1)
     ]
 
 

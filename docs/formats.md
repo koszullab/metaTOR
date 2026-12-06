@@ -264,6 +264,36 @@ A `.metacool` file of [metacooler](https://github.com/js2264/metacooler): a
 cooler whose contigs are grouped into genomes, one per final cluster. See
 [The contact map of the clusters](guides/metacool.md).
 
+## Dendrograms
+
+`metator pipeline` (but with `--no-dendrograms`) stores in the map of its
+clusters, in its step `dendrogram`, the dendrograms that
+`metacooler dendrogram` computes: one of the genomes of the map (its MAGs, and
+its MGE clusters with `--mges`; `__unbinned__` is in none), from the contacts
+between them, and one of the contigs of each genome of two contigs or more,
+from the contacts within it. The distance between two genomes, or two
+contigs, is `-log10` of their contacts over the geometric mean of their hits
+(the `empirical_hit` normalization of the network); they merge at average
+linkage, and their leaves are stored in the order they are drawn. The group,
+`/dendrograms`, is part of [metacooler](https://github.com/js2264/metacooler)'s
+format, which reads it:
+
+```python
+import metacooler
+
+mc = metacooler.MetaCooler("binning/sample.metacool")
+genomes = mc.dendrogram()  # the genomes'
+mag = mc.dendrogram("metator_00001_00000")  # the contigs of a MAG
+print(genomes.leaves)  # in the order they are drawn
+print(genomes.to_newick())
+```
+
+They describe the map as the run left it: a later edit that regroups its
+contigs (`metator mge --reassign`, `metator validation`, a reassignment with
+metacooler) drops them, with a warning, as metacooler drops them whenever an
+edit changes what they were computed from, and `metacooler dendrogram MAP`
+computes them again.
+
 ## MGE clusters
 
 `metator mge` (and `pipeline --mges`) stores its MGE clusters in the map as
@@ -316,6 +346,136 @@ genomes table, which `metator dump` writes last in `cluster_summary.txt`:
 |---|---|
 | `n_mges` | The number of MGE clusters that the MAG hosts; missing for a genome that is not a MAG (empty for the MGE genomes of `--reassign`) |
 | `mges` | Their names, in the order of the round `mge`, comma-separated |
+
+## Scaffolds
+
+`metator scaffold` (and `pipeline --scaffold`) writes `scaffolds/` in its
+output directory: the scaffolds of each MAG of the map, as instaGRAAL's refine
+made them (see [`scaffold`](cli.md#scaffold)), in four files of refine, its
+scaffolds named after the MAG (refine's `refined_scaffold_<n>` become
+`<MAG>_scaffold_<n>`, the longest first), a table of the MAGs, and the map of
+the scaffolds.
+
+| File | What it holds |
+|---|---|
+| `<MAG>.fa` | One record per scaffold, `<MAG>_scaffold_<n>`: its contigs, each as refine oriented it, joined by the junction (`-j`, six `N`), in lines of 60 bases. A contig that refine did not join is a scaffold of its own |
+| `<MAG>.info_frags.txt` | The layout of the scaffolds, in instaGRAAL's `info_frags` format, which `instagraal-post` reads: a `>` line per scaffold, a header line, then a line per contig, in order: `init_contig` (its name), `id_frag` (its rank in the FASTA file of the MAG, from 0), `orientation` (`1` as in the assembly, `-1` reverse-complemented), `start` and `end` (the part of it in the scaffold, 0-based, end excluded: the whole contig but where refine cut a circular chromosome at its origin, which leaves the contig in two pieces, at both ends of the scaffold) |
+| `<MAG>.junctions.tsv` | One row per join: `layout` (`refined`), `scaffold`, `end_a` and `end_b` (the two contig ends joined, `<contig>:L` or `<contig>:R`, its left or right end as in the assembly), `score` (the log-likelihood of the contacts of the two ends' windows as a join, over as unrelated loci), `obs_exp` (their contacts over those expected of a join), `contacts`, and `status`: `joined` (two contigs of 15 kb or more), `placed` (a shorter one placed between them), `extended` (two whole scaffolds, by the second pass, its `score` from the windows of 200 kb), `closure` (the join that closes a circular chromosome) |
+| `<MAG>.report.txt` | refine's report: its parameters, the decay of the contacts with distance within the contigs, the joins, the scaffolds and their N50, the contigs under 15 kb placed, and the circular chromosomes and the GC skew of the scaffolds of 500 kb or more |
+| `scaffolds.txt` | The table of the MAGs, below |
+| `<name>.scaffolds.metacool` | The map of the scaffolds, [below](#the-map-of-the-scaffolds) (`<name>.metacool` the map of the clusters) |
+
+`scaffolds.txt` has one row per MAG, in the order of the genomes of the map;
+a column without a value for the MAG is empty:
+
+| Column | What it holds |
+|---|---|
+| `MAG` | The MAG: a genome of the map but `__unbinned__` and the MGE genomes |
+| `contigs`, `length`, `contig_N50` | Its contigs: their number, their length (bp) and their N50 |
+| `scaffolds`, `scaffold_N50`, `largest_scaffold` | Its scaffolds, as `<MAG>.fa` holds them, junctions included: their number, their N50 and the length of the longest (refine's report gives its N50 without the junctions) |
+| `circular` | Its scaffolds that refine closed into a circle |
+| `status` | `scaffolded`; `skipped`, not given to refine; or `failed`, refine stopped on it |
+| `reason` | Why it was skipped (no contig of 15 kb or more, which refine joins; more than 5,000 contigs), or why refine stopped (`refine stopped: …`, its message: most often too few contacts within its contigs to measure how they decay with distance) |
+
+```text
+MAG	contigs	length	contig_N50	scaffolds	scaffold_N50	largest_scaffold	circular	status	reason
+metator_00001_00000	102	3494445	115269	52	3381404	3381404	0	scaffolded
+metator_00003_00000	9	63110	8417					skipped	no contig of 15,000 bp or more, which refine joins
+```
+
+### In the map of the clusters
+
+The step stores the scaffolds in the map of the clusters, which keeps its
+order: what each contig of a MAG scaffolded is in them, in three columns of
+its contigs table, missing for every other contig (those of `__unbinned__`,
+of the MGE genomes, of a MAG skipped or failed):
+
+| Column | What it holds |
+|---|---|
+| `scaffold` | The scaffold of the contig, `<MAG>_scaffold_<n>`, as `<MAG>.fa` names it |
+| `scaffold_rank` | Its place among the contigs of its MAG, from 1, in the order of the scaffolds, then of the contigs in each, as `<MAG>.info_frags.txt` lists them; a contig in two pieces, cut at the origin of a circular chromosome, has the place of its first one |
+| `scaffold_orientation` | `1` where the scaffold holds it as the assembly does, `-1` reverse-complemented |
+
+```text
+name	scaffold	scaffold_rank	scaffold_orientation
+NODE_12	metator_00001_00000_scaffold_1	1	1
+NODE_7	metator_00001_00000_scaffold_1	2	-1
+NODE_31	metator_00001_00000_scaffold_2	3	1
+```
+
+A viewer orders the contigs of each genome by `scaffold_rank` to draw the map
+in the order of the scaffolds, without a new map: chromosomix's *map by
+scaffolds* does. Its genomes table has, for each MAG, the columns of the
+genomes table of [the map of the scaffolds](#the-map-of-the-scaffolds)
+(`scaffolds`, `scaffold_N50`, `largest_scaffold`, `circular_scaffolds`,
+`scaffold_status`), empty for the other genomes. The entry `metator` →
+`scaffold` of its metadata records the run, as the entries of the other steps
+do (`version`, `command`, `parameters`), how the scaffolds were made
+(`instagraal`, `contacts`, `enzyme`, `junction`, `binsize`, as the map of the
+scaffolds records them), and the binning that they are of,
+`assignment_digest`: the digest of the genome of each contig, as the entry
+`markers` records it (see [Marker genes of the contigs](#marker-genes-of-the-contigs)).
+
+A run of `scaffold` replaces those of an earlier one. The scaffolds of a MAG
+are of its contigs as they were: a later run that regroups the contigs into
+other genomes (`validation`; `mge`, when it makes MGE genomes or undoes them)
+drops the columns and the entry, with a warning, and `metator scaffold` finds
+them again; every other run keeps them.
+
+### The map of the scaffolds
+
+`<name>.scaffolds.metacool` is the map of the clusters with the scaffolds of
+each MAG in place of its contigs: a `.metacool` file, which metacooler reads
+as it reads the map. A run that scaffolds no MAG writes none.
+
+- **Its sequences**, the contigs of its contigs table: the scaffolds of each
+  MAG scaffolded, `<MAG>_scaffold_<n>`, as `<MAG>.fa` holds them, junctions
+  included; and every other contig of the map as it is, those of
+  `__unbinned__`, of the MGE genomes and of a MAG skipped or failed. Each is
+  in the genome of its contigs, the longest first, as metacooler orders a
+  map.
+- **Its bins**: 5 kb along each sequence, the last one of a sequence
+  shorter.
+- **Its contacts**: from the pairs of the run (`--pairs`; those of a
+  `pipeline` run from pairs or BAM files), each read counted in the bin of
+  the scaffolds that it falls in, a contig that refine turned or cut as well:
+  the contacts of the pairs moved onto the scaffolds, whatever `-e`. Or else
+  from the map, each bin of the map counted in the bin of the scaffolds that
+  holds its middle, as refine counts the contacts of the contigs. Either way,
+  it holds every pair, or every contact of the map.
+- **Its genomes**: those of the map, in their order, with the columns of
+  their table (but those that metacooler computes: the size of each genome
+  and the contact quality, `qc_*`), those of `scaffolds.txt` for each MAG, and
+  their [dendrograms](#dendrograms), computed anew, when the map has some.
+
+Its contigs table has, for each sequence:
+
+| Column | What it holds |
+|---|---|
+| `assembly_contigs` | The contigs of the assembly in it |
+| `circular` | `1` for a scaffold that refine closed into a circle, else `0` |
+| `GC_content`, `Shotgun_coverage` | Those of its contigs (where the map has them), their mean weighted by their length; missing when none of them has one |
+| `Hit`, `Restriction_site` | Those of its contigs (where the map has them), summed; a contig in two pieces shares its own between them by their length |
+
+Its genomes table has, for each MAG, these columns of `scaffolds.txt`, empty
+for the other genomes:
+
+| Column | What it holds |
+|---|---|
+| `scaffolds`, `scaffold_N50`, `largest_scaffold` | As in `scaffolds.txt` |
+| `circular_scaffolds` | `circular` in `scaffolds.txt` |
+| `scaffold_status` | `status` in `scaffolds.txt`: `scaffolded`, `skipped` or `failed` |
+
+Its metadata holds the command line of the run (`commands`) and, in
+`metator.scaffold`, the map of the clusters (`map`), the version of
+instaGRAAL (`instagraal`), where its contacts come from (`contacts`: `pairs`
+or `map`), the enzymes of the run (`enzyme`), the junction (`junction`) and
+the size of its bins (`binsize`).
+
+```bash
+# A MAG, its scaffolds in bins of 5 kb
+metacooler show binning/scaffolds/sample.scaffolds.metacool --genomes metator_00001_00000 --level bin -o scaffolds.png
+```
 
 ## Marker genes of the contigs
 
@@ -593,6 +753,7 @@ picks one.
 
 Each command writes its log, `<name>.metator_<date>.log` (date as
 `%Y%m%d%H%M%S`, e.g. `sample.metator_20261123225838.log`), in its output
-directory; `mge` writes it in the current directory. `<name>` is that of the
+directory; `mge` writes it in the current directory, and `scaffold` writes
+none (it logs to the terminal). `<name>` is that of the
 [report](#the-report-of-a-run). The log starts with the version of metaTOR,
 the date and the command line, then follows what the run did.

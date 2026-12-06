@@ -34,6 +34,19 @@ To make the contact map from the reads, install
 bwa) separately. metaTOR can also make the map from pairs or BAM files: see
 [Quickstart](quickstart.md).
 
+To scaffold the MAGs ([`metator scaffold`](cli.md#scaffold), `pipeline
+--scaffold`), install [instaGRAAL](https://github.com/koszullab/instaGRAAL)
+with metaTOR's extra `scaffold`, on Python 3.10 to 3.12, which instaGRAAL
+runs on:
+
+```bash
+pip install "metator[scaffold]"
+```
+
+Until the release of instaGRAAL that brings its refine (0.2.0 lacks it),
+install instaGRAAL from GitHub:
+`pip install "instagraal @ git+https://github.com/koszullab/instaGRAAL"`.
+
 ## With Docker
 
 Images are published to the GitHub Container Registry for each release,

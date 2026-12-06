@@ -81,8 +81,9 @@ tools](other-tools.md) says what replaces each removed command. Below,
   replaces `mges_binned.fa`; both old files are refused in the output
   directory.
 - **Removed commands and features** (replacements in [Other
-  tools](other-tools.md)): `metator qc`, `contactmap`, `metacool`, `scaffold`
-  and `pairs`; `pipeline -v/--scaffold`, `-J/--junctions` and `--no-metacool`;
+  tools](other-tools.md)): `metator qc`, `contactmap`, `metacool` and `pairs`;
+  1.x's `scaffold`, which a new `scaffold` replaces (see Added);
+  `pipeline -v`, `-J/--junctions` and `--no-metacool`;
   `-C/--cluster-matrix` and its matrices; `network -s/--self-contacts`; the
   plots `network_heatmap.png`, `MAGs_GC_distribution.png`,
   `MAGs_HiC_cov_distribution.png` and `MAGs_SG_cov_distribution.png`;
@@ -91,7 +92,8 @@ tools](other-tools.md) says what replaces each removed command. Below,
   name no longer draws from Python's `random` module.
 - **Python API.**
   - Removed: the modules `metator.align`, `contact_map`, `main`,
-    `quality_check`, `regions` and `scaffold`; the readers and writers of
+    `quality_check` and `regions`, and 1.x's `scaffold` (`metator.scaffold`
+    is now the new step's); the readers and writers of
     files 2.0 no longer handles (`metator.io.sort_pairs`...);
     the unused CheckM functions and `metator.partition.spinglass_partition`.
     The development map writers (`reassign_metacool`, `store_network`,
@@ -114,13 +116,64 @@ tools](other-tools.md) says what replaces each removed command. Below,
   map, or the pairs or BAM/SAM files of the libraries (paths, comma-separated
   lists or globs). The run first makes the map in its output directory
   (`<prefix>.metacool` with `pipeline --prefix`, else `<assembly>.metacool`;
-  `[1/6] map` in the log). BAM pairs: primary alignments of both mates, MAPQ
+  `[1/7] map` in the log). BAM pairs: primary alignments of both mates, MAPQ
   ≥ `-q/--min-quality` (30), no duplicates or QC failures, at their 5' ends.
   pysam is a dependency again; `network -t` reads the files. See [The inputs
   of a run](cli.md#inputs).
 - **`pipeline --mges FILE`** runs `mge --reassign` and `host` after the
-  step `markers` (`[5/7] mge`, `[6/7] host`, `[7/7] export`), with
-  `--mge-threshold-bin`, `--mge-min-share` and `--mge-min-contigs`.
+  step `markers` (`[5/8] mge`, `[6/8] host`, then `[7/8] dendrogram` and
+  `[8/8] export`), with `--mge-threshold-bin`, `--mge-min-share` and
+  `--mge-min-contigs`.
+- **`pipeline` stores the dendrograms of the map of its clusters**, in a step
+  of its own once no step regroups the contigs again, before `export`
+  (`[5/6] dendrogram`): as `metacooler dendrogram` computes them, the genomes
+  clustered hierarchically from the contacts between them, and the contigs of
+  each genome from the contacts within it, their distance `-log10` of the
+  contacts over the geometric mean of the hits (the `empirical_hit`
+  normalization), at average linkage. `--no-dendrograms` leaves the step out;
+  a run that stops in it, or before it, says to run `metacooler dendrogram`
+  to complete the map. See [Dendrograms](formats.md#dendrograms).
+  ([#112](https://github.com/koszullab/metaTOR/pull/112))
+- **`metator scaffold MAP -a ASSEMBLY [--pairs PAIRS [-e ENZYME]]` and
+  `pipeline --scaffold`** order and orient the contigs of each MAG of the map
+  of the clusters into scaffolds, from their Hi-C contacts, with instaGRAAL's
+  refine, as instaGRAAL's CPU mode runs it (`instagraal-endtoend --mode cpu`,
+  no GPU): about a second a MAG. The contacts of each MAG come from the pairs
+  of the run (`--pairs`; a pipeline run from pairs or BAM files uses its
+  own), counted in the restriction fragments of its contigs with the enzymes
+  of the library (`-e, --enzyme`, and the pipeline's), as instaGRAAL counts
+  them, for the scaffolds of `instagraal-endtoend --mode cpu`, byte for byte;
+  else in bins of 5 kb, which changes some joins. Or else from the map, when
+  its bins are within the contigs (`hicstuff pipeline -M metacool`). A map of
+  one bin per contig without pairs, an enzyme that Biopython does not know,
+  and a run without instaGRAAL are refused before any work. It writes
+  `scaffolds/`: for each MAG, its scaffolds (`<MAG>_scaffold_<n>`, joined by
+  `-j/--junctions`, six `N`), their layout, their joins and refine's report;
+  `scaffolds.txt`, a row per MAG (its scaffolds, their N50, its circular
+  chromosomes, and whether it was scaffolded, skipped, without a contig of 15
+  kb or with more than 5,000, or failed, and why); and the map of the
+  scaffolds, `<name>.scaffolds.metacool`: the map of the clusters with the
+  scaffolds of each MAG in place of its contigs, every other contig as it is,
+  in bins of 5 kb, its contacts those of the pairs, each read counted where
+  it falls on the scaffolds (or else those of the map, each bin where its
+  middle falls), its genomes those of the map, with their scaffolds, and
+  their dendrograms. Last, it stores the scaffolds in the map of the
+  clusters, which keeps its order: for each contig of a MAG scaffolded, its
+  scaffold, its rank among the contigs of its MAG in the order of their
+  scaffolds and its orientation there (`scaffold`, `scaffold_rank`,
+  `scaffold_orientation`), which chromosomix orders the contigs of each
+  genome by; for each MAG, the columns of `scaffolds.txt`; and the run, under
+  `metator` → `scaffold`, with the binning that the scaffolds are of. It
+  writes that map as the steps do, to the output directory or in place
+  (`--inplace`), and replaces the scaffolds of an earlier run; a later run
+  that regroups the contigs into other genomes (`validation`, `mge`) drops
+  them, with a warning. `pipeline --scaffold` runs it before `export`
+  (`[6/7] scaffold`), and stores them in the map of its clusters. instaGRAAL
+  is an optional dependency, which runs on Python 3.10 to 3.12: `pip install
+  "metator[scaffold]"`, which needs the release of instaGRAAL that brings
+  refine (0.2.0 lacks it; until then, from GitHub). See
+  [Scaffolds](formats.md#scaffolds).
+  ([#112](https://github.com/koszullab/metaTOR/pull/112))
 - **`metator markers MAP -a ASSEMBLY`** finds miComplete's marker genes on
   each contig, as miComplete finds them in its genome (pyrodigal trained on
   the contigs of the genome in map order, pyhmmer with miComplete's
@@ -139,7 +192,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   run on the group can differ from (23 of 28 curated groups of a mock
   community exact; the merge of the MAGs of two organisms, a redundancy of
   1.6667 against miComplete's 1.1827).
-  `pipeline` runs it after the validation (`[4/5] markers`), but with
+  `pipeline` runs it after the validation (`[4/6] markers`), but with
   `--no-markers`, which leaves the markers, and the cost of reading them, out
   of the map; every other run keeps them. The entry records the binning that the genes were found in
   (`assignment_digest`, and the genomes trained on, `trained_genomes`): a
@@ -190,12 +243,17 @@ tools](other-tools.md) says what replaces each removed command. Below,
   `encode_markers`, `decode_markers`...);
   `metator.metacool.write_map`, `map_rounds`, `read_partition`,
   `holds_hosts`, `hosts_network`, `holds_markers`, `markers_entry`,
-  `markers_predate`, `assignment_digest`, `map_assignment`;
+  `markers_predate`, `assignment_digest`, `map_assignment`,
+  `holds_scaffolds`, `Scaffolds`;
   `metator.network.map_network`, `stored_network`, `contig_contacts`,
   `contig_hits`, `normalization_weights`, `relabel_network`;
   `metator.mge.check_mge_map`, `map_matrix`, `write_mges_fasta`;
   `metator.validation.contaminated_bins`; `metator.partition.iterate`, and
-  `progress` on its iteration functions; `metator.log.duration`.
+  `progress` on its iteration functions; `metator.log.duration`;
+  `metator.scaffold` (`scaffold`, `contact_maps`, `restriction_fragments`,
+  `resolves_contigs`, `scaffold_map`, `sequence_pieces`, `contig_places`,
+  `map_scaffolds`...);
+  `metator.inputs.library_pairs`.
 - The documentation page [The end-to-end pipeline](end-to-end.md): from the
   reads to MAGs and MGE hosts, with MEGAHIT, hicstuff, geNomad and metaTOR.
 - Docker images for linux/arm64 too, tagged `X.Y.Z` beside `vX.Y.Z` and
@@ -207,9 +265,10 @@ tools](other-tools.md) says what replaces each removed command. Below,
 ### Changed
 - The validation runs Prodigal and HMMER through pyrodigal and pyhmmer:
   metaTOR needs no program that pip does not install.
-- metaTOR requires metacooler 0.5.1: 0.4.0 writes the FASTA files of the
-  clusters, and 0.5.1 keeps a map updated in place from growing (see
-  Fixed). A gzip assembly is decompressed once per run.
+- metaTOR requires metacooler 0.6.0: 0.4.0 writes the FASTA files of the
+  clusters, 0.5.1 keeps a map updated in place from growing (see Fixed), and
+  0.6.0 computes the dendrograms that `pipeline` stores (see Added). A gzip
+  assembly is decompressed once per run.
 - Numbers read back from the tables are exact, under pandas 2 and 3.
 - The partition computes core-cluster distances in threads, not processes.
 - Python warnings are shown and logged.
@@ -217,7 +276,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   (1.4.0 stopped).
 - **The log:** a hicstuff-style header (`## cmd:`, `## <option>: <value>`)
   and a last line with what the run wrote and how long it took. `pipeline`
-  numbers its steps (`[1/5] network`...); the partition logs its iterations
+  numbers its steps (`[1/6] network`...); the partition logs its iterations
   as they go, the validation each recursive step; bookkeeping is at DEBUG
   level.
 - `metator --help` lists the commands in three panels: Pipeline, Steps and
@@ -257,8 +316,8 @@ tools](other-tools.md) says what replaces each removed command. Below,
   the output directory that holds it), no longer grows. With metacooler 0.4.0
   and 0.5.0, its history kept every run's entries, each naming the map's path,
   and every write of it left the previous one behind: about 2 KB a run.
-  metaTOR requires metacooler 0.5.1, which keeps the last 16 entries of each
-  list and rewrites them in place.
+  From 0.5.1, metacooler keeps the last 16 entries of each list and rewrites
+  them in place; metaTOR requires 0.6.0 (see Changed).
   ([#108](https://github.com/koszullab/metaTOR/pull/108))
 - `mge` refuses an unreadable `--mges` list before any work (it stopped with
   a traceback), and skips blank lines (`IndexError`).

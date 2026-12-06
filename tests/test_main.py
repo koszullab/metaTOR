@@ -58,8 +58,9 @@ def test_no_command(monkeypatch, capsys):
 
 
 # Removed in 2.0.0 (host, removed in 1.4.0 as it always failed, is back in
-# 2.0.0, on the map).
-@pytest.mark.parametrize("command", ["binning", "qc", "contactmap", "metacool", "scaffold", "pairs"])
+# 2.0.0, on the map; scaffold too, a new one that runs instaGRAAL's refine on
+# the MAGs of the map, see test_scaffold.py).
+@pytest.mark.parametrize("command", ["binning", "qc", "contactmap", "metacool", "pairs"])
 def test_unknown_command(monkeypatch, capsys, command):
     with pytest.raises(SystemExit) as exit:
         _run(monkeypatch, command)

@@ -55,14 +55,15 @@ dependencies = [
     "rich-click>=1.9",
     # metaTOR 2.0 needs metacooler 0.4.0 (the map's lock and edit sessions,
     # metacooler fasta, the contig network as a table of ids, the QC split
-    # at 1001 bp), and 0.5.1, with which a map updated in place no longer
-    # grows: 0.4.0 and 0.5.0 kept every run's history in it, about 2 KB a
-    # run. The bioconda recipe of metaTOR, which the docs recommend, must
-    # require metacooler>=0.5.1 too, pysam, pyrodigal and pyhmmer, and drop
+    # at 1001 bp), 0.5.1, with which a map updated in place no longer grows
+    # (0.4.0 and 0.5.0 kept every run's history in it, about 2 KB a run),
+    # and 0.6.0, whose compute_dendrograms the pipeline's step dendrogram
+    # calls. The bioconda recipe of metaTOR, which the docs recommend, must
+    # require metacooler>=0.6.0 too, pysam, pyrodigal and pyhmmer, and drop
     # hicstuff, pypairix, pyfastx, prodigal and hmmer: metacooler must be on
     # bioconda or conda-forge first (submit its recipe if it is not), or the
     # conda package of 2.0 cannot be built.
-    "metacooler>=0.5.1",
+    "metacooler>=0.6.0",
     # The BAM files that network and pipeline make the map of the contigs
     # from (metator.inputs): pysam reads them, and groups or sorts them by
     # read name with the samtools it carries (no samtools program needed).
@@ -75,6 +76,11 @@ dependencies = [
 
 [project.optional-dependencies]
 # Optional runtime features only, never tools (CONVENTIONS.md § 2).
+# metator scaffold and pipeline --scaffold: instaGRAAL's refine
+# (instagraal.refine), which 0.2.0, its last release, lacks (it came with
+# koszullab/instaGRAAL#53): a release after it. instaGRAAL runs on Python 3.10
+# to 3.12 only.
+scaffold = ["instagraal>0.2.0; python_version < '3.13'"]
 
 [dependency-groups]
 # Never published (CONVENTIONS.md § 2): `uv sync` installs dev, and
@@ -85,6 +91,9 @@ dev = [
     # The tests read maps object by object (tests/hdf5.py); metaTOR itself
     # reads and writes them through metacooler.
     "h5py>=3.8",
+    # The tests of metator scaffold run instaGRAAL's refine where it installs
+    # (the extra scaffold, above).
+    "instagraal>0.2.0; python_version < '3.13'",
     "pre-commit>=4",
     # 9.1: caplog captures metaTOR's logger, which does not propagate; 9.1.0
     # refuses the indirect parametrization of a parametrized fixture
@@ -135,6 +144,12 @@ exclude = [
 # uv notices a new version in src/metator/version.py (CONVENTIONS.md § 2).
 cache-keys = [{ file = "pyproject.toml" }, { file = "src/metator/version.py" }]
 
+[tool.uv.sources]
+# metator scaffold calls instagraal.refine, which no release of instaGRAAL has
+# yet: its default branch, until the release that brings it, when this entry
+# goes.
+instagraal = { git = "https://github.com/koszullab/instaGRAAL", branch = "master" }
+
 [tool.ruff]
 line-length = 130
 target-version = "py310"
@@ -154,6 +169,11 @@ convention = "numpy"
 [tool.ty.src]
 # chromokit's report kit, type-checked in chromokit.
 exclude = ["src/metator/_report"]
+
+[tool.ty.analysis]
+# instaGRAAL, of the extra scaffold (metator.scaffold), which Python 3.13 and
+# later do not install.
+allowed-unresolved-imports = ["instagraal.**"]
 
 [tool.pytest.ini_options]
 minversion = "8"

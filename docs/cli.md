@@ -11,14 +11,15 @@ metator --version
 
 As in `metator --help`, the commands are grouped in
 [Pipeline](#pipeline-commands) (`pipeline`), [Steps](#steps) (`network`,
-`partition`, `validation`, `markers`, `mge`, `host`) and [Outputs](#outputs)
-(`dump`, `export`, `report`).
+`partition`, `validation`, `markers`, `mge`, `host`, `scaffold`) and
+[Outputs](#outputs) (`dump`, `export`, `report`).
 
 New to metaTOR? Start with the [Quickstart](quickstart.md) or
 [The end-to-end pipeline](end-to-end.md); for the clusters, see
 [Concepts](concepts.md). [Other tools](other-tools.md) replaces the commands
-that 2.0 removed (`qc`, `contactmap`, `metacool`, `scaffold`, `pairs`) and the
-heatmap, GC and coverage plots.
+that 2.0 removed (`qc`, `contactmap`, `metacool`, `pairs`) and the heatmap, GC
+and coverage plots; 1.x's `scaffold` gave way to a new [`scaffold`](#scaffold),
+with instaGRAAL.
 
 ## Conventions
 
@@ -31,7 +32,7 @@ heatmap, GC and coverage plots.
 | Several enzymes | Comma-separated: `DpnII,HinfI`. |
 | `-F, --force` | Replace what an earlier run of the command wrote in the output directory (map, folders, cluster plots, tables, report); without it, the command refuses. Outputs of earlier versions (1.x, development builds of 2.0: `final_clusters/`, `plot/`, `mges_binned.fa`…) are always refused and never removed. A run that updates its map in place first warns of the clusters it replaces. |
 | `-T, --tmpdir`, `-N, --no-clean-up` | Each run works in its own directory inside `-T`, removed at the end unless `-N` is given or the run fails; the log names it. |
-| Log files | `<name>.metator_<date>.log`, the date as `%Y%m%d%H%M%S` (`sample.metator_20261123225838.log`), in the output directory (`mge`: in the current directory). It opens with the version, command line and options, and ends with the files written and the run time. `pipeline` numbers its steps: `[1/5] network` … `[4/5] markers`, `[5/5] export`, plus `map` first from pairs or BAM files, and `mge` and `host` before `export` with `--mges`; no `markers` with `--no-markers`. |
+| Log files | `<name>.metator_<date>.log`, the date as `%Y%m%d%H%M%S` (`sample.metator_20261123225838.log`), in the output directory (`mge`: in the current directory; `scaffold` writes none, and logs to the terminal). It opens with the version, command line and options, and ends with the files written and the run time. `pipeline` numbers its steps: `[1/6] network` … `[4/6] markers`, `[5/6] dendrogram`, `[6/6] export`, plus `map` first from pairs or BAM files, `mge` and `host` before `dendrogram` with `--mges`, and `scaffold` before `export` with `--scaffold`; no `markers` with `--no-markers`, no `dendrogram` with `--no-dendrograms`. |
 | Random numbers | Louvain and Leiden (`partition`, `pipeline`, the recursive partition of `validation`) and `mge --random` draw new random numbers at each run, so two runs give close but not identical clusters. `--seed S` makes a run reproducible for the same map, options, igraph and metaTOR; `pipeline --seed S` gives the clusters of `partition --seed S` then `validation --seed S`. The map records the seed. |
 
 ### Files of a run { #files }
@@ -47,9 +48,11 @@ Besides its map and its log, a run writes:
 | `tables/` | `pipeline`; `host` | The tables of [`dump`](#dump), and `mge_hosts.txt` (`host`, `pipeline --mges`). |
 | `plots/` | `validation`, `host`, `pipeline` | PDF plots of the clusters and of the hosts. |
 | `<name>.report.txt`, `<name>.report.html`, `<name>.report_mqc.yaml` | `pipeline` | The report of the run. |
+| `scaffolds/` | `scaffold`, `pipeline --scaffold` | The scaffolds of each MAG, their table, `scaffolds.txt`, and the map of the scaffolds, `<name>.scaffolds.metacool` (see [`scaffold`](#scaffold)). |
 
-[`export`](#export) writes them all again from the map of a run;
-[`report`](#report) writes the report alone.
+[`export`](#export) writes them all again from the map of a run, but
+`scaffolds/`, which [`scaffold`](#scaffold) writes; [`report`](#report) writes
+the report alone.
 
 ## The inputs of a run { #inputs }
 
@@ -94,7 +97,8 @@ pairs or BAM files to make it from.
 ### `pipeline` { #pipeline }
 
 Run `network`, `partition`, `validation` and `markers` in one command; with
-`--mges`, then `mge` and `host`; last, `export`. **Guide:**
+`--mges`, then `mge` and `host`; then `dendrogram`; with `--scaffold`,
+`scaffold`; last, `export`. **Guide:**
 [Running the pipeline](guides/pipeline.md).
 
 ```console
@@ -122,6 +126,21 @@ metator pipeline [OPTIONS] INPUT...
   refuse (an unreadable list, a list with no contig in the map, a map without
   the read contact statistics that `mge` needs) is refused before any work. If
   the run stops in one of them, the log says what to run to finish the map.
+- **Dendrogram**: as `metacooler dendrogram`, clusters the genomes of the map
+  of the clusters hierarchically, from the contacts between them, and the
+  contigs of each genome, from the contacts within it, and stores the trees in
+  the map (see [Dendrograms](formats.md#dendrograms)); `--no-dendrograms`
+  leaves the step out, and `metacooler dendrogram MAP` stores them later.
+- **With `--scaffold`**: the step `scaffold` (as [`scaffold`](#scaffold))
+  orders and orients the contigs of each MAG into scaffolds with instaGRAAL,
+  stores them in the map of the clusters (each contig's scaffold, rank and
+  orientation) and writes `scaffolds/`, with the map of the scaffolds,
+  `<name>.scaffolds.metacool`, from the pairs of the run (its pairs files, or
+  those it takes from its BAM files), counted in the restriction fragments of
+  the contigs with `-e, --enzyme`, as instaGRAAL counts them, or else in bins
+  of 5 kb; or from its map, whose bins must then be within the contigs. A run
+  without instaGRAAL, with an enzyme that Biopython does not know, or from a
+  map of one bin per contig, is refused before any work.
 - **Export**: as [`export`](#export), writes all the outputs from the map,
   replacing those of the steps, and the report last (see
   [Files of a run](#files)). The cool files are balanced with the defaults of
@@ -132,7 +151,7 @@ metator pipeline [OPTIONS] INPUT...
 | `INPUT...` | *required* | A map, an entry of a collection, or pairs or BAM files (see [The inputs of a run](#inputs) and [Starting from a contact map](guides/metacool.md#starting-from-a-contact-map)). |
 | `-a, --assembly` | *required* | The assembly FASTA file, plain or gzip-compressed. |
 | `-d, --depth` | none | Contig coverage from MetaBAT2's `jgi_summarize_bam_contig_depths`; replaces the map's `Shotgun_coverage` column. |
-| `-e, --enzyme` | none | The restriction enzymes; replaces the map's `Restriction_site` column. |
+| `-e, --enzyme` | none | The restriction enzymes; replaces the map's `Restriction_site` column. With `--scaffold`, the step `scaffold` counts the pairs of the run in their restriction fragments (see [`scaffold`](#scaffold)). |
 | `-m, --normalization` | `empirical_hit` | `None`, `abundance`, `length`, `RS`, `empirical_hit` or `theoritical_hit` (see [Normalising the network](guides/network.md#normalising-the-network)); `RS` and `theoritical_hit` need restriction sites, `abundance` and `theoritical_hit` coverage. |
 | `-q, --min-quality` | `30` | BAM files only: the mapping quality both mates must reach. |
 | `-A, --algorithm` | `louvain` | `louvain` or `leiden`. |
@@ -148,10 +167,12 @@ metator pipeline [OPTIONS] INPUT...
 | `--mge-threshold-bin` | `0.8` | `--threshold-bin` of the step `mge`. |
 | `--mge-min-share` | `10` | `--min-share` of the step `host`. |
 | `--mge-min-contigs` | `5` | `--min-contigs` of the step `host`. |
+| `--no-dendrograms` | off | Leave out the step `dendrogram`: the map of the clusters gets no dendrograms of its genomes and contigs. |
+| `--scaffold` | off | Add the step `scaffold`, before `export`: the scaffolds of each MAG, by instaGRAAL, stored in the map of the clusters, and the map of the scaffolds, in `scaffolds/`. Needs instaGRAAL (see [`scaffold`](#scaffold)). |
 | `-o, --outdir` | the current directory | The output directory. |
 | `-p, --prefix` | none | Name the clusters `<prefix>_metator_…`, and a map made from pairs or BAM files `<prefix>.metacool`; letters, digits, `_` and `-` only. |
 | `-F, --force` | off | Replace the map, outputs and report of an earlier run (`tables/mge_hosts.txt` and `plots/mge_hosts.pdf` are replaced without it). |
-| `-T, --tmpdir` | `./tmp` | Temporary directory: the clusters that miComplete checks (up to the size of the assembly), its results, the validation tables, the table of the markers, a decompressed assembly and the pairs of BAM files. |
+| `-T, --tmpdir` | `./tmp` | Temporary directory: the clusters that miComplete checks (up to the size of the assembly), its results, the validation tables, the table of the markers, a decompressed assembly and the pairs of BAM files; with `--scaffold`, what refine reads and what the map of the scaffolds is made from (see [`scaffold`](#scaffold)). |
 | `-t, --threads` | `1` | Threads for the partition, miComplete, the markers and reading BAM files. |
 | `-N, --no-clean-up` | off | Keep the temporary directory: miComplete's results, the validation tables and the table of the markers. |
 | `--inplace` | off | Update `MAP` in place; refused for a collection entry and for pairs or BAM files. |
@@ -175,6 +196,9 @@ metator pipeline 'L*_R1.bam' 'L*_R2.bam' -a assembly.fa -e DpnII -o binning
 
 # The clusters, then the MGE clusters and their hosts
 metator pipeline hicstuff/sample.metacool -a assembly.fa -e DpnII -t 16 -o binning --mges mges.txt
+
+# The clusters, and the scaffolds of the MAGs, from the pairs of the run
+metator pipeline 'hicstuff_*/*.valid_idx.pairs.gz' -a assembly.fa -e DpnII -p sample -o binning --scaffold
 ```
 
 ## Steps
@@ -521,6 +545,109 @@ network (`network`) drops the hosts, with a warning: run `host` again.
 ```bash
 # The hosts of the MGE clusters of the map of a run, in binning, updated in place
 metator host binning/sample.metacool -o binning
+```
+
+### `scaffold` { #scaffold }
+
+Order and orient the contigs of each MAG of the map into scaffolds, from their
+Hi-C contacts, with instaGRAAL's refine, as instaGRAAL's CPU mode runs it
+(`instagraal-endtoend --mode cpu`, no GPU). [`pipeline --scaffold`](#pipeline)
+runs it before `export`. **API:** `metator.scaffold.scaffold`. **Guide:**
+[Scaffolding the MAGs](guides/pipeline.md#scaffolding-the-mags).
+
+```console
+metator scaffold [OPTIONS] MAP
+```
+
+- **The MAGs**: the genomes of the map but `__unbinned__` and the MGE
+  genomes, as `export` writes them.
+- **The method** (instaGRAAL's refine, its defaults): two contigs of 15 kb
+  or more whose ends are each other's clear best partner, from the contacts of
+  the 50 kb next to each end, are joined; a contig under 15 kb is placed where
+  its contacts clearly fit (a contig under 5 kb, a single bin, has no
+  orientation of its own); whole scaffolds are joined from the contacts of the
+  200 kb next to their ends; and a circular chromosome of 500 kb or more is
+  closed, then cut at its replication origin, from its GC skew. A MAG takes
+  about a second.
+- **The contacts**: from the pairs files of the run (`--pairs`, the
+  libraries summed), each read counted in the restriction fragment it falls
+  in with the enzymes of the library (`-e, --enzyme`), as instaGRAAL's own
+  pre-processing counts them: refine then writes the scaffolds of
+  `instagraal-endtoend --mode cpu`, the same files, byte for byte. Without
+  the enzymes, the pairs are counted in bins of 5 kb, by where their reads
+  fall: a pair of reads in one fragment on either side of the bound between
+  two bins counts between them, where instaGRAAL counts it within one and
+  refine drops it, and some joins change (about 8% of instaGRAAL's on the
+  MAGs of a mock community, for about the same N50). Or else from the map,
+  when its bins are within the contigs (a map of `hicstuff pipeline -M
+  metacool`, one bin per restriction fragment, or `--binning 1000`). A map of
+  one bin per contig, as `network` and `pipeline` make it from pairs or BAM
+  files, tells nothing of where the contacts of a contig are: it is refused
+  without `--pairs`.
+- **Skipped**: a MAG without a contig of 15 kb or more, which refine would
+  not join, and one of more than 5,000 contigs (refine compares every contig
+  end with every other, in memory). A MAG that refine stops on (too few
+  contacts within its contigs, most often) fails, with a warning; the others
+  are scaffolded.
+- **Writes** in `scaffolds/` of the output directory, for each MAG
+  scaffolded, its scaffolds, `<MAG>_scaffold_1`, `<MAG>_scaffold_2`…, in
+  four files (`<MAG>.fa`, `<MAG>.info_frags.txt`, `<MAG>.junctions.tsv`,
+  `<MAG>.report.txt`), the table of the MAGs, `scaffolds.txt`, and the map
+  of the scaffolds, `<name>.scaffolds.metacool` (see
+  [Scaffolds](formats.md#scaffolds)).
+- **The map of the scaffolds**: the map of the clusters with the scaffolds of
+  each MAG in place of its contigs, each as `<MAG>.fa` holds it, junctions
+  included, and every other contig as it is (those of `__unbinned__`, of the
+  MGE genomes, of a MAG skipped or failed), in bins of 5 kb along each. Its
+  contacts are those of the pairs of `--pairs`, each read counted in the bin
+  of the scaffolds that it falls in, whatever `-e`; or else those of the map,
+  each bin of the map counted in the bin of the scaffolds that holds its
+  middle, as refine counts them. Its genomes are those of the map, with their
+  columns and those of `scaffolds.txt`, and their dendrograms when the map has
+  some (see [The map of the scaffolds](formats.md#the-map-of-the-scaffolds)).
+  It records the command line. A run that scaffolds no MAG writes none.
+- **Stores** the scaffolds in the map of the clusters, which keeps its order
+  (see [In the map of the clusters](formats.md#in-the-map-of-the-clusters)):
+  for each contig of a MAG scaffolded, its scaffold, its rank among the
+  contigs of its MAG in the order of their scaffolds, and its orientation
+  there (`scaffold`, `scaffold_rank`, `scaffold_orientation`), which a viewer
+  can order the contigs of each genome by, as chromosomix does; for each MAG,
+  the columns of `scaffolds.txt`; and the run, under `metator` → `scaffold`
+  of its metadata. Those of an earlier run are replaced; a later run that
+  regroups the contigs into other genomes (`validation`, `mge`) drops them,
+  with a warning. The run writes its map as [the steps](#conventions) do:
+  `<name>.metacool` in the output directory, or `MAP` itself with
+  `--inplace`, or when the output directory holds it.
+- **instaGRAAL** is an optional dependency, which runs on Python 3.10 to 3.12:
+  `pip install "metator[scaffold]"`. Until the release of instaGRAAL that
+  brings refine (0.2.0 lacks it), install it from GitHub:
+  `pip install "instagraal @ git+https://github.com/koszullab/instaGRAAL"`. A
+  run without it is refused before any work.
+- **No log file**: it logs to the terminal.
+
+| Option | Default | Description |
+|---|---|---|
+| `MAP` | *required* | The map of the clusters of a run (`pipeline`, or `validation`, then `mge` and `host` if run), or an entry of a collection. The run writes it, with the scaffolds, to the output directory, under its name, and leaves `MAP` as it was; but `MAP` is updated in place when it is that map already, or with `--inplace`. |
+| `-a, --assembly` | *required* | The assembly FASTA file, plain or gzip-compressed. |
+| `--pairs` | none | The pairs files of the run: a path, a comma-separated list or a glob pattern; plain, or compressed with gzip, bzip2, zstd or LZ4. Needed for a map of one bin per contig. |
+| `-e, --enzyme` | none | The restriction enzymes of the library, as Biopython names them, separated by commas (`DpnII,HinfI`): the pairs of `--pairs` are counted in the restriction fragments of the contigs, as instaGRAAL counts them, for the scaffolds of `instagraal-endtoend --mode cpu`; else in bins of 5 kb. Needs `--pairs`; a name that Biopython does not know is refused. |
+| `-j, --junctions` | `NNNNNN` | The sequence between two contigs joined in a scaffold, letters only (that of `instagraal-endtoend`; empty: none). |
+| `-o, --outdir` | the current directory | The output directory, of the map of the run and of `scaffolds/`. |
+| `-F, --force` | off | Replace the map and the `scaffolds/` of an earlier run. |
+| `-T, --tmpdir` | `./tmp` | Temporary directory: the FASTA file of the contigs of each MAG and its contact map, which refine reads, and, with `--pairs`, the map of the contigs they are taken from (in restriction fragments with `-e`, else at 5 kb); then the cool file and the tables that the map of the scaffolds is made from, and, with `--pairs`, the map of the contigs that its contacts are counted in. |
+| `-t, --threads` | `1` | Threads binning the pairs. |
+| `-N, --no-clean-up` | off | Keep the temporary directory: `mags/<MAG>.fa` and `contacts_<MAG>.cool`, to run `instagraal-refine` on them with other parameters, and the tables of the scaffolds that the map stores (`contig_scaffolds.txt`, `mag_scaffolds.txt`). |
+| `--inplace` | off | Store the scaffolds in `MAP` itself; refused for a collection entry. |
+
+```bash
+# From the map of a run made from pairs files: their pairs give the contacts,
+# counted in the restriction fragments of DpnII, as instaGRAAL counts them;
+# the scaffolds are stored in the map, in place (binning holds it)
+metator scaffold binning/sample.metacool -a assembly.fa --pairs 'hicstuff_*/*.valid_idx.pairs.gz' -e DpnII -o binning
+
+# From a map of hicstuff pipeline -M metacool, whose bins are within the
+# contigs; the map with the scaffolds written to scaffolded/sample.metacool
+metator scaffold binning/sample.metacool -a assembly.fa -o scaffolded
 ```
 
 ## Outputs

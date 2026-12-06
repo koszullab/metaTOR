@@ -1693,3 +1693,66 @@ def write_rounds(metacool, outfile, rounds, names=None, force=False, planned=Non
     mtmc.write_map(
         str(metacool), str(outfile), partition=partition, rounds=rounds, round_names=names, force=force, planned=planned
     )
+
+
+def test_store_dendrograms_stores_those_of_metacooler(binning, tmp_path, logged):
+    """store_dendrograms stores in the map, in place, the dendrograms that
+    metacooler dendrogram computes: the genomes' (but __unbinned__), then the
+    contigs' of each genome of two contigs or more, in the order of the
+    genomes; and says what it stored."""
+    path = pairs_map(binning["pairs"], binning["contig_data"], tmp_path / "map.metacool", binning["bin_summary"])
+    trees = mtmc.store_dendrograms(str(path))
+    metacooler.validate(str(path), full=True)
+    mc = metacooler.MetaCooler(str(path))
+    genomes = mc.genomes.set_index(mc.genomes["name"].astype(str)).drop("__unbinned__")
+    assert trees[0].name == "genomes" and sorted(trees[0].leaves) == sorted(genomes.index)
+    assert [tree.genome for tree in trees[1:]] == list(genomes.index[genomes["n_contigs"] >= 2])
+    assert [tree.to_newick() for tree in mc.dendrograms] == [tree.to_newick() for tree in trees]
+    assert mc.dendrogram_parameters["method"] == "average"
+    said = f"The dendrograms of {path}: its {len(genomes)} genomes and the contigs of {len(trees) - 1} of its genomes."
+    assert logged() == [("INFO", said)]
+
+
+def test_store_dendrograms_of_a_map_without_genomes(tmp_path, logged):
+    """A map whose contigs are all in __unbinned__ has no dendrogram, which
+    metacooler says, as a warning, and store_dendrograms stores none."""
+    path = _three_contigs(tmp_path / "contigs.metacool")
+    assert mtmc.store_dendrograms(str(path)) == []
+    assert metacooler.MetaCooler(str(path)).dendrograms == []
+    assert logged() == [
+        (
+            "WARNING",
+            "No dendrogram computed: a dendrogram needs two genomes, or a genome of two contigs or more, besides __unbinned__.",
+        )
+    ]
+
+
+def test_store_dendrograms_refuses_what_metacooler_refuses(tmp_path):
+    """What metacooler cannot read or write is a MetacoolError, its message
+    kept: here a file that is not a map."""
+    path = tmp_path / "not.metacool"
+    path.write_text("not a map")
+    with pytest.raises(mtmc.MetacoolError):
+        mtmc.store_dendrograms(str(path))
+
+
+def test_write_map_says_nothing_of_the_dendrograms_that_its_run_computes_again(binning, tmp_path, logged):
+    """A write that regroups the contigs of a map (the final clusters of a
+    validation) drops the dendrograms that it held, which metacooler says, as a
+    warning; but not that of a run that computes them again once the map is
+    written (dendrograms_follow: pipeline, in its step dendrogram)."""
+    path = pairs_map(binning["pairs"], binning["contig_data"], tmp_path / "map.metacool", binning["bin_summary"])
+    contigs = list(metacooler.MetaCooler(str(path)).contigs["name"].astype(str))
+
+    def dropped():
+        return [message for level, message in logged() if level == "WARNING" and "dendrograms" in message]
+
+    assert mtmc.store_dendrograms(str(path))
+    clusters = mtmc.FinalClusters({name: "metator_00001_00000" for name in contigs[:10]}, None, None, {})
+    mtmc.write_map(str(path), str(path), clusters=clusters, force=True, dendrograms_follow=True)
+    assert metacooler.MetaCooler(str(path)).dendrograms == [] and dropped() == []
+    assert mtmc.store_dendrograms(str(path))
+    clusters = mtmc.FinalClusters({name: "metator_00002_00000" for name in contigs[:12]}, None, None, {})
+    mtmc.write_map(str(path), str(path), clusters=clusters, force=True)
+    assert metacooler.MetaCooler(str(path)).dendrograms == []
+    assert [message.split(":")[0] for message in dropped()] == ["Dropped the dendrograms"]

@@ -904,6 +904,19 @@ def assembly_name(assembly):
     return name
 
 
+def library_pairs(inputs, tmp_dir):
+    """The pairs files that a run makes its map from (see make_map): those of
+    its inputs (inputs, see resolve), or those that it writes in its temporary
+    directory, tmp_dir, from its BAM files, one per library
+    (library_1.pairs...), which stay there until the run ends; none from a
+    map."""
+    if inputs.kind == MAP:
+        return []
+    if inputs.kind == PAIRS:
+        return list(inputs.files)
+    return [os.path.join(tmp_dir, f"library_{i + 1}.pairs") for i in range(len(inputs.libraries))]
+
+
 def make_map(inputs, contig_data, outfile, assembly=None, min_quality=30, threads=1, tmp_dir=".", command=None):
     """Write the map of the contigs at outfile, from the pairs files or the BAM
     files of a run (inputs, see resolve), as ``metacooler create pairs`` makes
@@ -961,10 +974,9 @@ def make_map(inputs, contig_data, outfile, assembly=None, min_quality=30, thread
             if not references:
                 raise mtmc.MetacoolError(f"{path} lists no reference sequence in its header: its reads are not aligned.")
             check_references(path, references, lengths)
-        pairs = []
-        for i, library in enumerate(inputs.libraries):
-            pairs.append(os.path.join(tmp_dir, f"library_{i + 1}.pairs"))
-            bam_pairs(library, pairs[-1], lengths, inputs.layout, min_quality, tmp_dir, threads)
+        pairs = library_pairs(inputs, tmp_dir)
+        for library, path in zip(inputs.libraries, pairs, strict=True):
+            bam_pairs(library, path, lengths, inputs.layout, min_quality, tmp_dir, threads)
     logger.info(f"Writing {outfile}: the contact map of the {len(lengths)} contigs of the assembly, in no cluster yet.")
     # Written next to outfile, under a hidden name, and renamed onto it once it
     # holds contacts: an earlier map there is left as it was until then.

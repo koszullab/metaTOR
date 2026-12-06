@@ -23,8 +23,8 @@ the genomes.
 |---|---|
 | Bins and contacts | Those of the input map, at its bin size: the raw contacts, without the filters and the normalization of the network |
 | Genomes | One per final cluster, and `__unbinned__` for the other contigs (all of them, for a run with no final cluster). The contigs come genome by genome, the longest first |
-| Genomes table | The columns of `cluster_summary.txt` (completeness, redundancy, abundances...), the length, contig and bin counts of each genome, and its contact statistics (`qc_*`) |
-| Contigs table | The network columns `GC_content`, `Hit`, `Shotgun_coverage` and `Restriction_site` (the last two when the run had them), the contact statistics within each contig (`qc_intra_contig_short`, `qc_intra_contig_long`), and miComplete's marker genes on each contig (`markers_Bact105`, `markers_Arch131`: see [Marker genes of the contigs](../formats.md#marker-genes-of-the-contigs)). The genome of a contig is its final cluster |
+| Genomes table | The columns of `cluster_summary.txt` (completeness, redundancy, abundances...), the length, contig and bin counts of each genome, and its contact statistics (`qc_*`); once `metator scaffold` ran, the scaffolds of each MAG (`scaffolds`, `scaffold_N50`, `largest_scaffold`, `circular_scaffolds`, `scaffold_status`: see [Scaffolds in the map of the clusters](../formats.md#in-the-map-of-the-clusters)) |
+| Contigs table | The network columns `GC_content`, `Hit`, `Shotgun_coverage` and `Restriction_site` (the last two when the run had them), the contact statistics within each contig (`qc_intra_contig_short`, `qc_intra_contig_long`), miComplete's marker genes on each contig (`markers_Bact105`, `markers_Arch131`: see [Marker genes of the contigs](../formats.md#marker-genes-of-the-contigs)), and, once `metator scaffold` ran, where each contig of a MAG is in its scaffolds (`scaffold`, `scaffold_rank`, `scaffold_orientation`). The genome of a contig is its final cluster, and the contigs keep their order: a viewer draws them in the order of the scaffolds from `scaffold_rank` |
 | Bins table | The weights of the normalization, `metator_<normalization>` (`--normalization`, `empirical_hit` by default; none for `None`), stored as `cooler` stores balancing weights |
 | Clustering rounds | Every cluster of every round: see [Clustering rounds](#clustering-rounds) |
 | Metadata | Under the `metator` key, one entry per step (see below), and the assembly name and command history of the input map |
@@ -52,6 +52,9 @@ or `pipeline`), and what it read of the map (`read`).
 - `markers`: miComplete's version and thresholds, how the genes were found,
   and the markers and weights of both marker sets (see
   [Marker genes of the contigs](../formats.md#marker-genes-of-the-contigs)).
+- `scaffold`: how instaGRAAL scaffolded the MAGs, and the binning that
+  the scaffolds are of (see
+  [Scaffolds in the map of the clusters](../formats.md#in-the-map-of-the-clusters)).
 
 **Contact statistics.** Those of the input map (the `qc` block of the
 metadata, the `qc_*` columns) are carried over: the counts within each
@@ -99,7 +102,8 @@ locks, staged copies and links, see
   place: this is how the steps run one by one (see
   [Step by step](#step-by-step)).
 - A run that updates a map in place first warns of what it replaces there:
-  clusters, clustering rounds, and hosts of MGE clusters.
+  clusters, clustering rounds, the hosts of MGE clusters, the marker genes
+  of the contigs and the scaffolds of the MAGs.
 - When the map cannot be written, the run logs the reason and stops. Its
   other outputs are kept, and the input map is left as it was: run again
   from it, with `-F`.
@@ -204,6 +208,7 @@ metator markers binning/sample.metacool -a assembly.fa -o binning
 | `validation MAP` | The map of the clusters, as `pipeline MAP` writes it: the final clusters as genomes, every round, the miComplete columns of the overlapping clusters it checked, and the network again, with the contigs grouped by cluster. The FASTA files of the overlapping clusters that reach `--size` go to its temporary directory, for miComplete |
 | `markers MAP` | The marker genes of each contig, found in its final cluster: the columns `markers_Bact105` and `markers_Arch131` and the `markers` metadata entry, with the binning they were found in, which every later run keeps but `markers` and `pipeline`, which find them again (one that regroups the contigs says that they predate its genomes) |
 | `mge MAP --reassign`, then `host MAP` | The MGE clusters, as genomes, and their hosts, as `pipeline MAP --mges` does (see [mge on the map](#mge-on-the-map)) |
+| `scaffold MAP` | Where each contig of a MAG is in its scaffolds, the scaffolds of each MAG and the `scaffold` metadata entry, with the binning they were found in, which a later run that regroups the contigs drops, with a warning (see [Scaffolds](../formats.md#scaffolds)) |
 
 - **Seeds.** Louvain and Leiden draw other random numbers at each run, so
   steps run separately differ from `pipeline` as two `pipeline` runs do.
