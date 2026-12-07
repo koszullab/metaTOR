@@ -82,17 +82,22 @@ The log follows the steps of the run (excerpt):
 INFO :: ## MetaTOR: v1.4.0 log file
 INFO :: ## cmd: metator pipeline sample.metacool --assembly assembly.fa --enzyme DpnII --depth depth.txt --size 20000 --threads 4 --outdir binning --no-clean-up
 ...
-INFO :: [1/6] network: the contigs of sample.metacool and their contacts
-INFO :: [2/6] partition: the clusters of the network
+INFO :: [1/7] network: the contigs of sample.metacool and their contacts
+INFO :: [2/7] partition: the clusters of the network
 INFO :: 420 core clusters, merged into 231 overlapping clusters.
-INFO :: [3/6] validation: miComplete checks the clusters, and the contaminated ones are partitioned again
+INFO :: [3/7] validation: miComplete checks the clusters, and the contaminated ones are partitioned again
 INFO :: 24 of the 231 overlapping clusters reach 20000 bp, 0.72 Mb in all: miComplete checks them.
 ...
 INFO :: Other clusters: 24	Total Size: 720373
-INFO :: [4/6] markers: the marker genes of the contigs, as miComplete finds them in their clusters
+INFO :: [4/7] markers: the marker genes of the contigs, as miComplete finds them in their clusters
 ...
-INFO :: [5/6] dendrogram: the genomes and the contigs of each genome, clustered hierarchically
-INFO :: [6/6] export: the outputs of the run, from its map
+INFO :: [5/7] dendrogram: the genomes and the contigs of each genome, clustered hierarchically
+INFO :: [6/7] scaffold: the contigs of each MAG ordered and oriented into scaffolds by instaGRAAL
+...
+WARNING :: 1 MAG(s) failed, refine stopped: Not enough contacts inside contigs to measure how contacts decay with distance: metator_00001_00000.
+INFO :: 23 MAG(s) skipped, no contig of 15,000 bp or more, which refine joins: metator_00004_00000, metator_00005_00000, metator_00006_00000, metator_00007_00000, metator_00008_00000, ... (+18 more).
+...
+INFO :: [7/7] export: the outputs of the run, from its map
 ...
 INFO :: The report of the run, from its map: binning/sample.report.txt, binning/sample.report.html, binning/sample.report_mqc.yaml
 INFO :: Final contact map written after 0h 0m 10s: binning/sample.metacool
@@ -100,9 +105,13 @@ INFO :: Final contact map written after 0h 0m 10s: binning/sample.metacool
 
 Without `--mges`, the run skips the `mge` and `host` steps (see
 [Running the pipeline](guides/pipeline.md#mobile-genetic-elements-and-their-hosts)).
-On this tiny library, `export` also warns that most cool files cannot be
-balanced. Louvain is randomised: another run finds about as many clusters,
-not always the same ones.
+The map has bins of 1 kb, so the run scaffolds the MAGs with instaGRAAL (see
+[Scaffolding the MAGs](guides/pipeline.md#scaffolding-the-mags)), but this
+tiny library scaffolds none of them: most have no contig of 15 kb or more,
+which refine joins, and the rest too few contacts inside their contigs. On
+this library, `export` also warns that most cool files cannot be balanced.
+Louvain is randomised: another run finds about as many clusters, not always
+the same ones.
 
 ## Step 3: look at the outputs
 
@@ -116,6 +125,7 @@ sample.metator_20261123152335.log
 sample.report.html
 sample.report.txt
 sample.report_mqc.yaml
+scaffolds
 tables
 ```
 
@@ -129,6 +139,7 @@ tables
 | `sample.report.html` | The report, for a browser: summary, a table of the MAGs, interactive plots |
 | `sample.report.txt`, `sample.report_mqc.yaml` | The same report as text, and for [MultiQC](https://multiqc.info) |
 | `sample.metator_<date>.log` | The log |
+| `scaffolds/` | The scaffolds of each MAG that instaGRAAL scaffolded, and `scaffolds.txt`, one row per MAG: here, none scaffolded, and why (see [Scaffolds](formats.md#scaffolds)) |
 | `tables/cluster_summary.txt` | One row per final cluster: size, GC content, completeness, redundancy, N50, Hi-C abundance… |
 | `tables/clusters.txt`, `tables/cluster_members.txt` | Every cluster of every round (core, overlapping, recursive, final), and its contigs |
 | `tables/contig_data_final.txt` | One row per contig: size, GC content, hits, clusters |

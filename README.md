@@ -29,7 +29,7 @@ mobile genetic elements (MGEs) and finds their host MAGs.
 
 ```sh
 conda create -n metator bioconda::metator   # recommended
-pip install metator                          # Python 3.10 to 3.14
+pip install metator                          # Python 3.11 to 3.14
 ```
 
 Docker images are at `ghcr.io/koszullab/metator`. See
@@ -64,14 +64,14 @@ in `binning/`:
 
 | Command | What it does |
 |---|---|
-| `pipeline` | Runs `network`, `partition`, `validation` and `markers`; with `--mges`, then `mge` and `host`; with `--scaffold`, `scaffold`. |
+| `pipeline` | Runs `network`, `partition`, `validation` and `markers`; with `--mges`, then `mge` and `host`; then the dendrograms, and `scaffold` whenever it can. |
 | `network` | Builds the network of the contigs and stores it in the map. |
 | `partition` | Partitions the network many times with Louvain or Leiden. |
 | `validation` | Checks the clusters with miComplete, and partitions the contaminated ones again. |
 | `markers` | Stores the marker genes of each contig, as miComplete finds them, in the map. |
 | `mge` | Clusters the contigs of mobile genetic elements. |
 | `host` | Finds the MAGs that host the MGE clusters. |
-| `scaffold` | Orders and orients the contigs of each MAG into scaffolds, with instaGRAAL (an optional dependency: `pip install "metator[scaffold]"`), and stores them in the map. |
+| `scaffold` | Orders and orients the contigs of each MAG into scaffolds, with instaGRAAL, and stores them in the map. |
 | `dump` | Writes the tables of a run from the map of its clusters. |
 | `export` | Writes every output of a run again from the map of its clusters. |
 | `report` | Writes the report of a run from the map of its clusters. |

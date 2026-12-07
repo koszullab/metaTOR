@@ -956,7 +956,7 @@ def log_stage(number, name, what, stages=4):
     """The first line of the log of a step of a pipeline run, one of its stages:
     network, partition, validation, markers, dendrogram and export; one more
     first from pairs or BAM files (the map), two more after markers with
-    --mges (mge, host), and scaffold before export with --scaffold: which
+    --mges (mge, host), and scaffold before export when the run has it: which
     step, its name, and what it does, so that the log of the run reads step
     by step."""
     logger.info(f"[{number}/{stages}] {name}: {what}")
@@ -2237,15 +2237,24 @@ def validation(
     "does, and stores the trees in the map. metacooler dendrogram MAP stores them later.",
 )
 @_option(
+    "--no-scaffold",
+    is_flag=True,
+    panel="Scaffolds",
+    help="Leave out the step scaffold, which, before export, orders and orients the contigs of each MAG into scaffolds, "
+    f"from their contacts, with instaGRAAL, as metator scaffold does, and writes them in {mtsc.SCAFFOLDS_DIR}/, with the "
+    f"map of the scaffolds, NAME{mtsc.MAP_SUFFIX}: from the pairs of the run (its pairs files, or those of its BAM "
+    "files), counted in the restriction fragments of the contigs with --enzyme, as instaGRAAL counts them, else in bins "
+    f"of {mtsc.BINSIZE:,} bp; or from its map, whose bins must then be within its contigs. A run that cannot scaffold "
+    "(from a map of one bin per contig, or without instaGRAAL's refine) has no step scaffold, and says why. metator "
+    "scaffold MAP -a ASSEMBLY stores them later.",
+)
+@_option(
     "--scaffold",
     is_flag=True,
     panel="Scaffolds",
-    help="Add the step scaffold, before export, which orders and orients the contigs of each MAG into scaffolds, from "
-    f"their contacts, with instaGRAAL, as metator scaffold does, and writes them in {mtsc.SCAFFOLDS_DIR}/, with the map "
-    f"of the scaffolds, NAME{mtsc.MAP_SUFFIX}: from the pairs of the run (its pairs files, or those of its BAM files), "
-    "counted in the restriction fragments of the contigs with --enzyme, as instaGRAAL counts them, else in bins of "
-    f"{mtsc.BINSIZE:,} bp; or from its map, whose bins must then be within its contigs. instaGRAAL is an optional "
-    'dependency (pip install "metator[scaffold]", Python 3.10 to 3.12).',
+    help="Require the step scaffold, which the run has by default whenever it can scaffold: a run that cannot (from a "
+    "map of one bin per contig, or without instaGRAAL's refine) is refused before any work, rather than left without "
+    "it.",
 )
 @outdir_option(
     help="The output directory, of the map of the clusters, the log, and the outputs of the run: fasta (mags_with-mges, "
@@ -2295,6 +2304,7 @@ def pipeline(
     mge_min_share,
     mge_min_contigs,
     no_dendrograms,
+    no_scaffold,
     scaffold,
     outdir,
     prefix,
@@ -2363,12 +2373,15 @@ def pipeline(
     trees in the map, which it updates in place; --no-dendrograms leaves this
     step out.
 
-    With --scaffold, then, as [cyan]metator scaffold MAP -a ASSEMBLY[/]
-    does, the step scaffold orders and orients the contigs of each MAG into
-    scaffolds with instaGRAAL, from their contacts (counted from the pairs
-    of the run, or from the map when its bins are within its contigs), and
-    writes them in scaffolds/. What it would refuse is refused before any
-    work: a run without instaGRAAL, and a map of one bin per contig.
+    After it, as [cyan]metator scaffold MAP -a ASSEMBLY[/] does, the step
+    scaffold orders and orients the contigs of each MAG into scaffolds with
+    instaGRAAL, from their contacts (counted from the pairs of the run, or
+    from the map when its bins are within its contigs), stores them in the
+    map, which it updates in place, and writes them in scaffolds/. A run
+    that cannot scaffold, from a map of one bin per contig or without
+    instaGRAAL's refine, has no step scaffold, and says why; with
+    --scaffold, it is refused before any work, rather than left without
+    it. --no-scaffold leaves this step out.
 
     Its last step, export, writes the outputs of the run from its map, as
     [cyan]metator export MAP -a ASSEMBLY[/] does, in place of those that
@@ -2383,11 +2396,16 @@ def pipeline(
     <name>.report_mqc.yaml (<name>: the map without .metacool), as
     [cyan]metator report[/] writes it.
     """
+    if scaffold and no_scaffold:
+        raise click.UsageError(
+            "--scaffold requires the step scaffold, and --no-scaffold leaves it out: give one of them, or neither (the "
+            "run then has the step whenever it can scaffold)."
+        )
     # The directories that the run makes anew in its output directory (see
-    # metator.outputs): fasta/mges with --mges only, and scaffolds with
-    # --scaffold only.
+    # metator.outputs): fasta/mges with --mges only, and scaffolds but with
+    # --no-scaffold (not made by a run that has no step scaffold).
     out_names = [name for name in PIPELINE_DIRS if name != mto.MGES_DIR or mges is not None]
-    out_names += [mtsc.SCAFFOLDS_DIR] if scaffold else []
+    out_names += [] if no_scaffold else [mtsc.SCAFFOLDS_DIR]
     # Private temporary directory inside --tmpdir, out of those directories,
     # and the lock of the map the run writes, held until its end.
     refuse_tmpdir_in_the_clusters(tmpdir, outdir, out_names)
@@ -2432,6 +2450,21 @@ def pipeline(
             rounds=[mtcl.MGE] if mges is not None else None,
             keeps_markers=no_markers,
         )
+        # The step scaffold, decided now, before any work (see
+        # check_scaffold): by default, the run has it whenever it can
+        # scaffold, and says why it cannot where the step would be; with
+        # --scaffold, a run that cannot is refused; --no-scaffold leaves it
+        # out. An enzyme that Biopython does not know is refused, but with
+        # --no-scaffold.
+        if no_scaffold:
+            unscaffolded = (
+                logging.INFO,
+                f"--no-scaffold: the run has no step scaffold, {SCAFFOLD_STEP}: "
+                f"{scaffold_later(metacool_file, inputs, enzyme)} stores them in the map of the clusters.",
+            )
+        else:
+            unscaffolded = check_scaffold(inputs, map, metacool_file, enzyme, required=scaffold)
+        scaffold = unscaffolded is None
 
         # The outputs of an earlier run (the directories that the run makes
         # anew, its tables, its plots and its report): refused now without
@@ -2439,7 +2472,7 @@ def pipeline(
         # checked. What a run of an earlier version wrote in the output
         # directory is refused, with or without it.
         final_fasta_dir = join(outdir, mto.MAGS_WITH_MGES_DIR)
-        out_dirs = [join(outdir, name) for name in out_names]
+        out_dirs = [join(outdir, name) for name in out_names if name != mtsc.SCAFFOLDS_DIR or scaffold]
         refuse_no_directory(join(outdir, mto.FASTA_DIR), "the FASTA files of its clusters")
         for path in out_dirs:
             refuse_output_dir(path, force)
@@ -2450,12 +2483,6 @@ def pipeline(
         # With --mges, what the steps mge and host would refuse, refused now
         # too, before hours of work (see check_mges); the MGE contigs.
         mges_list = check_mges(map, planned, mges, outdir, keep=(map, metacool_file)) if mges is not None else None
-        # With --scaffold, what the step scaffold would refuse, refused now
-        # too: no instaGRAAL, an enzyme that Biopython does not know, or a map
-        # of one bin per contig, whose contacts it cannot read the ends of
-        # (see check_scaffold).
-        if scaffold:
-            check_scaffold(inputs, map, enzyme)
 
         # The network, as metator network makes it: the contig data,
         # measured on the assembly and read from the map, before the clusters
@@ -2467,10 +2494,10 @@ def pipeline(
         # made in the output directory from the contig data measured on the
         # assembly, which the run then updates in place; markers after the
         # validation, but with --no-markers; with --mges, two more after it:
-        # mge and host; dendrogram, but with --no-dendrograms; scaffold with
-        # --scaffold; and export, last. With --mges, the MGE contigs are
-        # checked against the contigs of the assembly, which the map has,
-        # before the run makes it.
+        # mge and host; dendrogram, but with --no-dendrograms; scaffold, when
+        # the run has it (see above); and export, last. With --mges, the MGE
+        # contigs are checked against the contigs of the assembly, which the
+        # map has, before the run makes it.
         step = 0 if inputs.kind == mti.MAP else 1
         markers_step = 0 if no_markers else 1
         dendrogram_step = 0 if no_dendrograms else 1
@@ -2615,8 +2642,9 @@ def pipeline(
 
         # The scaffolds of the MAGs, as metator scaffold writes them, from the
         # map as its steps left it, which no step changes again, and the pairs
-        # of the run (none from a map: its bins resolve its contigs).
-        if scaffold:
+        # of the run (none from a map: its bins resolve its contigs). A run
+        # without it says why (see check_scaffold).
+        if unscaffolded is None:
             run_scaffold_step(
                 metacool_file,
                 plain,
@@ -2629,10 +2657,8 @@ def pipeline(
                 enzyme=enzyme,
             )
         else:
-            logger.info(
-                "No --scaffold: the run has no step scaffold, which orders and orients the contigs of each MAG into "
-                "scaffolds with instaGRAAL: give --scaffold to run it."
-            )
+            level, why = unscaffolded
+            logger.log(level, why)
 
         # The outputs of the run, from its map as its steps left it, as
         # metator export writes them: in place of those that its steps wrote,
@@ -2694,8 +2720,8 @@ def _one_after_the_other(commands):
 
 def _outputs_of_the_run(scaffold=False):
     """What writes the outputs of a run that stopped from its map, as its log
-    says it: metator export, and metator scaffold too with --scaffold
-    (scaffold)."""
+    says it: metator export, and metator scaffold too when the run has its step
+    scaffold (scaffold)."""
     return f"{SCAFFOLD_COMMAND} and metator export" if scaffold else "metator export"
 
 
@@ -2709,8 +2735,8 @@ def run_markers_step(metacool, assembly, threads, tmp_dir, step=4, stages=5, mge
     then, which metator markers completes, then, with --mges (mges), metator
     mge --reassign and metator host, and metacooler dendrogram but with
     --no-dendrograms (dendrograms), then metator export, the last step of the
-    run (see run_export), and metator scaffold too with --scaffold
-    (scaffold)."""
+    run (see run_export), and metator scaffold too when the run has its step
+    scaffold (scaffold)."""
     log_stage(step, "markers", "the marker genes of the contigs, as miComplete finds them in their clusters", stages)
     try:
         # The map as the validation wrote it, opened by run_markers.
@@ -2757,8 +2783,8 @@ def run_mge_steps(
     plots/mge_hosts.pdf). A run that stops in one of them says what the map
     holds then, which metator mge and metator host complete, and metacooler
     dendrogram but with --no-dendrograms (dendrograms), then metator export,
-    the last step of the run (see run_export), and metator scaffold too with
-    --scaffold (scaffold)."""
+    the last step of the run (see run_export), and metator scaffold too when
+    the run has its step scaffold (scaffold)."""
     name = "mge"
     try:
         step += 1
@@ -2824,7 +2850,7 @@ def run_dendrogram_step(metacool, step, stages, scaffold=False):
     (see run_dendrograms). A run that stops in it says that the map holds the
     rest of the run, which metacooler dendrogram completes, then metator
     export, the last step of the run (see run_export), and metator scaffold
-    too with --scaffold (scaffold)."""
+    too when the run has its step scaffold (scaffold)."""
     log_stage(step, "dendrogram", "the genomes and the contigs of each genome, clustered hierarchically", stages)
     try:
         run_dendrograms(metacool)
@@ -2837,38 +2863,77 @@ def run_dendrogram_step(metacool, step, stages, scaffold=False):
         raise
 
 
-def check_scaffold(inputs, input_map, enzyme=None):
-    """Refuse, before any work, a pipeline run with --scaffold whose step
-    scaffold would refuse it: without instaGRAAL's refine (see
-    metator.scaffold.check_refine), with an enzyme (--enzyme) that Biopython
-    does not know (see metator.scaffold.restriction_enzymes), or from a map
-    (inputs, see metator.inputs.resolve: input_map) whose bins do not resolve
-    its contigs (see metator.scaffold.resolves_contigs), and no pairs to count
-    their contacts from; a run from pairs or BAM files bins their pairs. The
-    reason is logged as an error, then raised (a ScaffoldError)."""
+# What the step scaffold of a pipeline run does, as its log says it when the
+# run has none.
+SCAFFOLD_STEP = "which orders and orients the contigs of each MAG into scaffolds with instaGRAAL"
+
+
+def scaffold_later(metacool, inputs, enzyme=None):
+    """The command that stores the scaffolds of the MAGs in the map of the
+    clusters of a pipeline run that has no step scaffold, metacool, as its log
+    says it: metator scaffold, with --pairs for a run from pairs or BAM files
+    (inputs, see metator.inputs.resolve), whose map has one bin per contig,
+    and the enzymes of the run (enzyme), which count their contacts."""
+    command = f"{SCAFFOLD_COMMAND} {metacool} -a ASSEMBLY"
+    if inputs.kind != mti.MAP:
+        command += " --pairs PAIRS" + (f" -e {enzyme}" if enzyme is not None else "")
+    return command
+
+
+def check_scaffold(inputs, input_map, metacool, enzyme=None, required=False):
+    """Whether a pipeline run has its step scaffold, decided before any work.
+
+    The run cannot scaffold without instaGRAAL's refine (see
+    metator.scaffold.refine_missing), or from a map (inputs, see
+    metator.inputs.resolve: input_map) whose bins do not resolve its contigs
+    (see metator.scaffold.resolves_contigs), and no pairs to count their
+    contacts from; a run from pairs or BAM files bins their pairs. By
+    default, such a run has no step scaffold, and says why where the step
+    would be; with --scaffold (required), it is refused. An enzyme
+    (--enzyme) that Biopython does not know (see
+    metator.scaffold.restriction_enzymes) is refused either way. The reason of
+    a refusal is logged as an error, then raised (a ScaffoldError).
+
+    Returns
+    -------
+    tuple of (int, str), or None
+        Why the run has no step scaffold, and the level that its log says it
+        at: a warning without refine, which metaTOR depends on, and how to
+        scaffold the MAGs of the map of the clusters (metacool) once it is
+        installed; None if the run has the step."""
     try:
-        mtsc.check_refine()
         if enzyme is not None:
             mtsc.restriction_enzymes(enzyme)
+        if required:
+            mtsc.check_refine()
+        elif (missing := mtsc.refine_missing()) is not None:
+            return logging.WARNING, (
+                f"The run has no step scaffold, {SCAFFOLD_STEP}: it needs instaGRAAL's refine, and {missing}: "
+                f"{mtsc.INSTALL}, then {scaffold_later(metacool, inputs, enzyme)} stores them in the map of the clusters."
+            )
         if inputs.kind == mti.MAP:
             with mtmc.read_errors(input_map):
                 resolved = mtsc.resolves_contigs(mtmc.open_map(input_map))
             if not resolved:
-                raise mtsc.ScaffoldError(
-                    f"--scaffold: {input_map} has one bin per contig (or bins wider than {mtsc.BINSIZE:,} bp), which "
-                    "tells nothing of where the contacts of a contig are, and the step scaffold reads the contacts next "
-                    "to its ends. Give the run the pairs files or the BAM files of its libraries in place of the map, "
-                    f"which it makes the map from and scaffolds from, or run {SCAFFOLD_COMMAND} on the map of its "
-                    "clusters with --pairs after the run."
+                why = (
+                    f"{input_map} has one bin per contig (or bins wider than {mtsc.BINSIZE:,} bp), which tells nothing "
+                    "of where the contacts of a contig are, and the step scaffold reads the contacts next to its ends. "
+                    "Give the run the pairs files or the BAM files of its libraries in place of the map, which it makes "
+                    f"the map from and scaffolds from, or run {SCAFFOLD_COMMAND} on the map of its clusters with --pairs "
+                    "after the run."
                 )
+                if required:
+                    raise mtsc.ScaffoldError(f"--scaffold: {why}")
+                return logging.INFO, f"The run has no step scaffold, {SCAFFOLD_STEP}: {why}"
     except mtmc.MetacoolError as error:
         logger.error(str(error))
         raise
+    return None
 
 
 def run_scaffold_step(metacool, assembly, outdir, tmp_dir, pairs, threads, step, stages, enzyme=None):
-    """The step scaffold of a pipeline run with --scaffold, its step step, the
-    last before export, on the map of its clusters, metacool, once no step
+    """The step scaffold of a pipeline run, its step step, the last before
+    export, on the map of its clusters, metacool, once no step
     changes it again: the scaffolds of its MAGs, from the assembly (plain: see
     metator.validation.plain_assembly) and the pairs files of the run (pairs:
     none from a map, whose bins resolve its contigs; counted in the
@@ -3136,7 +3201,7 @@ def run_mge(
     run is recorded with the round, and under its name in the metator
     metadata of the map (see metator.metacool.write_map). scaffolds_follow:
     whether the run stores the scaffolds of the MAGs of the map after (the
-    step scaffold of pipeline --scaffold), which the map drops, without a
+    step scaffold of pipeline), which the map drops, without a
     warning, if the MGE genomes regroup its contigs (see
     metator.metacool.write_map)."""
     name = mtcl.MGE_RANDOM if random else mtcl.MGE
@@ -3578,7 +3643,7 @@ def markers_entry(found, evalue, bias, domain_cutoff):
 # ---------------------------------------------------------------------------
 
 # The command that writes the scaffolds of the MAGs of a map, as the step
-# scaffold of a pipeline run with --scaffold does.
+# scaffold of a pipeline run does.
 SCAFFOLD_COMMAND = "metator scaffold"
 
 
@@ -3611,7 +3676,7 @@ def scaffold_pairs(pairs):
         if inputs.kind != mti.PAIRS:
             raise mtmc.MetacoolError(
                 f"--pairs takes the pairs files of the run, and {pairs} is {inputs.describe()}: give its pairs files "
-                "(metator pipeline --scaffold takes BAM files too)."
+                "(metator pipeline takes BAM files too)."
             )
     except mtmc.MetacoolError as error:
         logger.error(str(error))
@@ -3623,7 +3688,7 @@ def run_scaffold(
     metacool, outfile, planned, assembly, outdir, tmp_dir, pairs=None, threads=1, junction=mtsc.JUNCTION, enzyme=None
 ):
     """Scaffold the MAGs of a map, as metator scaffold does, and the step
-    scaffold of pipeline --scaffold on the map of its clusters.
+    scaffold of pipeline on the map of its clusters.
 
     The scaffolds of the MAGs of the map metacool, as the run read it
     (planned; None: opened now, as the step scaffold of pipeline reads the
@@ -3815,9 +3880,8 @@ def scaffold(
     place, and so does a run in the directory of MAP), and locks it while it
     works.
 
-    instaGRAAL is an optional dependency, which runs on Python 3.10 to 3.12:
-    pip install "metator[scaffold]". [cyan]metator pipeline --scaffold[/] runs
-    this step before its step export.
+    [cyan]metator pipeline[/] runs this step before its step export, whenever
+    it can scaffold (--no-scaffold leaves it out).
     """
     outdir = outdir or "."
     scaffolds_dir = join(outdir, mtsc.SCAFFOLDS_DIR)

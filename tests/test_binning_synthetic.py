@@ -1062,8 +1062,10 @@ def test_pipeline_from_a_filtered_metacool(metagenome, metagenome_inputs, tmp_pa
             fields = line.split("\t")
             if line.startswith("#") or (fields[1] in kept and fields[3] in kept):
                 kept_pairs.write(line)
+    # --no-scaffold: the run from the map at 1 kb would scaffold its MAGs, which
+    # tests/test_scaffold.py tests, and its history would end with them.
     common = ["-a", str(metagenome_inputs["assembly"]), "-d", str(metagenome_inputs["depth"]), "-e", "DpnII", "-s", "50000",
-              "-i", "10", "-j", "5", "-T", str(tmp_path / "tmp")]  # fmt: skip
+              "-i", "10", "-j", "5", "-T", str(tmp_path / "tmp"), "--no-scaffold"]  # fmt: skip
     random.seed(0)
     kept_map = _contig_map(metagenome_inputs, tmp_path / "kept.metacool", pairs=pairs)
     run_cli("pipeline", str(kept_map), "-o", str(tmp_path / "pair"), *common)
@@ -1115,7 +1117,10 @@ def test_pipeline_from_pairs_or_bam_files(metagenome, metagenome_inputs, tmp_pat
     its output directory, named after --prefix, in a step more, first; then
     gives the clusters, the tables and the map of the clusters of a run from
     the map of those pairs, as metacooler create pairs makes it: the same bins,
-    contacts, contigs, clusters and contact statistics."""
+    contacts, contigs, clusters and contact statistics. And, by default, the
+    step scaffold, before export, from those pairs, with instaGRAAL's refine:
+    its scaffolds/, and the columns of the scaffolds of the MAGs in the map,
+    which the run from the map of one bin per contig cannot give."""
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
     common = ["-a", str(metagenome_inputs["assembly"]), "-d", str(metagenome_inputs["depth"]), "-e", "DpnII", "-s", "50000",
               "-i", "10", "-j", "5", "-p", "sample", "-T", str(tmp_path / "tmp")]  # fmt: skip
@@ -1155,7 +1160,9 @@ def test_pipeline_from_pairs_or_bam_files(metagenome, metagenome_inputs, tmp_pat
         for table in ["bins", "pixels", "chroms"]:
             pd.testing.assert_frame_equal(getattr(clr, table)()[:], getattr(ref, table)()[:])
         mc, ref_mc = metacooler.MetaCooler(str(written)), metacooler.MetaCooler(str(expected))
-        pd.testing.assert_frame_equal(mc.genomes, ref_mc.genomes)
+        scaffolded = list(mtmc.SCAFFOLD_GENOME_COLUMNS)
+        assert not set(scaffolded) & set(ref_mc.genomes.columns) and mc.genomes.scaffold_status.notna().any()
+        pd.testing.assert_frame_equal(mc.genomes.drop(columns=scaffolded), ref_mc.genomes)
         assert mc.cluster_rounds == ref_mc.cluster_rounds
         pd.testing.assert_frame_equal(mc.clusters, ref_mc.clusters)
         assert clr.info["metadata"]["qc"] == ref.info["metadata"]["qc"]
@@ -1167,21 +1174,22 @@ def test_pipeline_from_pairs_or_bam_files(metagenome, metagenome_inputs, tmp_pat
         assert parameters["input"] == arguments and parameters["map"] == str(written)
         # The output directory: the map, the log and the outputs of the run
         # (the FASTA files of its clusters and of its MAGs, their cool files,
-        # the tables, the plots and the report).
+        # the tables, the plots, the scaffolds and the report).
         (log,) = logs(out, "pipeline")
-        outputs = ["cool", "fasta", log.name, "plots", "sample.metacool", "tables", *mtr.report_files("sample")]
+        outputs = ["cool", "fasta", log.name, "plots", "sample.metacool", "scaffolds", "tables", *mtr.report_files("sample")]
         # The log and the report named after the map, <prefix>.metacool (-p).
         assert re.fullmatch(r"sample\.metator_[0-9]{14}\.log", log.name)
         assert sorted(path.name for path in out.iterdir()) == sorted(outputs)
         steps = [line.split(" :: ", 2)[2] for line in log.read_text().splitlines() if " :: INFO :: [" in line]
         assert steps == [
-            f"[1/7] map: the contact map of the contigs, from {what}",
-            f"[2/7] network: the contigs of {written} and their contacts",
-            "[3/7] partition: the clusters of the network",
-            "[4/7] validation: miComplete checks the clusters, and the contaminated ones are partitioned again",
-            "[5/7] markers: the marker genes of the contigs, as miComplete finds them in their clusters",
-            "[6/7] dendrogram: the genomes and the contigs of each genome, clustered hierarchically",
-            "[7/7] export: the outputs of the run, from its map",
+            f"[1/8] map: the contact map of the contigs, from {what}",
+            f"[2/8] network: the contigs of {written} and their contacts",
+            "[3/8] partition: the clusters of the network",
+            "[4/8] validation: miComplete checks the clusters, and the contaminated ones are partitioned again",
+            "[5/8] markers: the marker genes of the contigs, as miComplete finds them in their clusters",
+            "[6/8] dendrogram: the genomes and the contigs of each genome, clustered hierarchically",
+            "[7/8] scaffold: the contigs of each MAG ordered and oriented into scaffolds by instaGRAAL",
+            "[8/8] export: the outputs of the run, from its map",
         ]
         # Without --mges, the run has no steps mge and host, and says so.
         assert "INFO :: No list of MGE contigs (--mges): the run has no steps mge and host, " in log.read_text()
@@ -1815,8 +1823,11 @@ def test_pipeline_with_mges_from_pairs_files(metagenome, metagenome_inputs, tmp_
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
     assembly, depth = str(metagenome_inputs["assembly"]), str(metagenome_inputs["depth"])
     mges = _mge_list(metagenome, tmp_path / "mges.txt")
+    # --no-scaffold: the run from pairs would scaffold its MAGs, which the run
+    # from the map of one bin per contig cannot (see
+    # test_pipeline_from_pairs_or_bam_files).
     common = ["-a", assembly, "-d", depth, "-e", "DpnII", "-s", "20000", "-i", "10", "-j", "5", "-p", "sample",
-              "-T", str(tmp_path / "tmp"), "--mges", str(mges)]  # fmt: skip
+              "-T", str(tmp_path / "tmp"), "--mges", str(mges), "--no-scaffold"]  # fmt: skip
     contig_data = mtn.create_contig_data(assembly, depth, "DpnII")
     reference = contig_map(metagenome_inputs["pairs"], contig_data, tmp_path / "sample.metacool", columns=False)
     runs = {"map": str(reference), "pairs": str(metagenome_inputs["pairs"])}

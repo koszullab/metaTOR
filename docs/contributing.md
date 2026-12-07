@@ -47,7 +47,7 @@ uv run ty check src                             # types
       on macOS, the next Python allowed to fail; the report of a run through
       MultiQC;
     - `bounds`: the tests at the oldest versions the dependencies allow
-      (Python 3.10) and at the newest (Python 3.14), ignoring `uv.lock`;
+      (Python 3.11) and at the newest (Python 3.14), ignoring `uv.lock`;
     - `install`: the wheel installed with pip on Linux and macOS, x86-64
       and arm64, then the quickstart's pipeline with nothing on `PATH`;
     - `wheels`: a wheel for every dependency, on every platform and Python;
