@@ -237,7 +237,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   has a section Scaffolds, with the N50 of the scaffolds of each MAG against
   that of its contigs, and links to the scaffolds of each MAG,
   `scaffolds.txt` and the map of the scaffolds. Keys and columns are added
-  only: `format_version` stays 1.
+  only: `format_version` stays 1. ([#115](https://github.com/koszullab/metaTOR/pull/115))
 - **Output folders** (see [Conventions](cli.md#conventions)):
   `fasta/mags_with-mges/`, `fasta/mags/` (each MAG as contigs and stitched),
   `fasta/mges/`, `fasta/mges_random/`, `cool/` (a balanced cool file per
@@ -297,6 +297,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   converges are named in one warning, once they are written, in place of
   cooler's `ConvergenceWarning` for each, with its line of code; they keep
   the weights of its last iteration, as before.
+  ([#115](https://github.com/koszullab/metaTOR/pull/115))
 - The quality plots are drawn without pyplot; one that fails is a warning
   (1.4.0 stopped).
 - **The log:** a hicstuff-style header (`## cmd:`, `## <option>: <value>`)
