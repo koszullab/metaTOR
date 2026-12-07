@@ -10,7 +10,7 @@ version: "1.4.0"
 date-released: "2026-11-17"
 license: "GPL-3.0-or-later"
 repository-code: "https://github.com/koszullab/metaTOR"
-url: "https://koszullab.github.io/metator/"
+url: "https://koszullab.github.io/metaTOR/"
 keywords:
   - "metagenomics"
   - "bioinformatics"

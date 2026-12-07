@@ -1,7 +1,7 @@
 name: Docs
 
 # CONVENTIONS.md § 8: the site (docs/ and zensical.toml) built on every pull
-# request, strictly, and deployed to GitHub Pages, at https://koszullab.github.io/metator/,
+# request, strictly, and deployed to GitHub Pages, at https://koszullab.github.io/metaTOR/,
 # from master. Pages deploys from a branch only: the github-pages
 # environment refuses a tag, and a release is cut with `git push --follow-tags`,
 # so the push of the release commit deploys it, with its version.

@@ -687,7 +687,7 @@ parses line by line (`metator.report.read_txt` reads it back):
 ```text
 # metaTOR report of sample
 # format 1: [section] then a key and its value per line; [table: name] then a header and a row
-# per line, on spaces; NA: missing. See https://koszullab.github.io/metator/formats/#the-report-of-a-run
+# per line, on spaces; NA: missing. See https://koszullab.github.io/metaTOR/formats/#the-report-of-a-run
 
 [report]
 format_version   1

@@ -8,7 +8,7 @@ would switch Claude Code off reading it; a personal one holding the line
 metaTOR clusters the contigs of a metagenome assembly into MAGs from the Hi-C
 contacts between them (metaHiC), clusters the contigs of mobile genetic
 elements, and finds their host MAGs. Read [README.md](README.md) and the
-[documentation](https://koszullab.github.io/metator/) first; the project's
+[documentation](https://koszullab.github.io/metaTOR/) first; the project's
 conventions are
 [koszullab/.github's CONVENTIONS.md](https://github.com/koszullab/.github/blob/main/CONVENTIONS.md).
 

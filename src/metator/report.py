@@ -223,7 +223,7 @@ TOOL = kit.Tool(
     columns=MQC_COLUMNS,
     id="metator",
     description="metaTOR runs: the MAGs of the map of each run, and its MGE clusters",
-    docs="https://koszullab.github.io/metator/formats/#the-report-of-a-run",
+    docs="https://koszullab.github.io/metaTOR/formats/#the-report-of-a-run",
     template=Path(__file__).resolve().parent / "templates" / "report.html.j2",
 )
 

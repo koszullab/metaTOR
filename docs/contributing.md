@@ -59,7 +59,7 @@ uv run ty check src                             # types
 ## Documentation
 
 The site is built from `docs/` by [Zensical](https://zensical.org) and served
-at <https://koszullab.github.io/metator/>.
+at <https://koszullab.github.io/metaTOR/>.
 
 ```bash
 uv run --only-group docs zensical serve     # live preview at http://localhost:8000

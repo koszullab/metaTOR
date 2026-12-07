@@ -1,6 +1,6 @@
 [project]
 site_name = "metaTOR"
-site_url = "https://koszullab.github.io/metator/"
+site_url = "https://koszullab.github.io/metaTOR/"
 site_description = "Bin metagenomes from their Hi-C contacts."
 site_author = "Romain Koszul Laboratory"
 copyright = "&copy; 2021-2026 Romain Koszul Laboratory"

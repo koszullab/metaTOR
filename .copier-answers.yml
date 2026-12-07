@@ -13,7 +13,7 @@ compiled_dependencies: true
 default_branch: master
 description: A pipeline for binning metagenomic datasets from metaHiC data.
 distribution: metator
-docs_url: https://koszullab.github.io/metator/
+docs_url: https://koszullab.github.io/metaTOR/
 docstring_style: numpy
 doi: ''
 entry_point: metator.cli:cli

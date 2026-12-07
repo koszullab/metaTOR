@@ -4,7 +4,7 @@
 [![Python versions](https://img.shields.io/pypi/pyversions/metator.svg)](https://pypi.org/project/metator/)
 [![Bioconda](https://img.shields.io/conda/vn/bioconda/metator?color=blue)](https://anaconda.org/bioconda/metator)
 [![CI](https://github.com/koszullab/metator/actions/workflows/ci.yml/badge.svg)](https://github.com/koszullab/metator/actions/workflows/ci.yml)
-[![Docs](https://github.com/koszullab/metator/actions/workflows/docs.yml/badge.svg)](https://koszullab.github.io/metator/)
+[![Docs](https://github.com/koszullab/metator/actions/workflows/docs.yml/badge.svg)](https://koszullab.github.io/metaTOR/)
 [![codecov](https://codecov.io/gh/koszullab/metator/branch/master/graph/badge.svg)](https://codecov.io/gh/koszullab/metator)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-0298c3.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -18,12 +18,12 @@ mobile genetic elements (MGEs) and finds their host MAGs.
   <img src="https://raw.githubusercontent.com/koszullab/metaTOR/master/docs/images/metator_logo.png" width="200">
 </p>
 
-**Documentation: <https://koszullab.github.io/metator/>**:
-[quickstart](https://koszullab.github.io/metator/quickstart/),
-[the end-to-end pipeline](https://koszullab.github.io/metator/end-to-end/),
-[concepts](https://koszullab.github.io/metator/concepts/),
-[CLI reference](https://koszullab.github.io/metator/cli/) and
-[file formats](https://koszullab.github.io/metator/formats/).
+**Documentation: <https://koszullab.github.io/metaTOR/>**:
+[quickstart](https://koszullab.github.io/metaTOR/quickstart/),
+[the end-to-end pipeline](https://koszullab.github.io/metaTOR/end-to-end/),
+[concepts](https://koszullab.github.io/metaTOR/concepts/),
+[CLI reference](https://koszullab.github.io/metaTOR/cli/) and
+[file formats](https://koszullab.github.io/metaTOR/formats/).
 
 ## Installation
 
@@ -33,7 +33,7 @@ pip install metator                          # Python 3.11 to 3.14
 ```
 
 Docker images are at `ghcr.io/koszullab/metator`. See
-[Installation](https://koszullab.github.io/metator/installation/) for the
+[Installation](https://koszullab.github.io/metaTOR/installation/) for the
 development version.
 
 ## Usage
@@ -77,15 +77,15 @@ in `binning/`:
 | `report` | Writes the report of a run from the map of its clusters. |
 
 `metator --help` lists the commands, and `metator <command> --help` their
-options. The [quickstart](https://koszullab.github.io/metator/quickstart/)
+options. The [quickstart](https://koszullab.github.io/metaTOR/quickstart/)
 runs metaTOR on the test data of this repository.
 
 ## Migrating from metaTOR 1.x
 
 metaTOR 2.0 no longer aligns reads, and removed the commands that hicstuff,
 metacooler or pairix replace (`qc`, `contactmap`, `metacool`, `pairs`); 1.x's
-`scaffold` gave way to a new `scaffold`, with instaGRAAL. [Migrating to 2.0](https://koszullab.github.io/metator/migration/)
-lists every change, and [Other tools](https://koszullab.github.io/metator/other-tools/)
+`scaffold` gave way to a new `scaffold`, with instaGRAAL. [Migrating to 2.0](https://koszullab.github.io/metaTOR/migration/)
+lists every change, and [Other tools](https://koszullab.github.io/metaTOR/other-tools/)
 what replaces each command.
 
 ## Contributing
@@ -101,7 +101,7 @@ Contributions are welcome: see
 > *Frontiers in Genetics* 10: 753.
 > <https://doi.org/10.3389/fgene.2019.00753>
 
-Related work ([BibTeX and the tools metaTOR runs](https://koszullab.github.io/metator/citation/)):
+Related work ([BibTeX and the tools metaTOR runs](https://koszullab.github.io/metaTOR/citation/)):
 
 * [Metagenomic chromosome conformation capture (meta3C) unveils the diversity of chromosome organization in microorganisms](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC4381813/), Martial Marbouty, Axel Cournac, Jean-François Flot, Hervé Marie-Nelly, Julien Mozziconacci, and Romain Koszul. eLife, 2014.
 * [Scaffolding bacterial genomes and probing host-virus interactions in gut microbiome by proximity ligation (chromosome capture) assay](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC5315449/), Martial Marbouty, Lyam Baudry, Axel Cournac, and Romain Koszul. Science Advances, 2017.

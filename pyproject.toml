@@ -113,9 +113,9 @@ docs = [
 
 [project.urls]
 Homepage = "https://github.com/koszullab/metaTOR"
-Documentation = "https://koszullab.github.io/metator/"
+Documentation = "https://koszullab.github.io/metaTOR/"
 Repository = "https://github.com/koszullab/metaTOR"
-Changelog = "https://koszullab.github.io/metator/changelog/"
+Changelog = "https://koszullab.github.io/metaTOR/changelog/"
 Issues = "https://github.com/koszullab/metaTOR/issues"
 
 [project.scripts]
