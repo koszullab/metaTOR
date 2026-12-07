@@ -277,6 +277,101 @@ jobs:
           cli metator pipeline tests_data/alignment.pairs --assembly tests_data/assembly.fa --enzyme DpnII --depth tests_data/depth.txt --size 20000 --threads 2 --outdir "$RUNNER_TEMP/run"
           ls "$RUNNER_TEMP"/run/assembly.metacool "$RUNNER_TEMP"/run/assembly.report.html "$RUNNER_TEMP"/run/assembly.metator_*.log
 
+  # metaTOR's own: a whole run, end to end, as a user makes it with what PyPI
+  # alone installs, on a synthetic community whose truth is known
+  # (tests/e2e/simulate.py), and its MAGs, MGE clusters and scaffolds checked
+  # against that truth (tests/e2e/check.py). The seeds are fixed, and the
+  # thresholds loose enough to survive upstream changes (bwa, igraph's Louvain,
+  # NumPy's random numbers). From reads: the community's Hi-C reads, some of
+  # them across a DpnII ligation junction, mapped by hicstuff in cutsite mode
+  # with bwa in-process (pybwa), then metator pipeline on hicstuff's map. From
+  # pairs: a larger community, 15 Mb in 9 genomes and 4 MGEs, whose pairs need
+  # no aligner, with --mges.
+  e2e:
+    name: End to end, from ${{ matrix.start }}
+    runs-on: ubuntu-latest
+    # About 4 minutes from reads, 1 from pairs.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        start: [reads, pairs]
+    env:
+      START: ${{ matrix.start }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      # As the install job installs it; from reads, with hicstuff, which a
+      # user installs beside metator to make the map.
+      - name: The wheel, from wheels, in a fresh environment
+        run: |
+          python -m pip wheel --no-deps --wheel-dir dist .
+          python -m venv "$RUNNER_TEMP/venv"
+          hicstuff=()
+          if [ "$START" = reads ]; then hicstuff=("hicstuff>=4.0.0"); fi
+          "$RUNNER_TEMP/venv/bin/pip" install --only-binary :all: --no-binary micomplete dist/*.whl "${hicstuff[@]}"
+
+      # From the repository's root: the scripts import tests/synthetic.py.
+      - name: The community
+        run: |
+          reads=()
+          if [ "$START" = reads ]; then reads=(--reads --junctions 0.3); fi
+          "$RUNNER_TEMP/venv/bin/python" -m tests.e2e.simulate "$RUNNER_TEMP/e2e" --community "$START" "${reads[@]}"
+
+      # hicstuff calls sort, so it runs with the runner's PATH, but no aligner
+      # may be on it: -a bwa must align in-process, with pybwa.
+      - name: The map, by hicstuff pipeline -m cutsite -a bwa
+        if: matrix.start == 'reads'
+        working-directory: ${{ runner.temp }}/e2e
+        run: |
+          for program in bwa bowtie2; do
+            if command -v "$program"; then echo "::error::$program is on PATH: hicstuff would not align in-process"; exit 1; fi
+          done
+          "$RUNNER_TEMP/venv/bin/hicstuff" pipeline -g assembly.fa -e DpnII -m cutsite -a bwa -M metacool -t 4 -o hic -P sample R1.fq.gz R2.fq.gz
+          log=$(echo hic/sample.hicstuff_*.log)
+          grep -q 'Aligning with bwa mem in-process, pybwa' "$log" ||
+            { echo "::error::hicstuff did not align with bwa in-process"; exit 1; }
+          # The reads across a junction are cut in two: more pairs after.
+          awk '/Number of pairs before digestion:/ { before = $NF } /Number of pairs after digestion:/ { after = $NF }
+            END { print before " pairs before digestion, " after " after"; exit !(after > before) }' "$log" ||
+            { echo "::error::hicstuff's cutsite mode cut no read"; exit 1; }
+
+      # As the install job runs it: with nothing on PATH.
+      - name: metator pipeline
+        working-directory: ${{ runner.temp }}/e2e
+        run: |
+          if [ "$START" = reads ]; then input=(hic/sample.metacool); else input=(synthetic.pairs --mges mges.txt); fi
+          env -i HOME="$HOME" PATH=/nonexistent "$RUNNER_TEMP/venv/bin/metator" pipeline "${input[@]}" --assembly assembly.fa \
+            --enzyme DpnII --depth depth.txt --size 50000 --seed 1 --threads 4 --prefix sample --outdir binning
+
+      - name: The run against the truth
+        run: |
+          if [ "$START" = reads ]; then options=(--from map); else options=(--from pairs --mges); fi
+          "$RUNNER_TEMP/venv/bin/python" -m tests.e2e.check "$RUNNER_TEMP/e2e/binning" "$RUNNER_TEMP/e2e" --prefix sample "${options[@]}"
+
+      # The logs, tables and reports of a run that fails, not its maps and reads.
+      - name: The run, if it fails
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-${{ matrix.start }}
+          path: |
+            ${{ runner.temp }}/e2e/*.tsv
+            ${{ runner.temp }}/e2e/hic/*.log
+            ${{ runner.temp }}/e2e/hic/*.report.*
+            ${{ runner.temp }}/e2e/binning/*.log
+            ${{ runner.temp }}/e2e/binning/*.report.*
+            ${{ runner.temp }}/e2e/binning/tables
+            ${{ runner.temp }}/e2e/binning/scaffolds/*.txt
+            ${{ runner.temp }}/e2e/binning/scaffolds/*.tsv
+          if-no-files-found: ignore
+
   # Whether a plain pip install needs a compiler, on every platform and Python
   # the package supports. Resolving from wheels only is not enough: it falls
   # back to older versions that have wheels. So each platform is resolved as
