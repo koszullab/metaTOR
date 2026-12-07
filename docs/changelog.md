@@ -222,6 +222,22 @@ tools](other-tools.md) says what replaces each removed command. Below,
   `<name>.report_mqc.yaml` (a MultiQC General Statistics row). `export` and
   `pipeline` write it too. New dependencies: `jinja2`, `pyyaml`. See [The
   report of a run](formats.md#the-report-of-a-run).
+- **The report has the dendrograms and the scaffolds** that the steps
+  `dendrogram` and `scaffold` of `pipeline` (or `metacooler dendrogram` and
+  `metator scaffold`) stored in the map, which it left out. `dendrogram`
+  among the `steps` of the run when the map holds the dendrograms, with
+  `dendrogram_method` and `dendrogram_distance`, and a section `dendrograms`
+  (the genomes in the dendrogram of the genomes, and those with one of their
+  contigs). `scaffold` among the `steps`, with `scaffold_contacts`,
+  `scaffold_junction_bp` and `instagraal_version`, and its command line; a
+  section `scaffolds` (the MAGs scaffolded, skipped and failed, their contigs
+  and scaffolds, those that join contigs, the circular scaffolds, the
+  largest); and, in the table `mags`, `scaffold_status`, `scaffolds`,
+  `scaffold_n50_bp`, `largest_scaffold_bp` and `circular_scaffolds`. The page
+  has a section Scaffolds, with the N50 of the scaffolds of each MAG against
+  that of its contigs, and links to the scaffolds of each MAG,
+  `scaffolds.txt` and the map of the scaffolds. Keys and columns are added
+  only: `format_version` stays 1. ([#115](https://github.com/koszullab/metaTOR/pull/115))
 - **Output folders** (see [Conventions](cli.md#conventions)):
   `fasta/mags_with-mges/`, `fasta/mags/` (each MAG as contigs and stitched),
   `fasta/mges/`, `fasta/mges_random/`, `cool/` (a balanced cool file per
@@ -276,7 +292,12 @@ tools](other-tools.md) says what replaces each removed command. Below,
   assembly is decompressed once per run.
 - Numbers read back from the tables are exact, under pandas 2 and 3.
 - The partition computes core-cluster distances in threads, not processes.
-- Python warnings are shown and logged.
+- Python warnings are shown and logged. The cool files of the MAGs whose
+  balancing stops at the iteration limit of `cooler balance` before it
+  converges are named in one warning, once they are written, in place of
+  cooler's `ConvergenceWarning` for each, with its line of code; they keep
+  the weights of its last iteration, as before.
+  ([#115](https://github.com/koszullab/metaTOR/pull/115))
 - The quality plots are drawn without pyplot; one that fails is a warning
   (1.4.0 stopped).
 - **The log:** a hicstuff-style header (`## cmd:`, `## <option>: <value>`)

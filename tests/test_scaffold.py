@@ -24,6 +24,7 @@ import pytest
 
 import metator.metacool as mtmc
 import metator.outputs as mto
+import metator.report as mtr
 import metator.scaffold as mtsc
 from metator.version import __version__
 from tests import alignments, synthetic
@@ -1545,3 +1546,12 @@ def test_pipeline_with_scaffold_from_pairs_or_bam_files(
     assert (entry["contacts"], entry["enzyme"], entry["command"]) == ("pairs", enzyme, entry["command"])
     assert entry["command"].startswith("metator pipeline ") and entry["parameters"]["scaffold"] is bool(given)
     assert entry[mtmc.ASSIGNMENT_DIGEST] == mtmc.assignment_digest(*mtmc.map_assignment(clusters))
+    # Its report, written last: the step scaffold, last of the steps of the
+    # map, and the scaffolds of the MAGs, as their table counts them.
+    sections, _ = mtr.read_txt(out / mtr.report_files("sample")[0])
+    assert sections["run"]["steps"].split(",")[-1] == "scaffold" and sections["run"]["scaffold_contacts"] == "pairs"
+    assert sections["commands"]["scaffold"] == entry["command"]
+    done = table[table["status"] == mtsc.SCAFFOLDED]
+    counted = {"mags_scaffolded": len(done), "scaffolded_contigs": done["contigs"].sum(),
+               "scaffolds": pd.to_numeric(done["scaffolds"]).sum(), "circular_scaffolds": pd.to_numeric(done["circular"]).sum()}  # fmt: skip
+    assert {key: sections["scaffolds"][key] for key in counted} == {key: str(int(value)) for key, value in counted.items()}
