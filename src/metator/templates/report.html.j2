@@ -10,7 +10,7 @@
 {% set clusters = report.clusters %}
 {% set contigs = report.contigs %}
 {% set contacts = report.contacts %}
-{% set nav = [("mags", "MAGs"), ("contigs", "Contigs"), ("contacts", "Contacts")] + ([("mges", "MGEs and hosts")] if "mges" in report else []) %}
+{% set nav = [("mags", "MAGs"), ("contigs", "Contigs"), ("contacts", "Contacts")] + ([("mges", "MGEs and hosts")] if "mges" in report else []) + ([("scaffolds", "Scaffolds")] if "scaffolds" in report else []) %}
 
 {% block overview %}
 <p class="cx-report__lead">The final clusters of the run, by quality class (miComplete's completeness and contamination: HQ &ge; 90% and &le; 5%, MQ &ge; 70% and &le; 10%, LQ &ge; 50% and &le; 10%, contaminated &ge; 50% and &gt; 10%, other &lt; 50%). Click a class to list its MAGs.</p>
@@ -26,6 +26,9 @@
   {{ kit.stat("Final clusters", kit.number(clusters.final_clusters), kit.mbp(clusters.final_clusters_bp)) }}
   {% if "mges" in report %}
   {{ kit.stat("MGE clusters", kit.number(report.mges.mge_clusters), (kit.number(report.hosts.mge_clusters_with_host) ~ " with a host MAG") if "hosts" in report else "hosts not found yet") }}
+  {% endif %}
+  {% if "scaffolds" in report %}
+  {{ kit.stat("Scaffolds", kit.number(report.scaffolds.scaffolds), "of " ~ kit.number(report.scaffolds.scaffolded_contigs) ~ " contigs in " ~ kit.number(report.scaffolds.mags_scaffolded) ~ " MAGs, " ~ kit.number(report.scaffolds.circular_scaffolds) ~ " circular") }}
   {% endif %}
 </div>
 <div class="cx-report__grid">
@@ -46,7 +49,8 @@
   <table class="cx-table cx-report__table" id="table-mags" data-sortable>
     <thead><tr>
       <th>MAG</th><th>Class</th><th class="cx-report__num">Length (bp)</th><th class="cx-report__num">Contigs</th><th class="cx-report__num">Completeness (%)</th><th class="cx-report__num">Contamination (%)</th>
-      <th class="cx-report__num">GC (%)</th><th class="cx-report__num">N50 (bp)</th><th class="cx-report__num">Hi-C abundance</th><th class="cx-report__num">Shotgun abundance</th><th class="cx-report__num">Intra-genome ratio</th><th>MGE clusters</th><th>Files</th>
+      <th class="cx-report__num">GC (%)</th><th class="cx-report__num">N50 (bp)</th><th class="cx-report__num">Hi-C abundance</th><th class="cx-report__num">Shotgun abundance</th><th class="cx-report__num">Intra-genome ratio</th><th>MGE clusters</th>
+      {% if "scaffolds" in report %}<th class="cx-report__num">Scaffolds</th><th class="cx-report__num">Scaffold N50 (bp)</th><th class="cx-report__num">Circular</th>{% endif %}<th>Files</th>
     </tr></thead>
     <tbody>
     {% for row in tables.mags %}
@@ -64,7 +68,12 @@
       <td class="cx-report__num">{{ kit.number(row.sg_abundance, 3) }}</td>
       <td class="cx-report__num">{{ kit.number(row.intra_genome_ratio, 3) }}</td>
       <td>{{ row.mges or "" }}</td>
-      <td>{% if link.fasta %}<a href="{{ link.fasta }}">fasta</a>{% endif %}{% if link.stitched %} · <a href="{{ link.stitched }}">stitched</a>{% endif %}{% if link.cool %} · <a href="{{ link.cool }}">cool</a>{% endif %}</td>
+      {% if "scaffolds" in report %}
+      <td class="cx-report__num" data-sort="{{ row.scaffolds if row.scaffolds is not none else '' }}">{{ kit.number(row.scaffolds) if row.scaffolds is not none else (row.scaffold_status or "") }}</td>
+      <td class="cx-report__num" data-sort="{{ row.scaffold_n50_bp if row.scaffold_n50_bp is not none else '' }}">{{ kit.number(row.scaffold_n50_bp) }}</td>
+      <td class="cx-report__num">{{ kit.number(row.circular_scaffolds) }}</td>
+      {% endif %}
+      <td>{% if link.fasta %}<a href="{{ link.fasta }}">fasta</a>{% endif %}{% if link.stitched %} · <a href="{{ link.stitched }}">stitched</a>{% endif %}{% if link.cool %} · <a href="{{ link.cool }}">cool</a>{% endif %}{% if link.scaffolds %} · <a href="{{ link.scaffolds }}">scaffolds</a>{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody>
@@ -151,6 +160,27 @@
   </div>
 </section>
 {% endif %}
+
+{% if "scaffolds" in report %}
+{% set scaffolds = report.scaffolds %}
+<section id="scaffolds" class="cx-report__section">
+  <h2>Scaffolds</h2>
+  <p class="cx-report__lead">The contigs of each MAG ordered and oriented into scaffolds by instaGRAAL's refine (metator scaffold), from the contacts within the MAG.</p>
+  {{ kit.facts([
+    ("MAGs scaffolded", kit.number(scaffolds.mags_scaffolded)),
+    ("Skipped / failed", kit.number(scaffolds.mags_skipped) ~ " / " ~ kit.number(scaffolds.mags_failed)),
+    ("Their contigs", kit.number(scaffolds.scaffolded_contigs) ~ " (" ~ kit.mbp(scaffolds.scaffolded_bp) ~ ")"),
+    ("Scaffolds", kit.number(scaffolds.scaffolds)),
+    ("MAGs with joins", kit.number(scaffolds.mags_with_joins)),
+    ("Circular scaffolds", kit.number(scaffolds.circular_scaffolds) ~ " in " ~ kit.number(scaffolds.mags_with_circular_scaffolds) ~ " MAGs"),
+    ("Largest scaffold", kit.number(scaffolds.largest_scaffold_bp) ~ " bp"),
+  ]) }}
+  {% if "plot-scaffolds" in figures %}
+  <p class="cx-report__note">Each scaffolded MAG, a dot: the N50 of its scaffolds against that of its contigs, its size its length; above the dotted diagonal, refine joined its contigs. Hover for its details. The scaffolds of each MAG are linked from its row in the table of the MAGs.</p>
+  {{ kit.plot("plot-scaffolds") }}
+  {% endif %}
+</section>
+{% endif %}
 {% endblock %}
 
 {% block run %}
@@ -158,6 +188,9 @@
 {{ kit.keys(report.run) }}
 {% if report.run.get("markers_predate_genomes") %}
 <p class="cx-report__note">The marker genes of the contigs (metator markers) predate the genomes of the map: they were found in another binning of its contigs, which a run changed since. Each contig keeps its own, but summed over a genome whose contigs changed, they give an estimate of miComplete's numbers. <code>metator markers MAP -a ASSEMBLY</code> finds them again in the genomes as they are.</p>
+{% endif %}
+{% if "dendrograms" in report %}
+<p class="cx-report__note">The dendrograms of the map (metacooler dendrogram, the step dendrogram of pipeline): {% if report.dendrograms.genome_tree_leaves is not none %}its {{ kit.number(report.dendrograms.genome_tree_leaves) }} genomes, and {% endif %}the contigs of {{ kit.number(report.dendrograms.contig_trees) }} of its genomes, clustered hierarchically from their contacts ({{ report.run.dendrogram_method or "NA" }} linkage). metacooler reads them: <code>metacooler.MetaCooler(MAP).dendrogram()</code>.</p>
 {% endif %}
 <h3>Clustering rounds</h3>
 <div class="cx-report__scroll">

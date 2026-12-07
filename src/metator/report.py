@@ -29,6 +29,15 @@ sample_name and report_files).
 The quality classes of the final clusters (HQ, MQ, LQ, Contaminated, Other:
 see metator.validation.bin_quality) are those of the values of miComplete,
 which the map holds at full precision, as the log of the run counts them.
+
+The dendrograms of the map (the step dendrogram of pipeline, metacooler
+dendrogram) are the trees that it holds, and how metacooler computed them:
+the step records no entry of its own, and metacooler drops the trees when an
+edit regroups the contigs, so their presence is what says that the step ran
+on the map as it is. The scaffolds of the MAGs (metator scaffold, the step
+scaffold of pipeline) are those that the map holds: the columns of its table
+of the MAGs that the step stores (metator.metacool.SCAFFOLD_GENOME_COLUMNS),
+and the run, under its scaffold entry.
 """
 
 import itertools
@@ -47,11 +56,13 @@ import metator.figures as mtf
 import metator.host as mth
 import metator.metacool as mtmc
 import metator.outputs as mto
+import metator.scaffold as mtsc
 import metator.validation as mtv
 from metator._report import PLOTLY_JS, REPORT_FILES, REPORT_HTML, REPORT_MQC, REPORT_TXT, Report, read_txt, report_files
 from metator.version import __version__
 
 __all__ = [
+    "DENDROGRAM_STEP",
     "FORMAT_VERSION",
     "MAG_COLUMNS",
     "MAX_HEATMAP_MAGS",
@@ -92,9 +103,12 @@ FORMAT_VERSION = 1
 QUALITIES = ("HQ", "MQ", "LQ", "Contaminated", "Other")
 QUALITY_COLOURS = {"HQ": "#1a9850", "MQ": "#91cf60", "LQ": "#fdae61", "Contaminated": "#d73027", "Other": "#bdbdbd"}
 
-#: The steps of a run that the map records, in their order, under the metator
-#: key of its metadata.
-STEPS = ("network", "partition", "validation", "markers", "mge", "host")
+#: The steps of a run, in the order of pipeline: each records its run under
+#: the metator key of the metadata of the map, but dendrogram, which
+#: metacooler stores (DENDROGRAM_STEP): the map holds its trees, and how they
+#: were computed, or none.
+STEPS = ("network", "partition", "validation", "markers", "mge", "host", "dendrogram", "scaffold")
+DENDROGRAM_STEP = "dendrogram"
 
 #: The most contigs that the plot of the GC content and the coverage of the
 #: contigs of report.html shows: those of the MAGs and of the MGE clusters
@@ -120,6 +134,11 @@ MAG_COLUMNS = (
     "intra_genome_ratio",
     "n_mges",
     "mges",
+    "scaffold_status",
+    "scaffolds",
+    "scaffold_n50_bp",
+    "largest_scaffold_bp",
+    "circular_scaffolds",
 )
 
 #: The columns of the General Statistics table of MultiQC (report_mqc.yaml):
@@ -286,6 +305,10 @@ def collect(metacool, mc, layout, stored):
     """
     metator = mc.metadata.get("metator") if isinstance(mc.metadata.get("metator"), dict) else {}
     entries = {name: metator[name] for name in STEPS if isinstance(metator.get(name), dict)}
+    # The dendrograms that the map holds, and how metacooler computed them
+    # (None: none).
+    trees = mc.dendrograms
+    dendrograms = mc.dendrogram_parameters
     parameters = {name: entry.get("parameters") or {} for name, entry in entries.items()}
     validation = parameters.get("validation", {})
     report = Report()
@@ -301,7 +324,7 @@ def collect(metacool, mc, layout, stored):
     # of pipeline, --iterations and --overlap of metator validation.
     recursive = ("rec_iter", "rec_overlap") if "rec_iter" in validation else ("iterations", "overlap")
     run = {
-        "steps": ",".join(entries),
+        "steps": ",".join(name for name in STEPS if name in entries or (name == DENDROGRAM_STEP and dendrograms is not None)),
         "input": ",".join(map(str, inputs)) if isinstance(inputs, list) else inputs,
         "assembly": validation.get("assembly"),
         "enzyme": parameters.get("network", {}).get("enzyme") or validation.get("enzyme"),
@@ -328,6 +351,21 @@ def collect(metacool, mc, layout, stored):
         # in another binning than the map's, which a run regrouped since: NA
         # when the map does not record it (see metator.metacool.markers_predate).
         run["markers_predate_genomes"] = mtmc.markers_predate(mc)
+    if dendrograms is not None:
+        # How metacooler clustered the genomes and the contigs: the linkage,
+        # and the distance between two of them.
+        run["dendrogram_method"] = dendrograms.get("method")
+        run["dendrogram_distance"] = dendrograms.get("distance")
+    if "scaffold" in entries:
+        # How the scaffolds were made (see metator.scaffold.Scaffolded): the
+        # contacts that refine was given (pairs, or map: those of the map),
+        # the length of the junction between two contigs of a scaffold, and
+        # instaGRAAL's version (NA: unknown).
+        settings = entries["scaffold"]
+        junction = settings.get("junction")
+        run["scaffold_contacts"] = settings.get("contacts")
+        run["scaffold_junction_bp"] = len(junction) if isinstance(junction, str) else None
+        run["instagraal_version"] = settings.get("instagraal")
     report.sections["run"] = run
 
     # The contigs, and where they went.
@@ -464,6 +502,13 @@ def collect(metacool, mc, layout, stored):
                 "intra_genome_ratio": _number(row.get("qc_intra_genome_ratio")),
                 "n_mges": len(hosted.get(name, [])),
                 "mges": ",".join(hosted.get(name, [])) or None,
+                # Its scaffolds: none for a MAG that metator scaffold skipped,
+                # or that refine stopped on, but its status.
+                "scaffold_status": _text(row.get("scaffold_status")),
+                "scaffolds": _number(row.get("scaffolds")),
+                "scaffold_n50_bp": _number(row.get("scaffold_N50")),
+                "largest_scaffold_bp": _number(row.get("largest_scaffold")),
+                "circular_scaffolds": _number(row.get("circular_scaffolds")),
             }
         )
     order = {label: position for position, label in enumerate(QUALITIES)}
@@ -523,12 +568,57 @@ def collect(metacool, mc, layout, stored):
             # No host run yet: the MGE clusters have no host to count.
             report.tables["mge_clusters"]["n_hosts"] = None
 
+    # The dendrograms: the leaves of that of the genomes (none without it),
+    # and the genomes with one of their contigs.
+    if dendrograms is not None:
+        genome_trees = [tree for tree in trees if tree.level == "genome"]
+        report.sections["dendrograms"] = {
+            "genome_tree_leaves": genome_trees[0].n_leaves if genome_trees else None,
+            "contig_trees": sum(tree.level == "contig" for tree in trees),
+        }
+
+    # The scaffolds of the MAGs, summed over them.
+    if mtmc.holds_scaffolds(mc):
+        report.sections["scaffolds"] = _scaffolds_section(report.tables["mags"])
+
     # The command lines of the steps.
     report.sections["commands"] = {name: entry.get("command") for name, entry in entries.items()}
 
     # What the plots of report.html are drawn from.
     report.plots = _plot_data(report, names, lengths, genome_of, mags, mge_of, gc, coverage, contigs, stored)
     return report
+
+
+def _text(value):
+    """A text of the map: None for a missing or an empty one."""
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _scaffolds_section(mags):
+    """The section scaffolds of the report (see collect), from its table of the
+    MAGs (mags), which holds the scaffolds of each: the MAGs that metator
+    scaffold scaffolded, skipped (see metator.scaffold.SKIPPED) or that refine
+    stopped on (FAILED); the contigs of the scaffolded ones, their length,
+    and their scaffolds; the MAGs whose scaffolds join contigs (fewer
+    scaffolds than contigs); the circular scaffolds, and the MAGs that have
+    one; the largest scaffold."""
+    status = mags["scaffold_status"]
+    done = mags[(status == mtsc.SCAFFOLDED).to_numpy()]
+    scaffolds = pd.to_numeric(done["scaffolds"], errors="coerce").fillna(0)
+    circular = pd.to_numeric(done["circular_scaffolds"], errors="coerce").fillna(0)
+    largest = pd.to_numeric(done["largest_scaffold_bp"], errors="coerce")
+    return {
+        "mags_scaffolded": len(done),
+        "mags_skipped": int((status == mtsc.SKIPPED).sum()),
+        "mags_failed": int((status == mtsc.FAILED).sum()),
+        "scaffolded_contigs": int(done["contigs"].sum()),
+        "scaffolded_bp": int(done["length_bp"].sum()),
+        "scaffolds": int(scaffolds.sum()),
+        "mags_with_joins": int((scaffolds.to_numpy() < done["contigs"].to_numpy()).sum()),
+        "circular_scaffolds": int(circular.sum()),
+        "mags_with_circular_scaffolds": int((circular > 0).sum()),
+        "largest_scaffold_bp": int(largest.max()) if largest.notna().any() else None,
+    }
 
 
 def _plot_data(report, names, lengths, genome_of, mags, mge_of, gc, coverage, contigs, stored):
@@ -580,10 +670,15 @@ def _plot_data(report, names, lengths, genome_of, mags, mge_of, gc, coverage, co
     matrix = np.zeros((len(heatmap_mags), len(heatmap_mags)))
     np.add.at(matrix, (first[kept], second[kept]), network["weight"].to_numpy()[kept])
     matrix = matrix + matrix.T - np.diag(np.diag(matrix))
+    # The N50 of the contigs of each scaffolded MAG, as the map has them, which
+    # the N50 of its scaffolds is drawn against.
+    scaffolded = table["name"][(table["scaffold_status"] == mtsc.SCAFFOLDED).to_numpy()].tolist()
+    contig_n50 = {name: _n50(lengths[genome_of == name])[0] for name in scaffolded}
     return {
         "contigs": plotted,
         "lengths": distribution,
         "heatmap": {"mags": heatmap_mags, "contacts": matrix.tolist(), "normalization": stored.normalization},
+        "contig_n50": contig_n50,
     }
 
 
@@ -782,6 +877,49 @@ def figures(report):
                        "title": {"text": f"{heatmap['normalization']} weights of the network, summed by MAG", "font": {"size": 12}}},
         }  # fmt: skip
 
+    # The scaffolds of the MAGs: the N50 of their scaffolds against that of
+    # their contigs, a dot per scaffolded MAG, its size its length; above the
+    # diagonal, refine joined its contigs.
+    contig_n50 = plots.get("contig_n50") or {}
+    if contig_n50:
+        data = []
+        for label in QUALITIES:
+            part = mags[(mags["quality"] == label).to_numpy() & mags["name"].isin(list(contig_n50)).to_numpy()]
+            if not len(part):
+                continue
+            data.append(
+                {
+                    "type": "scatter",
+                    "mode": "markers",
+                    "name": f"{label} ({len(part)})",
+                    "x": [contig_n50[name] for name in part["name"]],
+                    "y": part["scaffold_n50_bp"].tolist(),
+                    "text": part["name"].tolist(),
+                    "customdata": list(zip(part["contigs"].tolist(), part["scaffolds"].tolist(),
+                                           part["circular_scaffolds"].tolist(), part["largest_scaffold_bp"].tolist(), strict=True)),
+                    "marker": {
+                        "color": QUALITY_COLOURS[label],
+                        "size": (6 + 3 * np.sqrt(part["length_bp"].to_numpy() / 1e5)).clip(6, 40).tolist(),
+                        "line": {"width": 0.5, "color": "#333"},
+                        "opacity": 0.85,
+                    },
+                    "hovertemplate": "<b>%{text}</b><br>%{customdata[0]} contigs, N50 %{x:,} bp<br>"
+                    "%{customdata[1]} scaffolds, N50 %{y:,} bp, %{customdata[2]} circular<br>"
+                    "largest %{customdata[3]:,} bp<extra></extra>",
+                }
+            )  # fmt: skip
+        values = [value for trace in data for value in (*trace["x"], *trace["y"]) if value]
+        if values:
+            # The diagonal: a scaffold N50 that is the contig N50.
+            span = [min(values) / 1.5, max(values) * 1.5]
+            data.insert(0, {"type": "scatter", "mode": "lines", "x": span, "y": span, "showlegend": False,
+                            "hoverinfo": "skip", "line": {"dash": "dot", "color": "#999", "width": 1}})  # fmt: skip
+        figs["plot-scaffolds"] = {
+            "data": data,
+            "layout": {**base, "height": 460, "xaxis": {"title": "Contig N50 (bp)", **log_axis},
+                       "yaxis": {"title": "Scaffold N50 (bp)", **log_axis}},
+        }  # fmt: skip
+
     # The hosts of the MGE clusters: from each MGE cluster to its host MAGs.
     if "hosts" in tables and len(tables["hosts"]):
         links = tables["hosts"]
@@ -805,9 +943,10 @@ def figures(report):
 def _links(outdir, report, with_report=False):
     """The outputs of the run that its report.html links to, which are in its
     output directory, outdir, as metator export writes them: by MAG, its FASTA
-    files and its cool file; the tables, the plots, and the other two files of
-    the report (with_report: written with the page, whether they are there
-    yet or not)."""
+    files, its cool file, and its scaffolds (metator scaffold); the tables,
+    the plots, the table of the scaffolds and their map, and the other two
+    files of the report (with_report: written with the page, whether they are
+    there yet or not)."""
     txt, _, mqc = report_files(report.sample)
 
     def found(*parts):
@@ -816,12 +955,13 @@ def _links(outdir, report, with_report=False):
 
     mags = {
         name: {"fasta": found(mto.MAGS_DIR, f"{name}.fa"), "stitched": found(mto.MAGS_DIR, f"{name}{mto.STITCHED}"),
-               "cool": found(mto.COOL_DIR, f"{name}.cool")}
+               "cool": found(mto.COOL_DIR, f"{name}.cool"), "scaffolds": found(mtsc.SCAFFOLDS_DIR, f"{name}.fa")}
         for name in report.tables["mags"]["name"]
     }  # fmt: skip
+    scaffolds = [join(mtsc.SCAFFOLDS_DIR, name) for name in (mtsc.SUMMARY_FILE, f"{report.sample}{mtsc.MAP_SUFFIX}")]
     files = [path for path in (
         [join(mto.TABLES_DIR, name) for name in sorted(os.listdir(join(outdir, mto.TABLES_DIR)))] if os.path.isdir(join(outdir, mto.TABLES_DIR)) else []
-    ) + [join(mtf.PLOT_DIR, name) for name in (*mtf.PLOTS, mth.PLOT_FILE)] + [txt, mqc]
+    ) + [join(mtf.PLOT_DIR, name) for name in (*mtf.PLOTS, mth.PLOT_FILE)] + scaffolds + [txt, mqc]
         if os.path.exists(join(outdir, path)) or (with_report and path in (txt, mqc))]  # fmt: skip
     return {"mags": mags, "files": files}
 
