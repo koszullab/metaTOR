@@ -294,9 +294,9 @@ several libraries:
 ```bash
 # 1. The map of each library, without -f or -D: they leave out pairs (3C events
 #    that hicstuff filters, PCR duplicates) that metaTOR 1.x kept.
-hicstuff pipeline -g assembly.fa -e DpnII -M metacool -o hicstuff_L1 -P L1 \
+hicstuff pipeline -g assembly.fa -e DpnII -m cutsite -a bwa -M metacool -o hicstuff_L1 -P L1 \
     L1_R1.fq.gz L1_R2.fq.gz
-hicstuff pipeline -g assembly.fa -e DpnII -M metacool -o hicstuff_L2 -P L2 \
+hicstuff pipeline -g assembly.fa -e DpnII -m cutsite -a bwa -M metacool -o hicstuff_L2 -P L2 \
     L2_R1.fq.gz L2_R2.fq.gz
 
 # 2. One map of both libraries, their contacts summed.
@@ -312,10 +312,13 @@ metator pipeline sample.metacool -a assembly.fa -e DpnII -o binning
     mode `5spm`: with them, make the map from their pairs files with
     `metacooler create pairs`.
 
-hicstuff aligns the reads with bowtie2 by default. `--mapping 5spm` aligns
-them with `bwa mem -5SPM`, close to metaTOR 1.x's `--aligner bwa`
-(`bwa mem -5SP`): on the test reads of 1.x, it finds the same 28,510
-contacts between contigs as 1.x did.
+`-m cutsite -a bwa`, as above, is the recommended mode: it cuts the reads
+at their ligation junctions, and aligns them with bwa in-process (pybwa, a
+dependency of hicstuff), so nothing comes from outside PyPI. hicstuff aligns
+the reads with bowtie2 by default, whose programs must be on `PATH`.
+`--mapping 5spm` aligns them with `bwa mem -5SPM`, close to metaTOR 1.x's
+`--aligner bwa` (`bwa mem -5SP`): on the test reads of 1.x, it finds the
+same 28,510 contacts between contigs as 1.x did.
 
 `metacooler create pairs` makes the map from the pairs files of hicstuff
 (`<prefix>.valid_idx.pairs.gz`) or of another aligner:

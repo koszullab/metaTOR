@@ -36,7 +36,7 @@ Institut Pasteur.
 
 ```bash
 # The contact map of the contigs, from the reads, with hicstuff
-hicstuff pipeline -g assembly.fa -e DpnII -M metacool -o hicstuff -P sample R1.fq.gz R2.fq.gz
+hicstuff pipeline -g assembly.fa -e DpnII -m cutsite -a bwa -M metacool -o hicstuff -P sample R1.fq.gz R2.fq.gz
 
 # The map and the assembly to clusters: binning/sample.metacool
 metator pipeline hicstuff/sample.metacool --enzyme DpnII --depth depth.txt --threads 16 \

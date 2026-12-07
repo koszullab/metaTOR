@@ -40,7 +40,7 @@ the first bin of their contig.
     restriction fragment (see [Other tools](other-tools.md#from-the-reads-to-the-map)):
 
     ```bash
-    hicstuff pipeline -g assembly.fa -e DpnII -M metacool -o hicstuff -P sample R1.fq.gz R2.fq.gz
+    hicstuff pipeline -g assembly.fa -e DpnII -m cutsite -a bwa -M metacool -o hicstuff -P sample R1.fq.gz R2.fq.gz
     ```
 
 !!! tip "Or let the pipeline make the map"

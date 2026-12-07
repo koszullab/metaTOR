@@ -32,7 +32,7 @@ file, or an entry of a `.mmetacool` collection
 
 | Starting from | How to get the map |
 |---|---|
-| Reads | `hicstuff pipeline -g assembly.fa -e DpnII -M metacool -P sample R1.fq.gz R2.fq.gz` writes `sample.metacool` (hicstuff 4.0.0 or later) |
+| Reads | `hicstuff pipeline -g assembly.fa -e DpnII -m cutsite -a bwa -M metacool -P sample R1.fq.gz R2.fq.gz` writes `sample.metacool` (hicstuff 4.0.0 or later) |
 | Pairs files | `metacooler create pairs --pairs sample.pairs.gz --bins 1000 -o sample.metacool`, or give the pairs files to `metator pipeline` (below) |
 | BAM files | Give them to `metator pipeline` (below) |
 | Several libraries | `metacooler merge L1.metacool L2.metacool -o sample.metacool` sums their maps; or give the pairs or BAM files of every library to `metator pipeline` |
