@@ -256,7 +256,10 @@ the contacts of its contigs (with `--mges`, also of the MGE clusters it
 hosts), at the bins of the map, each contig a chromosome. `cooler balance`
 balances it with its defaults (the `weight` column,
 `clr.matrix(balance=True)`); a file too small to balance keeps `NaN`
-weights, with a warning.
+weights, with a warning. A file whose balancing stops at the iteration
+limit of `cooler balance` before it converges keeps the weights of its last
+iteration (`converged` is false in the attributes of its `weight` column):
+one warning names them all.
 
 ## The contact map of the clusters
 

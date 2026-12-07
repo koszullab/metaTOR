@@ -4,6 +4,7 @@ and what cannot write them (metator.cli.write_map_outputs)."""
 
 import cooler
 import metacooler
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -115,6 +116,54 @@ def test_cool_files_that_cooler_balance_cannot_balance(tmp_path, monkeypatch, lo
     assert clr.chromnames == ["c1", "c3"] and "weight" not in clr.bins()[:].columns
     unbalanced = f"{path} is not balanced, and keeps its raw contacts only: ValueError: cannot"
     assert _logged(logged) == [("WARNING", masked), ("WARNING", unbalanced)]
+
+
+def test_cool_files_whose_balancing_does_not_converge(tmp_path, monkeypatch, logged, recwarn):
+    """The cool files whose balancing stops at the iteration limit of cooler
+    balance before it converges keep the weights of its last iteration, and
+    one warning names them all, in place of cooler's for each, which it gives
+    as it stops (UNCONVERGED starts it); those that converge, none."""
+    rng = np.random.default_rng(0)
+    assignment = {"c1": "mag_1", "c2": "mag_2", "c3": "mag_1", "c4": "mag_2"}
+    bins = pd.DataFrame([(name, start, start + 20) for name in assignment for start in range(0, 400, 20)],
+                        columns=["chrom", "start", "end"])  # fmt: skip
+    lines = []
+    for mag in ("mag_1", "mag_2"):
+        contigs = [name for name, genome in assignment.items() if genome == mag]
+        for number in range(4000):
+            first, second = rng.choice(contigs, 2)
+            lines.append(f"{mag}_{number}\t{first}\t{rng.integers(1, 401)}\t{second}\t{rng.integers(1, 401)}\t+\t-\n")
+    pairs = tmp_path / "a.pairs"
+    pairs.write_text("## pairs format v1.0\n" + "".join(lines))
+    metacool = tmp_path / "map.metacool"
+    metacooler.from_pairs(str(metacool), pairs=str(pairs), bins=bins, contig_genome_map=assignment, ps=False)
+
+    # cooler balance's defaults: each converges.
+    written = mto.write_cool_files(str(metacool), str(tmp_path / "converged"), ["mag_1", "mag_2"])
+    assert all(cooler.Cooler(path).bins()[:]["weight"].notna().all() for path in written)
+    assert _logged(logged) == []
+
+    # One iteration: none does, as cooler says.
+    balance = cooler.balance_cooler
+    with pytest.warns(UserWarning, match=f"^{mto.UNCONVERGED}"):
+        balance(cooler.Cooler(written[0]), max_iters=1)
+    recwarn.clear()
+    monkeypatch.setattr("cooler.balance_cooler", lambda clr, **kwargs: balance(clr, max_iters=1, **kwargs))
+    out = tmp_path / "unconverged"
+    written = mto.write_cool_files(str(metacool), str(out), ["mag_1", "mag_2"])
+    for path in written:
+        clr = cooler.Cooler(path)
+        with clr.open("r") as group:
+            converged = group["bins/weight"].attrs["converged"]
+        assert clr.bins()[:]["weight"].notna().all() and not converged
+    assert _logged(logged) == [
+        (
+            "WARNING",
+            f"The balancing of 2 of the 2 cool file(s) in {out} stopped at the iteration limit of cooler balance before it "
+            "converged: their weights are those of its last iteration (mag_1, mag_2).",
+        )
+    ]
+    assert not [warning for warning in recwarn if mto.UNCONVERGED in str(warning.message)]
 
 
 def test_write_map_outputs_refuses_what_it_cannot_write(tmp_path, logged):

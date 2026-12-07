@@ -147,7 +147,8 @@ metator pipeline [OPTIONS] INPUT...
 - **Export**: as [`export`](#export), writes all the outputs from the map,
   replacing those of the steps, and the report last (see
   [Files of a run](#files)). The cool files are balanced with the defaults of
-  `cooler balance`; one too small to balance is a warning.
+  `cooler balance`; one too small to balance is a warning, and one warning
+  names those whose balancing did not converge.
 
 | Option | Default | Description |
 |---|---|---|

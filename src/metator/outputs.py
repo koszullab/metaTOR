@@ -31,6 +31,7 @@ summary of its final clusters (see final_summary).
 import os
 import shutil
 import tempfile
+import warnings
 from os.path import join
 
 import numpy as np
@@ -56,6 +57,12 @@ STITCHED = ".stitched.fa"
 #: N between two contigs of a stitched record, as metaTOR 1.x joined the
 #: contigs of an MGE cluster in mges_binned.fa.
 SPACER = 200
+
+#: The start of what cooler warns when its balancing stops at its iteration
+#: limit before it converges (its ConvergenceWarning): write_cool_files
+#: silences it, and logs the cool files that did not converge once, as the
+#: stats of the balancing say it (converged).
+UNCONVERGED = "Iteration limit reached without convergence"
 
 
 def write_fasta_files(metacool, assembly, outdir, genomes=None, groups=None, temp_dir=None, stitched=True):
@@ -225,7 +232,10 @@ def write_cool_files(metacool, outdir, mags, hosted=None):
     10 non-zero pixels masked...): the weight column of its bins. A cool file
     that cannot be balanced is a warning, and is kept without weights; one
     whose every bin is masked (too few bins, or contacts, for cooler balance)
-    is a warning too, its weights all NaN.
+    is a warning too, its weights all NaN. The cool files whose balancing
+    stops at the iteration limit of cooler balance before it converges keep
+    the weights of its last iteration: one warning names them all, once they
+    are written, in place of cooler's warning for each (UNCONVERGED).
 
     Returns
     -------
@@ -241,13 +251,15 @@ def write_cool_files(metacool, outdir, mags, hosted=None):
     import metacooler
 
     os.makedirs(outdir, exist_ok=True)
-    written = []
+    written, unconverged = [], []
     for mag in mags:
         path = join(outdir, f"{mag}.cool")
         with mtmc._metacooler_logging(), mtmc._as_metacool_errors(), mtmc.read_errors(metacool):
             metacooler.extract(metacool, genomes=[mag, *(hosted or {}).get(mag, [])], output=path)
         try:
-            weights, _ = cooler.balance_cooler(cooler.Cooler(path), store=True)
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", message=UNCONVERGED)
+                weights, stats = cooler.balance_cooler(cooler.Cooler(path), store=True)
         except Exception as error:
             logger.warning(f"{path} is not balanced, and keeps its raw contacts only: {type(error).__name__}: {error}")
         else:
@@ -256,5 +268,13 @@ def write_cool_files(metacool, outdir, mags, hosted=None):
                     f"Every bin of {path} is masked by its balancing (too few bins, or contacts, for cooler balance): its "
                     "weights are all NaN, and its raw contacts are kept."
                 )
+            elif not stats.get("converged", True):
+                unconverged.append(mag)
         written.append(path)
+    if unconverged:
+        logger.warning(
+            f"The balancing of {len(unconverged)} of the {len(mags)} cool file(s) in {outdir} stopped at the iteration "
+            "limit of cooler balance before it converged: their weights are those of its last iteration "
+            f"({mtmc._shown(unconverged, show=str)})."
+        )
     return written

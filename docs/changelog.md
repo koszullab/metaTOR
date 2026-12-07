@@ -276,7 +276,11 @@ tools](other-tools.md) says what replaces each removed command. Below,
   assembly is decompressed once per run.
 - Numbers read back from the tables are exact, under pandas 2 and 3.
 - The partition computes core-cluster distances in threads, not processes.
-- Python warnings are shown and logged.
+- Python warnings are shown and logged. The cool files of the MAGs whose
+  balancing stops at the iteration limit of `cooler balance` before it
+  converges are named in one warning, once they are written, in place of
+  cooler's `ConvergenceWarning` for each, with its line of code; they keep
+  the weights of its last iteration, as before.
 - The quality plots are drawn without pyplot; one that fails is a warning
   (1.4.0 stopped).
 - **The log:** a hicstuff-style header (`## cmd:`, `## <option>: <value>`)
