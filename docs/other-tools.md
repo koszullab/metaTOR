@@ -8,11 +8,11 @@ reads.
 | Removed | Use instead |
 |---|---|
 | Reads inputs, and `--forward`, `--reverse`, `--start`, `--aligner`, `--aligner-mode` | `hicstuff pipeline -M metacool` (from reads), `metacooler create pairs` (from pairs files) or `metacooler create cool` (from a `.cool` file) makes the map; `metacooler merge` sums libraries (see [below](#from-the-reads-to-the-map)). `network` and `pipeline` still take pairs or BAM files (see [The inputs of a run](cli.md#inputs)). |
-| `metator qc` | `metacooler qc MAP --per-genome qc.tsv`: contacts within contigs, within clusters and between them. For uncut, loop and weird events: `hicstuff pipeline -g assembly.fa -e ENZYME -f --plot R1.fq.gz R2.fq.gz`. |
-| `metator contactmap` | `metacooler extract MAP --genomes NAME -o NAME.cool`. For restriction fragments: `hicstuff pipeline -g NAME.fa -e ENZYME R1.fq.gz R2.fq.gz` on the cluster's FASTA file. |
+| `metator qc` | `metacooler qc MAP --per-genome qc.tsv`: contacts within contigs, within clusters and between them. For uncut, loop and weird events: `hicstuff pipeline -g assembly.fa -e ENZYME -m cutsite -a bwa -f --plot R1.fq.gz R2.fq.gz`. |
+| `metator contactmap` | `metacooler extract MAP --genomes NAME -o NAME.cool`. For restriction fragments: `hicstuff pipeline -g NAME.fa -e ENZYME -m cutsite -a bwa R1.fq.gz R2.fq.gz` on the cluster's FASTA file. |
 | The heatmap of the clusters and the GC and coverage plots (`network_heatmap.png`, `MAGs_*_distribution.png`) | `metacooler show MAP -o map.png` (`--genomes NAME,... --level contig` for contigs). `metacooler dump -t contigs MAP` gives each contig's GC content, hits, coverage and cluster. The quality plots remain, in `plots/`. |
 | `metator metacool` | `pipeline` and `validation` write the map of the clusters. From a 1.x run's tables and a map of the contigs: `metacooler reassign contigs.metacool --contigs contig_data_final.txt --contigs-format metator --genomes bin_summary.txt --genomes-format 1 -o clusters.metacool`, then `metacooler annotate clusters.metacool --contigs contig_data_final.txt --contigs-format Name --columns contigs.GC_content,contigs.Hit,contigs.Shotgun_coverage,contigs.Restriction_site --inplace`. |
-| 1.x's `metator scaffold`, `pipeline --scaffold` | [`metator scaffold`](cli.md#scaffold) and the step `scaffold` of `pipeline`, anew and by default: instaGRAAL's refine, as its CPU mode runs it, on each MAG of the map of the clusters. For instaGRAAL's scaffolder itself (a GPU): `hicstuff pipeline -g NAME.fa -e ENZYME -M graal -o NAME R1.fq.gz R2.fq.gz` on the cluster's FASTA file, then instaGRAAL on its matrix (`NAME/abs_fragments_contacts_weighted.txt`, `fragments_list.txt`, `info_contigs.txt`). |
+| 1.x's `metator scaffold`, `pipeline --scaffold` | [`metator scaffold`](cli.md#scaffold) and the step `scaffold` of `pipeline`, anew and by default: instaGRAAL's refine, as its CPU mode runs it, on each MAG of the map of the clusters. For instaGRAAL's scaffolder itself (a GPU): `hicstuff pipeline -g NAME.fa -e ENZYME -m cutsite -a bwa -M graal -o NAME R1.fq.gz R2.fq.gz` on the cluster's FASTA file, then instaGRAAL on its matrix (`NAME/abs_fragments_contacts_weighted.txt`, `fragments_list.txt`, `info_contigs.txt`). |
 | `metator pairs` | hicstuff's pairs (`valid_idx.pairs.gz`) are sorted and bgzipped, ready for `pairix -p pairs`. Other pairs files: sort, `bgzip`, then `pairix -p pairs`. metaTOR no longer needs `pypairix`. |
 
 [Migrating to 2.0](migration.md) lists every removed option and output.
@@ -24,8 +24,8 @@ every contig in the genome `__unbinned__`. metacooler sums them:
 
 ```bash
 # 1. The map of each library
-hicstuff pipeline -g assembly.fa -e DpnII -M metacool -o hicstuff_L1 -P L1 L1_R1.fq.gz L1_R2.fq.gz
-hicstuff pipeline -g assembly.fa -e DpnII -M metacool -o hicstuff_L2 -P L2 L2_R1.fq.gz L2_R2.fq.gz
+hicstuff pipeline -g assembly.fa -e DpnII -m cutsite -a bwa -M metacool -o hicstuff_L1 -P L1 L1_R1.fq.gz L1_R2.fq.gz
+hicstuff pipeline -g assembly.fa -e DpnII -m cutsite -a bwa -M metacool -o hicstuff_L2 -P L2 L2_R1.fq.gz L2_R2.fq.gz
 
 # 2. One map of both libraries, their contacts summed
 metacooler merge hicstuff_L1/L1.metacool hicstuff_L2/L2.metacool -o sample.metacool
@@ -40,8 +40,12 @@ metator pipeline sample.metacool -a assembly.fa -e DpnII -o binning
     mode `5spm`: make the map from their pairs files with
     `metacooler create pairs` (below).
 
-- hicstuff aligns with bowtie2 by default; `-m 5spm` runs `bwa mem -5SPM`,
-  close to 1.x's `--aligner bwa` (`bwa mem -5SP`).
+- `-m cutsite -a bwa`, as above, is the recommended mode: it cuts the reads
+  at their ligation junctions, and aligns them with bwa in-process (pybwa,
+  a dependency of hicstuff), so nothing comes from outside PyPI (see
+  [Installation](installation.md#with-pip)). hicstuff aligns with bowtie2
+  by default, whose programs must be on `PATH`; `-m 5spm` runs
+  `bwa mem -5SPM`, close to 1.x's `--aligner bwa` (`bwa mem -5SP`).
 - Besides the map, `<prefix>.metacool`, hicstuff writes the pairs,
   `<prefix>.valid_idx.pairs.gz`.
 - The map holds the contact statistics that `metator mge` needs (metacooler

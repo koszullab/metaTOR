@@ -17,6 +17,8 @@ megahit \
 hicstuff pipeline \
     --genome megahit/sample.contigs.fa \
     --enzyme DpnII,HinfI \
+    --mapping cutsite \
+    --aligner bwa \
     --matrix metacool \
     --threads 16 \
     --outdir hicstuff \

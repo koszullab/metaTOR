@@ -23,6 +23,7 @@ metator pipeline --assembly assembly.fa \
 
 # 2.0
 hicstuff pipeline --genome assembly.fa --enzyme DpnII,HinfI \
+    --mapping cutsite --aligner bwa \
     --matrix metacool --prefix sample --outdir hic/ R1.fq.gz R2.fq.gz
 metator pipeline hic/sample.metacool --assembly assembly.fa \
     --enzyme DpnII,HinfI --outdir out/
@@ -91,7 +92,7 @@ On a mock community of 39 genomes (12.8 M read pairs, 174 Mb assembly):
 
 | metaTOR 1.x | metaTOR 2.0 | Why |
 |---|---|---|
-| `metator pipeline -1 R1 -2 R2 -a ASSEMBLY` | `hicstuff pipeline -g ASSEMBLY -e ENZYME -M metacool -o hicstuff -P sample R1 R2`, then `metator pipeline hicstuff/sample.metacool -a ASSEMBLY` | The first argument is the contact map, `MAP`: a `.metacool` file or a `.mmetacool` entry (`file.mmetacool::entries/<name>`). See [Other tools](other-tools.md#from-the-reads-to-the-map). |
+| `metator pipeline -1 R1 -2 R2 -a ASSEMBLY` | `hicstuff pipeline -g ASSEMBLY -e ENZYME -m cutsite -a bwa -M metacool -o hicstuff -P sample R1 R2`, then `metator pipeline hicstuff/sample.metacool -a ASSEMBLY` | The first argument is the contact map, `MAP`: a `.metacool` file or a `.mmetacool` entry (`file.mmetacool::entries/<name>`). See [Other tools](other-tools.md#from-the-reads-to-the-map). |
 | `metator pipeline -1 FOR.bam -2 REV.bam -S bam -a ASSEMBLY`, `metator pipeline -1 L1.bam,L2.bam -S bam -b bwa -a ASSEMBLY`, `metator pipeline -1 L1.pairs,L2.pairs -S pair -a ASSEMBLY` | `metator pipeline FOR.bam REV.bam -a ASSEMBLY`, `metator pipeline L1.bam,L2.bam -a ASSEMBLY`, `metator pipeline L1.pairs,L2.pairs -a ASSEMBLY` | Pairs or BAM files are arguments (lists or glob patterns), their type detected; BAM files of one mate each: the R1 files, then the R2 files. The run makes the map, named after `--prefix` or the assembly (see [The inputs of a run](cli.md#inputs)). |
 | `metator network -1 R1 -2 R2 -a ASSEMBLY` | `metator network MAP -a ASSEMBLY`, or `metator network PAIRS_OR_BAM... -a ASSEMBLY` | As `pipeline`. The network is stored in the map the run writes (`-F` replaces one; `--inplace` writes to `MAP`). |
 | `metator partition -c contig_data_network.txt -n network.txt -a ASSEMBLY` | `metator partition MAP` | It reads the network from the map, and no assembly. `-c`, `-n` and `-a` are unknown options. |
@@ -102,8 +103,8 @@ On a mock community of 39 genomes (12.8 M read pairs, 174 Mb assembly):
 | `metator partition`, `metator validation` | `partition` stores its partition in the map, which `validation` reads | No tables or FASTA files pass between them (see [What a run writes](#what-a-run-writes)). |
 | `-1, --forward` and `-2, --reverse` of `network` and `pipeline` | Removed: alignments and pairs are arguments | hicstuff makes the map from reads. Several libraries: one map each, summed by `metacooler merge`, or one hicstuff run on comma-separated R1 and R2 lists. |
 | `-S, --start fastq`, `bam` or `pair` | Removed | `fastq`: use hicstuff. `bam`, `pair`: give the files as arguments. |
-| `-b, --aligner bowtie2` or `bwa` | Removed | hicstuff uses bowtie2 by default; `-m 5spm` runs `bwa mem -5SPM`, close to `--aligner bwa` (`bwa mem -5SP`). |
-| `-B, --aligner-mode normal`, `iterative` or `cutsite` | Removed | hicstuff's `--mapping` (`-m`). |
+| `-b, --aligner bowtie2` or `bwa` | Removed | hicstuff's `--aligner` (`-a`): `-a bwa` aligns in-process (pybwa, a dependency of hicstuff), so nothing comes from outside PyPI; bowtie2, its default, needs its programs. `-m 5spm` runs `bwa mem -5SPM`, close to `--aligner bwa` (`bwa mem -5SP`). |
+| `-B, --aligner-mode normal`, `iterative` or `cutsite` | Removed | hicstuff's `--mapping` (`-m`): `-m cutsite -a bwa` is the recommended mode. |
 | `-q, --min-quality` | Mapping quality of both mates in BAM inputs (30); refused with a map or pairs files | For reads: hicstuff's `--quality-min` (`-q`, 30). |
 | `--edge N` (`-E`) of `network` and `pipeline` | Removed | The map holds no read positions: every pair counts (see [What a run counts](#what-a-run-counts)). |
 | `-a, --assembly` as a bowtie2 or bwa index basename | Refused: a FASTA file, plain or gzipped | metaTOR aligns no reads. |
@@ -116,7 +117,7 @@ On a mock community of 39 genomes (12.8 M read pairs, 174 Mb assembly):
 | | `mge --inplace`, `mge -F` | New: `mge` stores its MGE clusters in the map (round `mge`): that of its output directory (replaced only with `-F`), or `MAP` with `--inplace`. |
 | | `mge` refuses `-n/--network`, `-f/--fasta`, `-c/--contigs-data`, `-M/--method`, `--checkv-db`, `-d/--depth`, `-p/--plot`, `-t/--threads` and `-S/--threshold-asso` of 1.3.10 | 1.4.0 removed the MetaBAT input, host association, CheckV and plots of `mge`, and renamed `--fasta` to `-a/--assembly` and `--contigs-data` to `-c/--contigs`. `metator host` finds the hosts. |
 | `mge --random`: written as the real clustering | The round `mge_random` and `fasta/mges_random/` | The real clustering is left untouched. |
-| `metator qc` | Removed | `metacooler qc MAP --per-genome qc.tsv`; `hicstuff pipeline -e ENZYME -f --plot` (see [Other tools](other-tools.md)). |
+| `metator qc` | Removed | `metacooler qc MAP --per-genome qc.tsv`; `hicstuff pipeline -e ENZYME -m cutsite -a bwa -f --plot` (see [Other tools](other-tools.md)). |
 | `metator contactmap` | Removed | `metacooler extract MAP --genomes NAME -o NAME.cool`. |
 | `metator scaffold PAIRS -b NAME -i FASTA [-j NNNNN]`, and `-v, --scaffold` and `-J, --junctions` of `pipeline` | `metator scaffold MAP -a ASSEMBLY [--pairs PAIRS [-e ENZYME]] [-j NNNNNN]`, and the step `scaffold` of `pipeline`, by default | A new command: it scaffolds every MAG of the map with instaGRAAL's refine (a dependency, instaGRAAL 0.3.0 or later), from the pairs of `--pairs` (in the restriction fragments of `-e, --enzyme`, as instaGRAAL counts them) or the bins of the map, writes `scaffolds/` (see [`scaffold`](cli.md#scaffold)), and stores in the map of the clusters where each contig of a MAG is in its scaffolds (see [In the map of the clusters](formats.md#in-the-map-of-the-clusters)). 1.x's other options (`-b`, `-i`, `-T`, `-w`, `-o`, `-O`) are gone: `-o` and `-T` are now the output and temporary directories. `-j, --junctions` is six `N` by default, as instaGRAAL joins them. `pipeline` has no `-v` and no `-J, --junctions`: it joins them with six `N`. It scaffolds the MAGs by default, whenever it can (`--no-scaffold` leaves the step out, and `--scaffold`, kept, refuses a run that cannot scaffold). |
 | `metator pairs` | Removed | hicstuff's pairs are ready for `pairix -p pairs`. |

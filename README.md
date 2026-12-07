@@ -44,7 +44,7 @@ the Hi-C reads:
 
 ```sh
 # The contact map of the contigs: hicstuff/sample.metacool
-hicstuff pipeline -g assembly.fa -e DpnII -M metacool -o hicstuff -P sample R1.fq.gz R2.fq.gz
+hicstuff pipeline -g assembly.fa -e DpnII -m cutsite -a bwa -M metacool -o hicstuff -P sample R1.fq.gz R2.fq.gz
 
 # The clusters: binning/sample.metacool, the contact map of the clusters
 metator pipeline hicstuff/sample.metacool -a assembly.fa -e DpnII -d depth.txt -o binning

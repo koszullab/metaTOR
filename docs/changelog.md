@@ -311,6 +311,14 @@ tools](other-tools.md) says what replaces each removed command. Below,
 - The documentation takes chromokit 0.2.1's look; its last pages are
   grouped under *The project*.
   ([#106](https://github.com/koszullab/metaTOR/pull/106))
+- The documentation makes the map from the reads with hicstuff's cutsite
+  mode and bwa, `hicstuff pipeline -m cutsite -a bwa -M metacool`: hicstuff
+  aligns in-process with pybwa, so `pip install metator hicstuff` installs
+  all that a run from the reads needs, from PyPI. CI runs metaTOR end to end
+  on synthetic communities, from their reads mapped so and from their pairs,
+  and checks the MAGs, the MGE clusters and the scaffolds against their
+  truth.
+  ([#114](https://github.com/koszullab/metaTOR/pull/114))
 
 ### Removed
 - The `docs` extra: `pip install metator[docs]` warns, and installs metaTOR
