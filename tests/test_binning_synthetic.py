@@ -2116,6 +2116,119 @@ def test_export_refusals(case, metagenome_inputs, tmp_path, run_cli):
     assert sorted(path.name for path in out.iterdir()) == sorted([log.name, *kept]) and Path(assembly).exists()
 
 
+# The table and the plot of the hosts of the MGE clusters, in the output
+# directory of a run.
+HOSTS = (os.path.join("tables", "mge_hosts.txt"), os.path.join("plots", "mge_hosts.pdf"))
+
+
+def _linked_hosts(out, name):
+    """The table and the plot of the hosts that the report of the run named name
+    in out, <name>.report.html, links to (see _report_page)."""
+    _, links = _report_page(out / mtr.report_files(name)[1])
+    return [link for link in links if os.path.normpath(link) in HOSTS]
+
+
+@pytest.mark.parametrize("no_host", [False, True], ids=["without --mges", "--mges --no-host"])
+def test_a_run_without_hosts_removes_those_of_an_earlier_run(
+    no_host, metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli, logged
+):
+    """pipeline -F without --mges, or with --mges --no-host, in the output
+    directory of a pipeline --mges run, removes the table and the plot of the
+    hosts of the MGE clusters that the earlier run wrote, which it does not
+    write, once it is checked, before its partition: the map of its clusters
+    holds no hosts, and its report links neither. export -F of that map
+    removes them too, in the output directory of the run or in another one,
+    where export without -F refuses them before it writes anything. The other
+    files of tables/ are left as they are."""
+    monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
+    assembly = str(metagenome_inputs["assembly"])
+    metacool = _contig_map(metagenome_inputs, tmp_path / "contigs.metacool")
+    mges = _mge_list(metagenome, tmp_path / "mges.txt")
+    out, tmp = tmp_path / "out", tmp_path / "tmp"
+    common = [metacool, "-a", assembly, "-o", out, "-T", tmp, "-s", "20000", "-i", "10", "-j", "5"]
+    random.seed(0)
+    run_cli("pipeline", *common, "--mges", mges)
+    assert _linked_hosts(out, "contigs") == sorted(HOSTS)
+    earlier = {name: (out / name).read_bytes() for name in HOSTS}
+    (out / "tables" / "notes.txt").write_text("the user's\n")
+
+    random.seed(0)
+    run_cli("pipeline", *common, *(["--mges", mges, "--no-host"] if no_host else []), "-F")
+    written = out / metacool.name
+    opened = metacooler.MetaCooler(str(written))
+    assert not mtmc.holds_hosts(opened) and (mtcl.MGE in [entry.get("name") for entry in opened.cluster_rounds]) is no_host
+    assert not any(os.path.lexists(out / name) for name in HOSTS) and not _linked_hosts(out, "contigs")
+    assert (out / "tables" / "notes.txt").read_text() == "the user's\n"
+    removed = [
+        f"Removing {out / name}, the hosts of the MGE clusters of an earlier run, which this run does not write (-F)."
+        for name in HOSTS
+    ]
+    assert [(level, message) for level, message in logged() if message.endswith("which this run does not write (-F).")] == [
+        ("INFO", message) for message in removed
+    ]
+    # Once the run is checked, before its partition, not at its step export.
+    text = logs(out, "pipeline")[-1].read_text()
+    for message in removed:
+        assert text.rindex("] network: ") < text.index(f"INFO :: {message}") < text.rindex("] partition: ")
+
+    # export -F of that map, in the output directory of the run, where they
+    # are again.
+    for name, content in earlier.items():
+        (out / name).write_bytes(content)
+    run_cli("export", written, "-a", assembly, "-o", out, "-T", tmp, "-F")
+    assert not any(os.path.lexists(out / name) for name in HOSTS) and not _linked_hosts(out, "contigs")
+
+    # In another directory, which holds them alone: refused without -F, before
+    # anything is written, and removed with it.
+    exported = tmp_path / "exported"
+    for name, content in earlier.items():
+        (exported / name).parent.mkdir(parents=True, exist_ok=True)
+        (exported / name).write_bytes(content)
+    with pytest.raises(ValueError):
+        run_cli("export", written, "-a", assembly, "-o", exported, "-T", tmp)
+    refused = (
+        f"{exported} holds the hosts of the MGE clusters of an earlier run ('tables/mge_hosts.txt', "
+        f"'plots/mge_hosts.pdf'), which this run does not write, as {written} holds no hosts of its MGE clusters "
+        "(metator host): give -F to remove them, or give the run another output directory with -o."
+    )
+    assert ("ERROR", refused) in logged()
+    assert sorted(str(path.relative_to(exported)) for path in exported.rglob("*") if path.is_file()) == sorted(
+        [*HOSTS, logs(exported, "export")[0].name]
+    )
+    run_cli("export", written, "-a", assembly, "-o", exported, "-T", tmp, "-F")
+    assert not any(os.path.lexists(exported / name) for name in HOSTS) and not _linked_hosts(exported, "contigs")
+    assert (exported / "tables" / "binning.txt").read_bytes() == (out / "tables" / "binning.txt").read_bytes()
+
+
+@pytest.mark.parametrize("mges", [False, True], ids=["without --mges", "with --mges"])
+def test_pipeline_refuses_the_mge_files_of_an_earlier_version_before_any_work(
+    mges, metagenome, metagenome_inputs, tmp_path, run_cli
+):
+    """The FASTA file of the MGE clusters and the table of their hosts that an
+    earlier version wrote in the output directory (mges_binned.fa,
+    mge_hosts.txt), which the step export of pipeline refuses, are refused
+    before any work, with or without --mges, and with -F: the run neither
+    builds its network nor writes the map of its clusters, and leaves them as
+    they are."""
+    metacool = _contig_map(metagenome_inputs, tmp_path / "contigs.metacool")
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "mges_binned.fa").write_text(">MetaTOR_MGE_00001\nACGT\n")
+    (out / "mge_hosts.txt").write_text("mge\tmag\n")
+    options = ["--mges", _mge_list(metagenome, tmp_path / "mges.txt")] if mges else []
+    with pytest.raises(ValueError):
+        run_cli("pipeline", metacool, "-a", metagenome_inputs["assembly"], "-o", out, "-T", tmp_path / "tmp", "-F", *options)
+    (log,) = logs(out, "pipeline")
+    logged = log.read_text()
+    assert (
+        f"ERROR :: {out} holds results of an earlier run, which this run does not write and does not replace: "
+        "'mge_hosts.txt', 'mges_binned.fa'. Move them away, or give the run another output directory with -o.\n"
+    ) in logged
+    assert not re.search(r"\[1/[0-9]\]", logged)
+    assert sorted(path.name for path in out.iterdir()) == sorted([log.name, "mge_hosts.txt", "mges_binned.fa"])
+    assert (out / "mges_binned.fa").read_text() == ">MetaTOR_MGE_00001\nACGT\n"
+
+
 def test_the_map_holds_the_values_of_micomplete(metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli, logged):
     """The map of the clusters holds the summary of the validation at full
     precision (cluster_summary_full.txt, beside cluster_summary.txt, whose

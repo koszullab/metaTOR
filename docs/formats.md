@@ -790,7 +790,10 @@ data:
 A page to open in a browser: the numbers and tables of the run, with links
 to the FASTA and cool files of the MAGs, their scaffolds, the tables, the
 plots, the table and the map of the scaffolds, and the other two report
-files, when they are beside it (as `export` and `pipeline` write them). With
+files, when they are beside it (as `export` and `pipeline` write them).
+`export` and `pipeline` write the table and the plot of the hosts of the MGE
+clusters only from a map that holds hosts, and, from one without, remove
+those of an earlier run (`-F`), which the page would link. With
 the scaffolds of the MAGs, a section plots the N50 of the scaffolds of each
 MAG against that of its contigs. Its tables sort on a click, filter as you type and download as CSV.
 Its plots are drawn by [plotly.js](https://plotly.com/javascript/), loaded
