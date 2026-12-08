@@ -256,11 +256,15 @@ def check_map_lengths(metacool, contigs, lengths, of, where):
 # -M metacool: those of -e, or those that it infers from the reads without
 # -e; koszullab/hicstuff#148, in the first release after 4.1.0): a list of
 # their names, as Biopython writes them, in the order given (-e DpnII,HinfI
-# stores ["DpnII", "HinfI"]). A map has none when the genome was cut into
-# chunks (-e 5000), for mnase and dnase, and when hicstuff 4.1.0 or earlier,
-# metacooler, or metaTOR from pairs or BAM files made it. A run reads it where
-# --enzyme is not given (see map_enzymes), and the maps that metaTOR writes
-# keep it, as every key of the metadata but metator, which is metaTOR's own.
+# stores ["DpnII", "HinfI"]). metaTOR stores those of --enzyme the same way in
+# the map that a run makes from pairs or BAM files (see
+# metator.inputs.make_map). A map has none when the genome was cut into chunks
+# (-e 5000), for mnase and dnase, and when hicstuff 4.1.0 or earlier,
+# metacooler, or metaTOR from pairs or BAM files without --enzyme made it. A
+# run reads it where --enzyme is not given (see map_enzymes), and the maps
+# that metaTOR writes from a map keep it, as every key of the metadata but
+# metator, which is metaTOR's own (the map of the scaffolds too: see
+# metator.scaffold.scaffold).
 ENZYMES_KEY = "enzymes"
 
 

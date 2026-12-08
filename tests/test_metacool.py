@@ -1793,8 +1793,8 @@ def test_map_enzymes(enzymes, expected, tmp_path, logged):
 @pytest.mark.parametrize("metadata", [None, {"commands": ["hicstuff pipeline -e 5000"]}], ids=["no metadata", "no key"])
 def test_map_enzymes_of_a_map_without_them(metadata, tmp_path, logged):
     """A map without the key (made by hicstuff 4.1.0 or earlier, from a genome
-    cut into chunks, by metacooler, or by metaTOR from pairs or BAM files):
-    no enzymes, and nothing said."""
+    cut into chunks, by metacooler, or by metaTOR from pairs or BAM files
+    without --enzyme): no enzymes, and nothing said."""
     path = _map_with_metadata(tmp_path / "map.metacool", metadata)
     assert mtmc.map_enzymes(str(path)) is None
     assert logged() == []

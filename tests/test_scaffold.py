@@ -1036,6 +1036,9 @@ def test_scaffold_map_from_pairs(community, turning_refine, tmp_path, logged):
     ]
     assert mc.metadata["commands"] == ["metator scaffold contigs.metacool"]
     assert mc.metadata["metator"]["scaffold"] == {"map": str(community.contig_map), **scaffolded.settings}
+    # The map gives no enzymes of its library: nor does the map of the
+    # scaffolds.
+    assert mtmc.ENZYMES_KEY not in mc.metadata
     assert scaffolded.settings == {
         "instagraal": None,
         "contacts": "pairs",
@@ -1301,7 +1304,8 @@ def test_metator_scaffold_with_pairs_takes_the_enzymes_of_its_map(given, communi
     gives the enzymes of the library, as hicstuff stores them: the contacts of
     the pairs are counted in their restriction fragments, as with -e, and the
     map of the scaffolds and the map of the run record them; the log says
-    where they come from. -e wins over them."""
+    where they come from. -e wins over them, for the run: the map of the
+    scaffolds keeps the key of the map, as it is."""
     metacool = _map(tmp_path / "contigs.metacool", community.metagenome, community.pairs, metadata=ENZYMES)
     out = tmp_path / "out"
     options = ["-e", given] if given else []
@@ -1313,6 +1317,7 @@ def test_metator_scaffold_with_pairs_takes_the_enzymes_of_its_map(given, communi
         assert call["bins"].values.tolist() == _fragments(call["records"], enzymes, tmp_path).values.tolist()
     scaffolds = metacooler.MetaCooler(str(out / mtsc.SCAFFOLDS_DIR / f"contigs{mtsc.MAP_SUFFIX}"))
     assert scaffolds.metadata["metator"]["scaffold"]["enzyme"] == enzymes
+    assert scaffolds.metadata["enzymes"] == ["DpnII", "HinfI"]
     *_, entry = _scaffold_columns(out / "contigs.metacool")
     assert (entry["contacts"], entry["enzyme"], entry["parameters"]["enzyme"]) == ("pairs", enzymes, enzymes)
     line = ("INFO", f"The enzymes of the library: DpnII,HinfI, from the metadata of {metacool}.")
@@ -1323,7 +1328,8 @@ def test_metator_scaffold_with_pairs_takes_the_enzymes_of_its_map(given, communi
 def test_metator_scaffold_without_pairs_leaves_the_enzymes_of_its_map(enzymes, community, refine, tmp_path, run_cli, logged):
     """Without --pairs, the contacts are those of the bins of the map, and the
     enzymes that its metadata gives go unused: nothing is refused, read or
-    logged of them, and the map of the run keeps them."""
+    logged of them, and the map of the run and the map of the scaffolds keep
+    them, as they are."""
     metacool = _map(tmp_path / "fine.metacool", community.metagenome, community.pairs, binsize=1_000,
                     metadata={"enzymes": enzymes})  # fmt: skip
     out = tmp_path / "out"
@@ -1332,6 +1338,8 @@ def test_metator_scaffold_without_pairs_leaves_the_enzymes_of_its_map(enzymes, c
     *_, entry = _scaffold_columns(out / "fine.metacool")
     assert (entry["contacts"], entry["enzyme"], entry["parameters"]["enzyme"]) == ("map", None, None)
     assert metacooler.MetaCooler(str(out / "fine.metacool")).metadata["enzymes"] == enzymes
+    scaffolds = metacooler.MetaCooler(str(out / mtsc.SCAFFOLDS_DIR / f"fine{mtsc.MAP_SUFFIX}"))
+    assert scaffolds.metadata["enzymes"] == enzymes
     assert not [message for _, message in logged() if "enzymes" in message]
 
 

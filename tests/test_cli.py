@@ -1673,11 +1673,11 @@ def test_run_takes_the_enzymes_of_its_map(given, command, stub_pipeline, tmp_pat
 )
 def test_run_from_a_map_whose_enzymes_cannot_be_used(metadata, why, stub_pipeline, tmp_path, monkeypatch, run_cli):
     """A map whose metadata gives no enzymes (no enzymes key: chunks, MNase,
-    DNase, or a map that hicstuff 4.1.0 or earlier, metacooler or metaTOR
-    made), or a key that the run cannot use: the run goes on as from a map
-    without them, as before, and warns of a key that it cannot use. RS, which
-    needs restriction sites, is refused before any work; another
-    normalization counts none."""
+    DNase, or a map that hicstuff 4.1.0 or earlier, metacooler, or metaTOR
+    from pairs or BAM files without --enzyme made), or a key that the run
+    cannot use: the run goes on as from a map without them, as before, and
+    warns of a key that it cannot use. RS, which needs restriction sites, is
+    refused before any work; another normalization counts none."""
     _measured_sites(monkeypatch, stub_pipeline)
     metacool = _contig_map(tmp_path / "map.metacool", metadata=metadata)
     common = [metacool, "-a", _assembly(tmp_path), "-T", tmp_path / "tmp"]

@@ -1120,7 +1120,9 @@ def test_pipeline_from_pairs_or_bam_files(metagenome, metagenome_inputs, tmp_pat
     contacts, contigs, clusters and contact statistics. And, by default, the
     step scaffold, before export, from those pairs, with instaGRAAL's refine:
     its scaffolds/, and the columns of the scaffolds of the MAGs in the map,
-    which the run from the map of one bin per contig cannot give."""
+    which the run from the map of one bin per contig cannot give. The map
+    that the run makes records the enzymes of --enzyme, as hicstuff records
+    them, and so does the map of its clusters."""
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
     common = ["-a", str(metagenome_inputs["assembly"]), "-d", str(metagenome_inputs["depth"]), "-e", "DpnII", "-s", "50000",
               "-i", "10", "-j", "5", "-p", "sample", "-T", str(tmp_path / "tmp")]  # fmt: skip
@@ -1172,6 +1174,9 @@ def test_pipeline_from_pairs_or_bam_files(metagenome, metagenome_inputs, tmp_pat
         assert clr.info["metadata"]["commands"][0].startswith("metator pipeline ")
         parameters = clr.info["metadata"]["metator"]["validation"]["parameters"]
         assert parameters["input"] == arguments and parameters["map"] == str(written)
+        # The enzymes of --enzyme, which the map that the run made records
+        # (the map of the run from a map, which gives none, has none).
+        assert mc.metadata[mtmc.ENZYMES_KEY] == ["DpnII"] and mtmc.ENZYMES_KEY not in ref_mc.metadata
         # The output directory: the map, the log and the outputs of the run
         # (the FASTA files of its clusters and of its MAGs, their cool files,
         # the tables, the plots, the scaffolds and the report).

@@ -290,10 +290,14 @@ tools](other-tools.md) says what replaces each removed command. Below,
   the run; `scaffold MAP --pairs PAIRS` counts the pairs in their restriction
   fragments. The log says where they come from. `--enzyme` wins; a key that
   gives no enzymes that Biopython knows is a warning, and the run goes on as
-  without it. Maps without the key (chunks, MNase, DNase, hicstuff 4.1.0 or
-  earlier, metacooler, metaTOR from pairs or BAM files) change nothing. The
-  maps that metaTOR writes keep the key. `metator.metacool.map_enzymes` reads
-  it. See [The enzymes of the library](formats.md#the-enzymes-of-the-library).
+  without it. `network` and `pipeline` from pairs or BAM files store those of
+  `--enzyme` in the map that they make, as hicstuff does: a run from that
+  map, or `scaffold --pairs`, needs no `--enzyme`. Maps without the key
+  (chunks, MNase, DNase, hicstuff 4.1.0 or earlier, metacooler, metaTOR from
+  pairs or BAM files without `--enzyme`) change nothing. The maps that
+  metaTOR writes from a map, the map of the scaffolds too, keep the key.
+  `metator.metacool.map_enzymes` reads it. See
+  [The enzymes of the library](formats.md#the-enzymes-of-the-library).
   ([#116](https://github.com/koszullab/metaTOR/pull/116))
 
 ### Changed

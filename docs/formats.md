@@ -79,6 +79,9 @@ from the first reads without `-e`:
 "enzymes": ["DpnII", "HinfI"]
 ```
 
+metaTOR stores those of `--enzyme` the same way in the map that `network`
+and `pipeline` make from pairs or BAM files.
+
 A run from such a map, or from an entry of a collection, reads them through
 metacooler:
 
@@ -98,11 +101,12 @@ metacooler:
   key: the run goes on as from a map without it.
 
 A map of chunks (`hicstuff pipeline -e 5000`, or reads that showed no
-enzyme), of MNase or DNase, of hicstuff 4.1.0 or earlier, or that metacooler
-or metaTOR make from pairs or BAM files, has no such key: a run from it reads
-the `Restriction_site` column, as before. The maps that metaTOR writes from a
-map keep the key, so `metator scaffold` finds the enzymes in the map of the
-clusters too.
+enzyme), of MNase or DNase, of hicstuff 4.1.0 or earlier, that metacooler
+makes, or that metaTOR makes from pairs or BAM files without `--enzyme`, has
+no such key: a run from it reads the `Restriction_site` column, as before.
+The maps that metaTOR writes from a map keep the key (the map of the
+clusters, the map of the scaffolds), so `metator scaffold` finds the enzymes
+in the map of the clusters too.
 
 ### Lists of contigs
 
