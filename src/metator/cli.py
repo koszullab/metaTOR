@@ -1622,8 +1622,8 @@ def network_options(normalization_short, assembly_help=ASSEMBLY_HELP):
             panel="Network",
             help="The restriction enzymes of the library, separated by a comma (HpaII,MluCI): their sites are counted on "
             "each contig of the assembly. Without it, a run from a map takes the enzymes that the metadata of the map "
-            "gives (hicstuff stores them), else the Restriction_site column of the map gives the restriction sites; "
-            "--enzyme replaces both.",
+            "gives (hicstuff stores them), as if given with it. The Restriction_site column of the map gives the "
+            "restriction sites when neither gives enzymes.",
         ),
         _option(
             normalization_short,
@@ -1637,8 +1637,8 @@ def network_options(normalization_short, assembly_help=ASSEMBLY_HELP):
             panel="Network",
             help=f"Normalization of the contact counts, one of {', '.join(NORMALIZATIONS)}. [cyan]None[/] keeps the raw "
             "counts; [cyan]RS[/] and [cyan]theoritical_hit[/] need --enzyme, [cyan]abundance[/] and "
-            "[cyan]theoritical_hit[/] need --depth. The enzymes of the metadata of the map, and its Restriction_site "
-            "and Shotgun_coverage columns, stand for them (see --enzyme and --depth).",
+            "[cyan]theoritical_hit[/] need --depth. The Restriction_site and Shotgun_coverage columns of the map, and "
+            "the enzymes that its metadata gives, stand for them (see --enzyme and --depth).",
         ),
     )
 

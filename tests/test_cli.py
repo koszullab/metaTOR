@@ -2970,18 +2970,20 @@ def test_a_directory_is_no_map(command, stub_pipeline, tmp_path, monkeypatch, ru
 def test_help_says_what_the_columns_of_the_map_stand_for(command):
     """The help of the options that the columns of a map stand in for
     (--depth, --enzyme, the normalization) names those columns of the
-    map."""
+    map, and that of --enzyme and of the normalization the enzymes that the
+    metadata of the map gives, which stand in for --enzyme too."""
     from metator.cli import cli
 
     helps = {param.name: param.help for param in cli.commands[command].params if getattr(param, "help", None)}
     assert [name for name, text in helps.items() if "--start" in text] == []
     said = {
-        "depth": "The Shotgun_coverage column of the map",
-        "enzyme": "The Restriction_site column of the map",
-        "normalization": "The Restriction_site and Shotgun_coverage columns of the map",
+        "depth": ["The Shotgun_coverage column of the map"],
+        "enzyme": ["The Restriction_site column of the map", "the enzymes that the metadata of the map gives"],
+        "normalization": ["The Restriction_site and Shotgun_coverage columns of the map", "the enzymes that its metadata gives"],
     }
     for name, words in said.items():
-        assert words in helps[name], name
+        for word in words:
+            assert word in helps[name], name
 
 
 @pytest.mark.parametrize("command", ["network", "pipeline"])
