@@ -417,8 +417,11 @@ tools](other-tools.md) says what replaces each removed command. Below,
   with: `micomplete>=1.1.1` (0.1 lacks the marker sets that `markers`
   reads); `numpy>=2.0`, `pandas>=2.2.2` and `scipy>=1.13`: metacooler reads
   pairs files with pyarrow, which refuses NumPy 1.x from its release 26, and
-  pandas 2.2.2 and SciPy 1.13 are the first releases built for NumPy 2.
-  ([#106](https://github.com/koszullab/metaTOR/pull/106), [#113](https://github.com/koszullab/metaTOR/pull/113))
+  pandas 2.2.2 and SciPy 1.13 are the first releases built for NumPy 2;
+  `rich-click>=1.9.2`, the first release whose help of a command names its
+  aliases (`Aliases: scaffold` in `metator scaffolds --help`).
+  ([#106](https://github.com/koszullab/metaTOR/pull/106), [#113](https://github.com/koszullab/metaTOR/pull/113),
+  [#117](https://github.com/koszullab/metaTOR/pull/117))
 - The documentation takes chromokit 0.2.1's look; its last pages are
   grouped under *The project*.
   ([#106](https://github.com/koszullab/metaTOR/pull/106))

@@ -57,7 +57,10 @@ dependencies = [
     # metator._micomplete).
     "pyrodigal>=3.0",
     "pyhmmer>=0.10.11",
-    "rich-click>=1.9",
+    # 1.9.2: the first release whose help of a command names its aliases
+    # (Aliases: scaffold, in metator scaffolds --help); 1.9.0 and 1.9.1 run
+    # an alias, but leave it out of the help.
+    "rich-click>=1.9.2",
     # metaTOR 2.0 needs metacooler 0.4.0 (the map's lock and edit sessions,
     # metacooler fasta, the contig network as a table of ids, the QC split
     # at 1001 bp), 0.5.1, with which a map updated in place no longer grows

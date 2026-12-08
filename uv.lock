@@ -1298,7 +1298,7 @@ requires-dist = [
     { name = "pyrodigal", specifier = ">=3.0" },
     { name = "pysam", specifier = ">=0.22" },
     { name = "pyyaml", specifier = ">=6.0" },
-    { name = "rich-click", specifier = ">=1.9" },
+    { name = "rich-click", specifier = ">=1.9.2" },
     { name = "scipy", specifier = ">=1.13" },
 ]
 
