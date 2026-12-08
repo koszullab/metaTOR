@@ -67,6 +67,47 @@ its alignment (1-based), the contig first in the assembly first, and no
 .	NODE_100063	161	NODE_100063	402	-	-
 ```
 
+### The enzymes of the library
+
+hicstuff stores the restriction enzymes of the library in the metadata of
+the map it makes (`hicstuff pipeline -M metacool`, in the releases after
+4.1.0), under the key `enzymes`: a list of their names as Biopython writes
+them, in the order given to `-e` (`-e DpnII,HinfI`), or those that it infers
+from the first reads without `-e`:
+
+```text
+"enzymes": ["DpnII", "HinfI"]
+```
+
+metaTOR stores those of `--enzyme` the same way in the map that `network`
+and `pipeline` make from pairs or BAM files.
+
+A run from such a map, or from an entry of a collection, reads them through
+metacooler:
+
+- `network` and `pipeline` without `--enzyme` take them, joined by commas, as
+  if they were given with it: they count their restriction sites on the
+  assembly, in place of the map's `Restriction_site` column, which `RS` and
+  `theoritical_hit` need. The run records them as its `enzyme` (the
+  parameters of the `network` metadata entry, the `enzyme` of the report),
+  and its log says where they come from:
+  `The enzymes of the library: DpnII,HinfI, from the metadata of hicstuff/sample.metacool.`
+- `scaffold MAP --pairs PAIRS` without `-e` counts the pairs in their
+  restriction fragments. Without `--pairs`, the map gives the contacts, and
+  the enzymes go unused.
+- `--enzyme` wins over them.
+- A key that is not a list of names (`"DpnII"`, `[]`, `[1]`), or that names
+  an enzyme Biopython does not know, is a warning that names the map and the
+  key: the run goes on as from a map without it.
+
+A map of chunks (`hicstuff pipeline -e 5000`, or reads that showed no
+enzyme), of MNase or DNase, of hicstuff 4.1.0 or earlier, that metacooler
+makes, or that metaTOR makes from pairs or BAM files without `--enzyme`, has
+no such key: a run from it reads the `Restriction_site` column, as before.
+The maps that metaTOR writes from a map keep the key (the map of the
+clusters, the map of the scaffolds), so `metator scaffold` finds the enzymes
+in the map of the clusters too.
+
 ### Lists of contigs
 
 `metator mge --mges` reads one contig name per line (the first word of each
@@ -87,7 +128,7 @@ keeps it), with `contig_data_partition.txt`, the table of the partition.
 | `GC_content` | network | Its GC content, in percent |
 | `Hit` | network | Its hits: the ends of the contacts of the map that lie on it (a contact within the contig counts twice) |
 | `Shotgun_coverage` | network | Its coverage, from the depth file or the map's `Shotgun_coverage` column (when it gives every contig a value); `-` otherwise |
-| `Restriction_site` | network | Its number of restriction sites plus one, from `--enzyme` or the map's `Restriction_site` column (when it gives every contig a value); `-` otherwise |
+| `Restriction_site` | network | Its number of restriction sites plus one, from `--enzyme` (or [the enzymes of the library](#the-enzymes-of-the-library) that the metadata of the map gives) or the map's `Restriction_site` column (when it gives every contig a value); `-` otherwise |
 | `Core_cluster_ID`, `Core_cluster_contigs`, `Core_cluster_size` | partition | Its core cluster: ID, number of contigs and size in bp |
 | `Overlapping_cluster_ID`, `Overlapping_cluster_contigs`, `Overlapping_cluster_size` | partition | Its overlapping cluster, likewise |
 | `Recursive_cluster_ID`, `Recursive_cluster_contigs`, `Recursive_cluster_size` | validation | Its recursive cluster, likewise; `00000`, `-`, `-` when its cluster was not partitioned again |
@@ -321,11 +362,11 @@ map order. `metator dump` writes the round in `clusters.txt` and
 
 ## Hosts of the MGE clusters
 
-`metator host` (and `pipeline --mges`) writes `tables/mge_hosts.txt`: one row
-per MGE cluster and MAG in contact, the MGE clusters in the order of the
-round `mge`, the MAGs of each by decreasing signal (see
-[Clustering mobile genetic elements](guides/mge.md#the-hosts)). Numbers are
-written in full.
+`metator host` (and `pipeline --mges`, but with `--no-host`) writes
+`tables/mge_hosts.txt`: one row per MGE cluster and MAG in contact, the MGE
+clusters in the order of the round `mge`, the MAGs of each by decreasing
+signal (see [Clustering mobile genetic elements](guides/mge.md#the-hosts)).
+Numbers are written in full.
 
 | Column | What it holds |
 |---|---|
@@ -717,10 +758,10 @@ parses line by line (`metator.report.read_txt` reads it back):
   unit changes or goes, not when one is added: a parser should skip what it
   does not know.
 - Sections, keys and tables that do not apply are left out: `mges` and
-  `hosts`, and their tables, before `metator mge` and `metator host`;
-  `dendrograms`, when the map holds none (`--no-dendrograms`, or dropped
-  since: see [Dendrograms](#dendrograms)); `scaffolds`, before
-  `metator scaffold`.
+  `hosts`, and their tables, before `metator mge` and `metator host` (`hosts`
+  after `pipeline --mges --no-host`); `dendrograms`, when the map holds none
+  (`--no-dendrograms`, or dropped since: see [Dendrograms](#dendrograms));
+  `scaffolds`, before `metator scaffold`.
 
 | Section | Keys |
 |---|---|
@@ -799,7 +840,10 @@ data:
 A page to open in a browser: the numbers and tables of the run, with links
 to the FASTA and cool files of the MAGs, their scaffolds, the tables, the
 plots, the table and the map of the scaffolds, and the other two report
-files, when they are beside it (as `export` and `pipeline` write them). With
+files, when they are beside it (as `export` and `pipeline` write them).
+`export` and `pipeline` write the table and the plot of the hosts of the MGE
+clusters only from a map that holds hosts, and, from one without, remove
+those of an earlier run (`-F`), which the page would link. With
 the scaffolds of the MAGs, a section plots the N50 of the scaffolds of each
 MAG against that of its contigs. Its tables sort on a click, filter as you type and download as CSV.
 Its plots are drawn by [plotly.js](https://plotly.com/javascript/), loaded

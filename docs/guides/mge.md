@@ -237,7 +237,8 @@ found from (the round `mge`, the genomes or the network) drops them, with a
 warning: `mge` but `--random`, `partition`, `validation`, `pipeline`, and
 `network` with another network. So does an edit of metacooler that moves a
 contig to another genome, changes the MGE clusters or the contacts. Run
-`host` again then; `pipeline --mges` finds them again itself.
+`host` again then; `pipeline --mges` finds them again itself, but with
+`--no-host`.
 
 Marbouty et al., 2021, and Bignaud et al., 2025, study the phages of a
 community and their hosts (see [Citing metaTOR](../citation.md)).

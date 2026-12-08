@@ -53,12 +53,13 @@ def _tiles(lengths, size):
     return pd.DataFrame(rows, columns=["chrom", "start", "end"])
 
 
-def _map(path, metagenome, pairs, binsize=None, genomes=True):
+def _map(path, metagenome, pairs, binsize=None, genomes=True, metadata=None):
     """The map of the clusters of a run on the community, its genomes those of
     the community (genomes; else every contig in __unbinned__): one bin per
     contig (binsize None), as metator pipeline makes it from pairs or BAM
     files, or bins of binsize along the contigs, as hicstuff pipeline -M
-    metacool --binning makes it."""
+    metacool --binning makes it; metadata: that of the map, as the program
+    that made it stored it (hicstuff stores the enzymes of the library)."""
     lengths = {contig.name: contig.length for contig in sorted(metagenome.contigs, key=lambda contig: -contig.length)}
     bins = (
         pd.DataFrame({"chrom": list(lengths), "start": 0, "end": list(lengths.values())})
@@ -70,6 +71,7 @@ def _map(path, metagenome, pairs, binsize=None, genomes=True):
         bins=bins,
         pairs=[str(pairs)],
         contig_genome_map=metagenome.genome_of() if genomes else None,
+        metadata=metadata,
         qc=False,
         ps=False,
         keep_partial=False,
@@ -286,6 +288,10 @@ def test_restriction_enzymes():
             f"Biopython knows no restriction enzyme named {unknown}: give the enzymes of the library as Biopython "
             "names them, separated by commas, such as DpnII or DpnII,HinfI."
         )
+        # The names that it refuses, in their order (what the enzymes of the
+        # metadata of a map are checked with: see metator.metacool.map_enzymes).
+        assert ", ".join(map(repr, mtsc.unknown_enzymes(enzyme.split(",")))) == unknown
+    assert mtsc.unknown_enzymes(["DpnII", "HinfI"]) == []
 
 
 def test_restriction_fragments(tmp_path):
@@ -1031,6 +1037,9 @@ def test_scaffold_map_from_pairs(community, turning_refine, tmp_path, logged):
     ]
     assert mc.metadata["commands"] == ["metator scaffold contigs.metacool"]
     assert mc.metadata["metator"]["scaffold"] == {"map": str(community.contig_map), **scaffolded.settings}
+    # The map gives no enzymes of its library: nor does the map of the
+    # scaffolds.
+    assert mtmc.ENZYMES_KEY not in mc.metadata
     assert scaffolded.settings == {
         "instagraal": None,
         "contacts": "pairs",
@@ -1302,6 +1311,56 @@ def test_metator_scaffold_with_pairs(community, refine, tmp_path, run_cli):
     (kept,) = (tmp_path / "tmp").iterdir()
     for mag in ("genome_1", "genome_2"):
         assert (kept / "mags" / f"{mag}.fa").exists() and (kept / f"contacts_{mag}.cool").exists()
+
+
+# The enzymes of the library, as hicstuff stores them in the metadata of the
+# maps that it makes (see metator.metacool.map_enzymes).
+ENZYMES = {"enzymes": ["DpnII", "HinfI"]}
+
+
+@pytest.mark.parametrize("given", [None, "HinfI"], ids=["the enzymes of the map", "-e"])
+def test_metator_scaffold_with_pairs_takes_the_enzymes_of_its_map(given, community, refine, tmp_path, run_cli, logged):
+    """metator scaffold MAP --pairs PAIRS without -e, from a map whose metadata
+    gives the enzymes of the library, as hicstuff stores them: the contacts of
+    the pairs are counted in their restriction fragments, as with -e, and the
+    map of the scaffolds and the map of the run record them; the log says
+    where they come from. -e wins over them, for the run: the map of the
+    scaffolds keeps the key of the map, as it is."""
+    metacool = _map(tmp_path / "contigs.metacool", community.metagenome, community.pairs, metadata=ENZYMES)
+    out = tmp_path / "out"
+    options = ["-e", given] if given else []
+    run_cli("scaffold", metacool, "-a", community.assembly, "--pairs", community.pairs, *options, "-o", out,
+            "-T", tmp_path / "tmp")  # fmt: skip
+    enzymes = given or "DpnII,HinfI"
+    assert [call["mag"] for call in refine] == ["genome_1", "genome_2"]
+    for call in refine:
+        assert call["bins"].values.tolist() == _fragments(call["records"], enzymes, tmp_path).values.tolist()
+    scaffolds = metacooler.MetaCooler(str(out / mtsc.SCAFFOLDS_DIR / f"contigs{mtsc.MAP_SUFFIX}"))
+    assert scaffolds.metadata["metator"]["scaffold"]["enzyme"] == enzymes
+    assert scaffolds.metadata["enzymes"] == ["DpnII", "HinfI"]
+    *_, entry = _scaffold_columns(out / "contigs.metacool")
+    assert (entry["contacts"], entry["enzyme"], entry["parameters"]["enzyme"]) == ("pairs", enzymes, enzymes)
+    line = ("INFO", f"The enzymes of the library: DpnII,HinfI, from the metadata of {metacool}.")
+    assert (line in logged()) == (given is None)
+
+
+@pytest.mark.parametrize("enzymes", [["DpnII", "HinfI"], ["DpnII", "Dpn2"]], ids=["enzymes", "a name Biopython does not know"])
+def test_metator_scaffold_without_pairs_leaves_the_enzymes_of_its_map(enzymes, community, refine, tmp_path, run_cli, logged):
+    """Without --pairs, the contacts are those of the bins of the map, and the
+    enzymes that its metadata gives go unused: nothing is refused, read or
+    logged of them, and the map of the run and the map of the scaffolds keep
+    them, as they are."""
+    metacool = _map(tmp_path / "fine.metacool", community.metagenome, community.pairs, binsize=1_000,
+                    metadata={"enzymes": enzymes})  # fmt: skip
+    out = tmp_path / "out"
+    run_cli("scaffold", metacool, "-a", community.assembly, "-o", out, "-T", tmp_path / "tmp")
+    assert [call["mag"] for call in refine] == ["genome_1", "genome_2"]
+    *_, entry = _scaffold_columns(out / "fine.metacool")
+    assert (entry["contacts"], entry["enzyme"], entry["parameters"]["enzyme"]) == ("map", None, None)
+    assert metacooler.MetaCooler(str(out / "fine.metacool")).metadata["enzymes"] == enzymes
+    scaffolds = metacooler.MetaCooler(str(out / mtsc.SCAFFOLDS_DIR / f"fine{mtsc.MAP_SUFFIX}"))
+    assert scaffolds.metadata["enzymes"] == enzymes
+    assert not [message for _, message in logged() if "enzymes" in message]
 
 
 def test_metator_scaffold_replaces_its_scaffolds_with_force(community, refine, tmp_path, run_cli):

@@ -64,6 +64,7 @@ mtmc_write_map = mtmc.write_map
 # scaffolds of the MAGs of a map, by instaGRAAL's refine, which pipeline
 # writes in a step of its own, stored in the map (--inplace), whenever it can
 # scaffold: --scaffold requires the step, and --no-scaffold leaves it out.
+# pipeline --no-host leaves out its step host, with --mges.
 INVENTORY = json.loads((TESTS_DATA / "cli_inventory.json").read_text())["metator"]
 
 # Options whose value is one of a list, wherever they appear.
@@ -860,7 +861,7 @@ def test_pipeline_without_markers(mges, stub_pipeline, tmp_path, monkeypatch, ru
             str(out_map),
             3,
             7,
-            {"markers": False, "dendrograms": True, "scaffold": False},
+            {"markers": False, "host": True, "dendrograms": True, "scaffold": False},
         )
     else:
         assert "run_mge_steps" not in calls
@@ -899,8 +900,70 @@ def test_pipeline_without_dendrograms(mges, stub_pipeline, tmp_path, monkeypatch
             str(out_map),
             4,
             7,
-            {"markers": True, "dendrograms": False, "scaffold": False},
+            {"markers": True, "host": True, "dendrograms": False, "scaffold": False},
         )
+
+
+@pytest.mark.parametrize("mges", [False, True], ids=["without --mges", "with --mges"])
+def test_pipeline_without_host(mges, stub_pipeline, tmp_path, monkeypatch, run_cli):
+    """--no-host leaves out the step host of a run with --mges, and says so where
+    the step would be, and what finds the hosts later: the run numbers its
+    steps without it ([1/7] network ... [4/7] markers, [5/7] mge,
+    [6/7] dendrogram, [7/7] export), its steps markers and mge no longer name
+    metator host among what completes the map of a run that stops in them,
+    and the map of its clusters warns that it no longer holds the hosts that
+    it held (hosts_follow), which no step finds again, but not that it no
+    longer holds the round mge, which its step mge stores again. Without
+    --mges, the run has no step host anyway: --no-host changes nothing."""
+    calls = stub_pipeline
+    monkeypatch.setattr("metator.cli.check_mges", lambda *args, **kwargs: ["c2"])
+    monkeypatch.setattr("metator.cli.run_mge_steps", lambda *args, **kwargs: calls.update(run_mge_steps=(args, kwargs)))
+    metacool = _contig_map(tmp_path / "input.metacool")
+    (tmp_path / "mges.txt").write_text("c2\n")
+    options = ["--no-host", *(["--mges", tmp_path / "mges.txt"] if mges else [])]
+    run_cli("pipeline", *_map_run(metacool, tmp_path, *options))
+    (log,) = logs(tmp_path / "out", "pipeline")
+    logged = log.read_text()
+    stages = "7" if mges else "6"
+    steps = [("1", stages, "network"), ("2", stages, "partition"), ("3", stages, "validation"), ("4", stages, "markers")]
+    # The stub steps mge and host log nothing.
+    end = [(str(int(stages) - 1), stages, "dendrogram"), (stages, stages, "export")]
+    assert re.findall(r" :: INFO :: \[([0-9])/([0-9])\] ([a-z]+): ", logged) == [*steps, *end]
+    out_map = tmp_path / "out" / "input.metacool"
+    said = (
+        "INFO :: --no-host: the run has no step host, which finds the MAGs that host the MGE clusters: metator host "
+        f"{out_map} stores them in the map of the clusters.\n"
+    )
+    stores = calls["write_map"][3]
+    assert (stores["mge_follows"], stores["hosts_follow"]) == (mges, False)
+    assert calls["run_markers"] and calls["run_dendrograms"]
+    if mges:
+        assert logged.index("[4/7] markers") < logged.index(said) < logged.index("[6/7] dendrogram")
+        args, kwargs = calls["run_mge_steps"]
+        assert (args[0], args[9], args[10], kwargs) == (
+            str(out_map),
+            4,
+            7,
+            {"markers": True, "host": False, "dendrograms": True, "scaffold": False},
+        )
+    else:
+        assert said not in logged and "INFO :: No list of MGE contigs (--mges): " in logged
+        assert "run_mge_steps" not in calls
+
+
+def test_pipeline_with_mges_finds_the_hosts_again(stub_pipeline, tmp_path, monkeypatch, run_cli):
+    """Without --no-host, the step host of a run with --mges finds the hosts of
+    the MGE clusters again: the map of its clusters does not warn that it no
+    longer holds those that it held (hosts_follow), nor the round mge."""
+    calls = stub_pipeline
+    monkeypatch.setattr("metator.cli.check_mges", lambda *args, **kwargs: ["c2"])
+    monkeypatch.setattr("metator.cli.run_mge_steps", lambda *args, **kwargs: calls.update(run_mge_steps=(args, kwargs)))
+    metacool = _contig_map(tmp_path / "input.metacool")
+    (tmp_path / "mges.txt").write_text("c2\n")
+    run_cli("pipeline", *_map_run(metacool, tmp_path, "--mges", tmp_path / "mges.txt"))
+    stores = calls["write_map"][3]
+    assert (stores["mge_follows"], stores["hosts_follow"]) == (True, True)
+    assert calls["run_mge_steps"][1]["host"] is True
 
 
 def test_pipeline_stopped_in_its_step_dendrogram_says_what_completes_the_map(monkeypatch, logged):
@@ -1094,6 +1157,33 @@ def test_pipeline_with_scaffold_and_without(tmp_path, run_cli):
 
 
 @pytest.mark.parametrize(
+    "given, refused",
+    [
+        (["--mge-min-share", "10"], "--mge-min-share is a threshold of the step host, which --no-host leaves out: give it"),
+        (["--mge-min-contigs", "3"], "--mge-min-contigs is a threshold of the step host, which --no-host leaves out: give it"),
+        (
+            ["--mge-min-contigs", "3", "--mge-min-share", "20"],
+            "--mge-min-share and --mge-min-contigs are thresholds of the step host, which --no-host leaves out: give them",
+        ),
+    ],
+    ids=["--mge-min-share", "--mge-min-contigs", "both"],
+)
+@pytest.mark.parametrize("mges", [True, False], ids=["--mges", "without --mges"])
+def test_pipeline_without_host_refuses_its_thresholds(mges, given, refused, tmp_path, run_cli):
+    """--no-host, which leaves out the step host, with its thresholds,
+    --mge-min-share and --mge-min-contigs (even at their defaults), which would
+    go unused: a usage error, before anything is made, with --mges or without
+    it (the run has no step host then, and --no-host asks for none all the
+    same)."""
+    metacool = _contig_map(tmp_path / "input.metacool")
+    (tmp_path / "mges.txt").write_text("c2\n")
+    options = [*(["--mges", tmp_path / "mges.txt"] if mges else []), "--no-host", *given]
+    result = run_cli("pipeline", *_map_run(metacool, tmp_path, *options), exit_code=2)
+    assert f"{refused} or --no-host, not both." in " ".join(result.output.replace("│", " ").split())
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize(
     ("kind", "enzyme", "command"),
     [
         (mti.MAP, "DpnII", "metator scaffold out/m.metacool -a ASSEMBLY"),
@@ -1164,23 +1254,26 @@ def test_pipeline_stopped_before_its_step_scaffold_names_it(monkeypatch, logged)
     )
 
 
-@pytest.mark.parametrize("mges", [False, True], ids=["without --mges", "with --mges"])
-def test_pipeline_stopped_in_its_step_markers_names_the_step_dendrogram(mges, monkeypatch, logged):
+@pytest.mark.parametrize(
+    "mges, host", [(False, True), (True, True), (True, False)], ids=["without --mges", "with --mges", "--mges --no-host"]
+)
+def test_pipeline_stopped_in_its_step_markers_names_the_step_dendrogram(mges, host, monkeypatch, logged):
     """A pipeline run that stops in its step markers says what completes the map
     of its clusters: metator markers, with --mges metator mge --reassign and
-    metator host, then metacooler dendrogram, the step it did not reach."""
+    metator host (but with --no-host), then metacooler dendrogram, the step it
+    did not reach."""
 
     def stop(*args, **kwargs):
         raise RuntimeError("stopped")
 
     monkeypatch.setattr("metator.cli.run_markers", stop)
     with pytest.raises(RuntimeError, match="stopped"):
-        mtcli.run_markers_step("m.metacool", "a.fa", 1, "tmp", 4, 6, mges=mges, dendrograms=True)
-    finish = (
-        "metator markers, metator mge --reassign, metator host then metacooler dendrogram"
-        if mges
-        else "metator markers then metacooler dendrogram"
-    )
+        mtcli.run_markers_step("m.metacool", "a.fa", 1, "tmp", 4, 6, mges=mges, host=host, dendrograms=True)
+    finish = {
+        (False, True): "metator markers then metacooler dendrogram",
+        (True, True): "metator markers, metator mge --reassign, metator host then metacooler dendrogram",
+        (True, False): "metator markers, metator mge --reassign then metacooler dendrogram",
+    }[mges, host]
     assert logged()[-1] == (
         "INFO",
         f"The run stopped in its step 4, markers: m.metacool holds the clusters of the run; run {finish} on it to "
@@ -1234,6 +1327,42 @@ def test_pipeline_stopped_in_a_step_mge_or_host_says_what_the_map_holds(case, ma
     step = 5 if case == "mge" else 6
     assert ("INFO", f"The run stopped in its step {step}, {case}: m.metacool holds {held}; run {finish} on it to complete "
             "the map, then metator export to write the outputs of the run from it.") in logged()  # fmt: skip
+
+
+def test_pipeline_without_host_runs_the_step_mge_only(monkeypatch, logged):
+    """The MGE steps of a pipeline --mges --no-host run: the step mge, then no
+    step host (its log marks no step host, and the hosts are not found)."""
+    calls = {}
+    monkeypatch.setattr("metator.cli.open_input_map", lambda metacool: None)
+    monkeypatch.setattr("metator.cli.run_mge", lambda *args, **kwargs: calls.update(run_mge=(args, kwargs)))
+    monkeypatch.setattr("metator.cli.run_host", lambda *args, **kwargs: calls.update(run_host=(args, kwargs)))
+    mtcli.run_mge_steps("m.metacool", "a.fa", "mges.txt", ["c2"], 0.8, 10, 5, "out", "tmp", 4, 6, host=False)
+    assert "run_host" not in calls and calls["run_mge"][0][:2] == ("m.metacool", "m.metacool")
+    assert calls["run_mge"][1] == {"reassign": True, "scaffolds_follow": False}
+    assert logged() == [("INFO", "[5/6] mge: the MGE contigs of mges.txt, clustered from their contacts, each cluster a genome")]
+
+
+@pytest.mark.parametrize("dendrograms", [True, False], ids=["", "--no-dendrograms"])
+def test_pipeline_without_host_stopped_in_its_step_mge_names_no_step_host(dendrograms, monkeypatch, logged):
+    """A pipeline --mges --no-host run that stops in its step mge says that
+    metator mge --reassign completes the map of its clusters, then
+    metacooler dendrogram but with --no-dendrograms: not metator host, a step
+    that the run did not have."""
+
+    def stop(*args, **kwargs):
+        raise RuntimeError("stopped")
+
+    monkeypatch.setattr("metator.cli.open_input_map", lambda metacool: None)
+    monkeypatch.setattr("metator.cli.run_mge", stop)
+    with pytest.raises(RuntimeError, match="stopped"):
+        mtcli.run_mge_steps("m.metacool", "a.fa", "mges.txt", ["c2"], 0.8, 10, 5, "out", "tmp", 4, 6, host=False,
+                            dendrograms=dendrograms)  # fmt: skip
+    finish = "metator mge --reassign then metacooler dendrogram" if dendrograms else "metator mge --reassign"
+    assert logged()[-1] == (
+        "INFO",
+        "The run stopped in its step 5, mge: m.metacool holds the clusters of the run and the marker genes of its "
+        f"contigs; run {finish} on it to complete the map, then metator export to write the outputs of the run from it.",
+    )
 
 
 # What the steps mge and host of a pipeline run with --mges would refuse
@@ -1345,10 +1474,11 @@ def test_pipeline_with_mges_warns_that_it_replaces_the_round_mge(tmp_path, logge
     assert [record for record in logged() if record[0] == "WARNING"] == [("WARNING", message)]
 
 
-def _contig_map(path, lengths=None, network=False, normalization="empirical_hit", partition=False):
+def _contig_map(path, lengths=None, network=False, normalization="empirical_hit", partition=False, metadata=None):
     """A .metacool map of the contigs c1 and c2 of the stub validation's tables
     (see _final_tables), made before any binning: every contig in __unbinned__,
-    one bin per contig."""
+    one bin per contig; metadata: that of the map, as the program that made it
+    stored it (hicstuff stores the enzymes of the library, see ENZYMES)."""
     import metacooler
     import pandas as pd
 
@@ -1356,7 +1486,7 @@ def _contig_map(path, lengths=None, network=False, normalization="empirical_hit"
     pairs = path.with_suffix(".pairs")
     pairs.write_text("## pairs format v1.0\nr1\tc1\t10\tc2\t20\t+\t-\nr2\tc1\t10\tc1\t90\t+\t-\n")
     bins = pd.DataFrame({"chrom": list(lengths), "start": 0, "end": list(lengths.values())})
-    metacooler.from_pairs(str(path), pairs=str(pairs), bins=bins, contig_genome_map=None, ps=False)
+    metacooler.from_pairs(str(path), pairs=str(pairs), bins=bins, contig_genome_map=None, metadata=metadata, ps=False)
     pairs.unlink()
     if network:
         _store_contig_network(path, normalization)
@@ -1483,6 +1613,19 @@ def test_check_normalization_of_an_unreadable_map(normalization, tmp_path, logge
     assert level == "ERROR" and message.startswith(f"Cannot read the contact map {metacool}")
 
 
+def test_run_enzymes(tmp_path, logged):
+    """--enzyme, whatever the map; else the enzymes that the metadata of the map
+    gives, which a map that cannot be read gives none of: it is refused, the
+    reason logged."""
+    metacool = str(tmp_path / "missing.metacool")
+    assert mtcli.run_enzymes("DpnII", metacool) == "DpnII"
+    assert logged() == []
+    with pytest.raises(mtmc.MetacoolError):
+        mtcli.run_enzymes(None, metacool)
+    ((level, message),) = logged()
+    assert level == "ERROR" and message.startswith(f"Cannot read the contact map {metacool}")
+
+
 @pytest.mark.parametrize("command", ["network", "pipeline"])
 def test_normalization_refused_before_any_work_from_a_map(command, stub_pipeline, tmp_path, run_cli):
     """A run from a map whose columns cannot give what its normalization
@@ -1587,6 +1730,129 @@ def test_run_from_a_map_unreadable_for_its_columns(command, stub_pipeline, tmp_p
         run_cli(command, metacool, "-a", _assembly(tmp_path), "-o", out, "-T", tmp_path / "tmp")
     (log,) = logs(out, command)
     assert f"ERROR :: Cannot read the contact map {metacool}: gone.\n" in log.read_text()
+
+
+# The enzymes of the library, as hicstuff stores them in the metadata of the
+# maps that it makes (see metator.metacool.map_enzymes): a run from a map
+# takes them without --enzyme.
+ENZYMES = {"enzymes": ["DpnII", "HinfI"]}
+
+
+def _measured_sites(monkeypatch, calls):
+    """Have the stub create_contig_data count restriction sites on the contigs c1
+    and c2 (3 and 2) when it is given enzymes, as create_contig_data counts
+    them on the assembly, and record its arguments in calls."""
+
+    def create_contig_data(*args):
+        calls["create_contig_data"] = args
+        sites = {"c1": 3, "c2": 2} if args[2] is not None else {"c1": "-", "c2": "-"}
+        return {name: {"length": length, "GC": 50.0, "coverage": "-", "RS": sites[name]}
+                for name, length in [("c1", 100), ("c2", 50)]}  # fmt: skip
+
+    monkeypatch.setattr("metator.network.create_contig_data", create_contig_data)
+
+
+def _network_entry(command, calls, out, metacool):
+    """The entry network of the metadata of the map that a network run (in out)
+    or a pipeline run (with the stub pipeline, calls) wrote, from metacool,
+    and the normalization of its network."""
+    if command == "pipeline":
+        network = calls["write_map"][3]["network"]
+        return network.entry, network.normalization
+    import metacooler
+
+    entry = metacooler.MetaCooler(str(out / metacool.name)).metadata["metator"]["network"]
+    return entry, entry["normalization"]
+
+
+@pytest.mark.parametrize("command", ["network", "pipeline"])
+@pytest.mark.parametrize("given", [None, "MluCI"], ids=["the enzymes of the map", "--enzyme"])
+def test_run_takes_the_enzymes_of_its_map(given, command, stub_pipeline, tmp_path, monkeypatch, run_cli):
+    """A run from a map whose metadata gives the enzymes of the library, as
+    hicstuff stores them, and no --enzyme: it counts their restriction sites
+    on the assembly, as if they were given with --enzyme, which RS needs, and
+    its parameters record them so; the log says where they come from.
+    --enzyme wins over them."""
+    _measured_sites(monkeypatch, stub_pipeline)
+    metacool = _contig_map(tmp_path / "map.metacool", metadata=ENZYMES)
+    out = tmp_path / "out"
+    options = ["-e", given] if given else []
+    run_cli(command, metacool, "-a", _assembly(tmp_path), "-n" if command == "network" else "-m", "RS",
+            *options, "-o", out, "-T", tmp_path / "tmp")  # fmt: skip
+    enzymes = given or "DpnII,HinfI"
+    assert stub_pipeline["create_contig_data"] == (str(tmp_path / "assembly.fa"), None, enzymes)
+    entry, normalization = _network_entry(command, stub_pipeline, out, metacool)
+    assert (normalization, entry["parameters"]["enzyme"], entry["read"]) == ("RS", enzymes, {"contigs": []})
+    (log,) = logs(out, command)
+    line = f"INFO :: The enzymes of the library: DpnII,HinfI, from the metadata of {metacool}.\n"
+    assert (line in log.read_text()) == (given is None)
+
+
+@pytest.mark.parametrize(
+    "metadata, why",
+    [
+        (None, None),
+        ({"commands": ["hicstuff pipeline -e 5000"]}, None),
+        ({"enzymes": "DpnII"}, "not a list of the names of the restriction enzymes of the library"),
+        ({"enzymes": []}, "not a list of the names of the restriction enzymes of the library"),
+        ({"enzymes": [1]}, "not a list of the names of the restriction enzymes of the library"),
+        ({"enzymes": ["DpnII", "Dpn2"]}, "and Biopython knows no restriction enzyme named 'Dpn2'"),
+    ],
+    ids=["no metadata", "no key", "a name", "no name", "not names", "a name Biopython does not know"],
+)
+def test_run_from_a_map_whose_enzymes_cannot_be_used(metadata, why, stub_pipeline, tmp_path, monkeypatch, run_cli):
+    """A map whose metadata gives no enzymes (no enzymes key: chunks, MNase,
+    DNase, or a map that hicstuff 4.1.0 or earlier, metacooler, or metaTOR
+    from pairs or BAM files without --enzyme made), or a key that the run
+    cannot use: the run goes on as from a map without them, as before, and
+    warns of a key that it cannot use. RS, which needs restriction sites, is
+    refused before any work; another normalization counts none."""
+    _measured_sites(monkeypatch, stub_pipeline)
+    metacool = _contig_map(tmp_path / "map.metacool", metadata=metadata)
+    common = [metacool, "-a", _assembly(tmp_path), "-T", tmp_path / "tmp"]
+    with pytest.raises(ValueError):
+        run_cli("network", *common, "-n", "RS", "-o", tmp_path / "RS")
+    assert "create_contig_data" not in stub_pipeline
+    run_cli("network", *common, "-o", tmp_path / "out")
+    assert stub_pipeline["create_contig_data"][2] is None
+    entry, normalization = _network_entry("network", stub_pipeline, tmp_path / "out", metacool)
+    assert (normalization, entry["parameters"]["enzyme"]) == ("empirical_hit", None)
+    shown = json.dumps((metadata or {}).get("enzymes"))
+    warning = (
+        f"WARNING :: The enzymes key of the metadata of {metacool} is {shown}, {why}: the run goes on without it, as "
+        "from a map that has none (give the enzymes with --enzyme).\n"
+    )
+    refusal = f"{RS_ERROR}, as {metacool} gives no restriction sites (no Restriction_site column with a valid value)."
+    for directory in ["RS", "out"]:
+        (log,) = logs(tmp_path / directory, "network")
+        logged = log.read_text()
+        assert logged.count("WARNING :: The enzymes key") == (why is not None)
+        assert (warning in logged) == (why is not None)
+        assert "from the metadata of" not in logged
+        assert (f"ERROR :: {refusal}\n" in logged) == (directory == "RS")
+
+
+def test_pipeline_from_a_map_keeps_its_enzymes_in_the_map_of_its_clusters(stub_pipeline, tmp_path, monkeypatch, run_cli):
+    """With the real writer: the map of the clusters of a pipeline run from a map
+    whose metadata gives the enzymes of the library keeps them, hicstuff's
+    key, so that metator scaffold finds them in it later; its entries record
+    them as the enzymes of the run."""
+    monkeypatch.setattr("metator.metacool.write_map", mtmc_write_map)
+    _contig_data(monkeypatch, CONTIGS)
+    _final_tables(monkeypatch, "c1")
+    metacool = _contig_map(tmp_path / "metator.metacool", metadata=ENZYMES)
+    out = tmp_path / "out"
+    run_cli("pipeline", metacool, "-a", _assembly(tmp_path), "-o", out, "-T", tmp_path / "tmp")
+    import metacooler
+
+    outfile = out / "metator.metacool"
+    metadata = metacooler.MetaCooler(str(outfile)).metadata
+    assert metadata["enzymes"] == ["DpnII", "HinfI"]
+    assert {step: metadata["metator"][step]["parameters"]["enzyme"] for step in ["network", "validation"]} == {
+        "network": "DpnII,HinfI",
+        "validation": "DpnII,HinfI",
+    }
+    assert mtmc.map_enzymes(str(outfile)) == "DpnII,HinfI"
 
 
 def _merged_map(tmp_path, normalization):
@@ -2833,18 +3099,20 @@ def test_a_directory_is_no_map(command, stub_pipeline, tmp_path, monkeypatch, ru
 def test_help_says_what_the_columns_of_the_map_stand_for(command):
     """The help of the options that the columns of a map stand in for
     (--depth, --enzyme, the normalization) names those columns of the
-    map."""
+    map, and that of --enzyme and of the normalization the enzymes that the
+    metadata of the map gives, which stand in for --enzyme too."""
     from metator.cli import cli
 
     helps = {param.name: param.help for param in cli.commands[command].params if getattr(param, "help", None)}
     assert [name for name, text in helps.items() if "--start" in text] == []
     said = {
-        "depth": "The Shotgun_coverage column of the map",
-        "enzyme": "The Restriction_site column of the map",
-        "normalization": "The Restriction_site and Shotgun_coverage columns of the map",
+        "depth": ["The Shotgun_coverage column of the map"],
+        "enzyme": ["The Restriction_site column of the map", "the enzymes that the metadata of the map gives"],
+        "normalization": ["The Restriction_site and Shotgun_coverage columns of the map", "the enzymes that its metadata gives"],
     }
     for name, words in said.items():
-        assert words in helps[name], name
+        for word in words:
+            assert word in helps[name], name
 
 
 @pytest.mark.parametrize("command", ["network", "pipeline"])
@@ -2974,6 +3242,28 @@ def test_the_outputs_of_an_earlier_version(command, force, stub_pipeline, tmp_pa
     ) in log.read_text()
 
 
+@pytest.mark.parametrize("name", [*mtcli.MGE_EARLIER_OUTPUTS, *mtcli.HOST_EARLIER_OUTPUTS])
+def test_pipeline_without_mges_refuses_the_mge_files_of_an_earlier_version(name, stub_pipeline, tmp_path, run_cli):
+    """The summaries, FASTA files and hosts of the MGE clusters that an earlier
+    version wrote in the output directory, which the step export of a pipeline
+    run refuses (see metator.cli.EXPORT_EARLIER_OUTPUTS), are refused before
+    any work without --mges too, and with -F: the run refused them once its
+    clusters were made, at its step export. They are left as they are."""
+    metacool = _contig_map(tmp_path / "input.metacool")
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / name).write_text("an earlier version's\n")
+    with pytest.raises(ValueError):
+        run_cli("pipeline", *_map_run(metacool, tmp_path, "-F"))
+    assert _no_step(stub_pipeline) and "run_export" not in stub_pipeline
+    assert (out / name).read_text() == "an earlier version's\n" and not (out / "fasta").exists()
+    (log,) = logs(out, "pipeline")
+    assert (
+        f"ERROR :: {out} holds results of an earlier run, which this run does not write and does not replace: '{name}'. "
+        "Move them away, or give the run another output directory with -o."
+    ) in log.read_text()
+
+
 @pytest.mark.parametrize("command", ["validation", "pipeline"])
 @pytest.mark.parametrize("force", [False, True], ids=["refused", "-F"])
 def test_the_plots_of_an_earlier_run(command, force, stub_pipeline, tmp_path, run_cli):
@@ -3085,6 +3375,122 @@ def test_the_report_of_an_earlier_run(force, stub_pipeline, tmp_path, run_cli):
         f"ERROR :: {out / mqc} is a directory, where the run writes its report: move it away, or give the run "
         "another output directory with -o."
     ) in log.read_text()
+
+
+def _earlier_hosts(out, kept):
+    """The table and the plot of the hosts of the MGE clusters that an earlier run
+    wrote in its output directory, out: tables/mge_hosts.txt, a file, and
+    plots/mge_hosts.pdf, a symbolic link to kept (a file, or nothing); and a
+    file of the user's in tables/ and in plots/."""
+    table, plot = out / "tables" / "mge_hosts.txt", out / "plots" / "mge_hosts.pdf"
+    for directory in (table.parent, plot.parent):
+        directory.mkdir(parents=True)
+        (directory / "notes.txt").write_text("the user's\n")
+    table.write_text("an earlier run's\n")
+    plot.symlink_to(kept)
+    return table, plot
+
+
+@pytest.mark.parametrize("force", [False, True], ids=["refused", "-F"])
+@pytest.mark.parametrize(
+    "steps, why",
+    [
+        ([], "it has no step host (--mges adds it)"),
+        (["--no-host"], "it has no step host (--mges adds it)"),
+        (["--mges", "--no-host"], "it has no step host (--no-host leaves it out)"),
+        (["--mges"], None),
+    ],
+    ids=["without --mges", "--no-host without --mges", "--mges --no-host", "with --mges"],
+)
+def test_the_hosts_of_an_earlier_run(steps, why, force, stub_pipeline, tmp_path, monkeypatch, run_cli):
+    """Without --mges, or with --no-host, a pipeline run has no step host, and
+    the map of its clusters holds no hosts, whose table and plot it does not
+    write: those of an earlier run (tables/mge_hosts.txt and
+    plots/mge_hosts.pdf), which its report would link, are refused without
+    -F, before any work, and removed with -F once the run is checked, as its
+    tables are (see test_the_tables_of_an_earlier_run): a symbolic link, not
+    its target; the error says why the run writes none (why). A directory
+    there is refused with or without -F, which removes none. With --mges, but
+    --no-host, its steps host and export replace them, with or without -F
+    (stubs here). The other files of tables/ and plots/ are left as they
+    are."""
+    calls = stub_pipeline
+    monkeypatch.setattr("metator.cli.check_mges", lambda *args, **kwargs: ["c2"])
+    monkeypatch.setattr("metator.cli.run_mge_steps", lambda *args, **kwargs: calls.update(run_mge_steps=(args, kwargs)))
+    metacool = _contig_map(tmp_path / "input.metacool")
+    out = tmp_path / "out"
+    (tmp_path / "kept.pdf").write_text("the target of a link\n")
+    table, plot = _earlier_hosts(out, tmp_path / "kept.pdf")
+    (tmp_path / "mges.txt").write_text("c2\n")
+    run = [arg for step in steps for arg in (["--mges", tmp_path / "mges.txt"] if step == "--mges" else [step])]
+    options = [*run, *(["-F"] if force else [])]
+    if why is not None and not force:
+        with pytest.raises(ValueError):
+            run_cli("pipeline", *_map_run(metacool, tmp_path, *options))
+        assert _no_step(calls) and not (out / "fasta").exists()
+        (log,) = logs(out, "pipeline")
+        assert (
+            f"ERROR :: {out} holds the hosts of the MGE clusters of an earlier run ('tables/mge_hosts.txt', "
+            f"'plots/mge_hosts.pdf'), which this run does not write, as {why}: give -F to remove them, or give the run "
+            "another output directory with -o."
+        ) in log.read_text()
+    else:
+        run_cli("pipeline", *_map_run(metacool, tmp_path, *options))
+        assert calls["run_export"] and ("run_mge_steps" in calls) is ("--mges" in steps)
+    if why is not None and force:
+        # Removed once the run is checked, before its partition: its stub
+        # export writes none.
+        assert not os.path.lexists(table) and not os.path.lexists(plot)
+        (log,) = logs(out, "pipeline")
+        logged = log.read_text()
+        for path in (table, plot):
+            removing = (
+                f"INFO :: Removing {path}, the hosts of the MGE clusters of an earlier run, which this run does not write (-F).\n"
+            )
+            assert logged.index("] network: ") < logged.index(removing) < logged.index("] partition: ")
+    else:
+        assert table.read_text() == "an earlier run's\n" and plot.is_symlink()
+    assert (tmp_path / "kept.pdf").read_text() == "the target of a link\n"
+    assert all((directory / "notes.txt").read_text() == "the user's\n" for directory in (table.parent, plot.parent))
+    if why is None or not force:
+        return
+    # A directory where the table goes, with -F, which removes no directory.
+    table.mkdir()
+    calls.clear()
+    with pytest.raises(ValueError):
+        run_cli("pipeline", *_map_run(metacool, tmp_path, *run, "-F"))
+    assert table.is_dir() and _no_step(calls)
+    (log,) = sorted(logs(out, "pipeline"))[-1:]
+    assert (
+        f"ERROR :: {table} is a directory, named as the hosts of the MGE clusters that metator host writes, which this "
+        f"run does not write, as {why}, and -F does not remove: move it away, or give the run another output directory "
+        "with -o."
+    ) in log.read_text()
+
+
+@pytest.mark.parametrize("force", [False, True], ids=["refused", "-F"])
+def test_export_of_a_map_without_hosts_refuses_those_of_an_earlier_run(force, tmp_path, run_cli):
+    """From a map that holds no hosts, metator export writes no table and no plot
+    of the hosts: those of an earlier run in its output directory, a symbolic
+    link to nothing too, are refused without -F before the map is read; with
+    -F, they are removed only once the map is read, and a map that export
+    refuses (here, one without the clusters of a validation) leaves them."""
+    metacool = _contig_map(tmp_path / "input.metacool")
+    out = tmp_path / "out"
+    table, plot = _earlier_hosts(out, tmp_path / "nothing.pdf")
+    with pytest.raises(ValueError):
+        run_cli("export", metacool, "-o", out, "-T", tmp_path / "tmp", *(["-F"] if force else []))
+    assert table.read_text() == "an earlier run's\n" and plot.is_symlink()
+    (log,) = logs(out, "export")
+    if force:
+        refused = f"ERROR :: {metacool} holds no clusters of a validation"
+    else:
+        refused = (
+            f"ERROR :: {out} holds the hosts of the MGE clusters of an earlier run ('tables/mge_hosts.txt', "
+            f"'plots/mge_hosts.pdf'), which this run does not write, as {metacool} holds no hosts of its MGE clusters "
+            "(metator host): give -F to remove them, or give the run another output directory with -o."
+        )
+    assert refused in log.read_text()
 
 
 @pytest.mark.parametrize("command", ["validation", "pipeline"])
