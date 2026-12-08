@@ -319,6 +319,43 @@ def test_network_from_the_columns_of_a_metacool(tmp_path, run_cli):
         assert f"INFO :: The {what} of the contigs: the {column} column of {inputs['map']}." in logged
 
 
+def test_network_from_the_enzymes_of_a_metacool(tmp_path, run_cli):
+    """metator network MAP, from a map whose metadata holds the enzymes of the
+    library, as hicstuff stores them (see tests.maps.contig_map), and no
+    Restriction_site column: without --enzyme, the run takes them as if they
+    were given with it, and says so. The restriction sites of the contigs, and
+    the RS normalization, which needs them, are those of --enzyme DpnII, byte
+    for byte; and --enzyme wins over the enzymes of a map."""
+    contig_data = mtn.create_contig_data(global_args["FASTA"])
+    inputs = {
+        # The enzymes of the map, and those of --enzyme over another enzyme.
+        how: contig_map(global_args["PAIRS"], contig_data, tmp_path / f"{how}.metacool", columns=False,
+                        metadata={"enzymes": [enzyme]})
+        for how, enzyme in [("metadata", "DpnII"), ("options", "HinfI")]
+    }  # fmt: skip
+    common = ["-a", global_args["FASTA"], "-n", "RS", "-T", tmp_path / "tmp"]
+    run_cli("network", inputs["metadata"], *common, "-o", tmp_path / "metadata")
+    run_cli("network", inputs["options"], *common, "-e", "DpnII", "-o", tmp_path / "options")
+    maps = {how: tmp_path / how / f"{how}.metacool" for how in inputs}
+    tables = {how: mtn.map_contig_table(str(path)) for how, path in maps.items()}
+    pd.testing.assert_frame_equal(tables["metadata"], tables["options"])
+    pd.testing.assert_frame_equal(mtn.map_network(str(maps["metadata"])), mtn.map_network(str(maps["options"])))
+    # The sites of DpnII, which HinfI would not give.
+    sites = {enzyme: mtn.create_contig_data(global_args["FASTA"], None, enzyme) for enzyme in ["DpnII", "HinfI"]}
+    assert tables["metadata"].Restriction_site.tolist() == [sites["DpnII"][name]["RS"] for name in tables["metadata"].Name]
+    assert tables["metadata"].Restriction_site.tolist() != [sites["HinfI"][name]["RS"] for name in tables["metadata"].Name]
+    for how, path in maps.items():
+        mc = metacooler.MetaCooler(str(path))
+        # Recorded as given with --enzyme; the map keeps the enzymes of the
+        # map it was written from, hicstuff's key.
+        entry = mc.metadata["metator"]["network"]
+        assert (entry["parameters"]["enzyme"], entry["read"]) == ("DpnII", {"contigs": []})
+        assert mc.metadata["enzymes"] == (["DpnII"] if how == "metadata" else ["HinfI"])
+    logged = {how: logs(tmp_path / how, "network")[0].read_text() for how in inputs}
+    assert f"INFO :: The enzymes of the library: DpnII, from the metadata of {inputs['metadata']}." in logged["metadata"]
+    assert "from the metadata of" not in logged["options"]
+
+
 @pytest.mark.parametrize("data", ["full", "subset"])
 def test_pipeline_network_is_that_of_network(data, a_map, network_from_a_map, tmp_path, run_cli):
     """A pipeline run reads its network from its map, as metator network does: the

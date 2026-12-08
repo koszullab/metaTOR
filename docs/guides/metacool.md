@@ -169,6 +169,10 @@ collection rather than one of its entries), is refused before any work.
     - `--enzyme` and `--depth` fill in a missing column, or replace one, with
       a warning that counts the contigs whose value differs. The `network`
       metadata entry records which columns were read (`read`).
+    - A map that hicstuff made records the enzymes of its library in its
+      metadata (`enzymes`): without `--enzyme`, the run takes them as if they
+      were given with it, and counts their sites on the assembly (see
+      [The enzymes of the library](../formats.md#the-enzymes-of-the-library)).
     - A column is read only if it gives every contig a valid value: at least
       1 restriction fragment, a coverage of at least 0. A column of `-` (what
       metaTOR writes for what it did not measure) counts as none; one that

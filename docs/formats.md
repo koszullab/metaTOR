@@ -67,6 +67,43 @@ its alignment (1-based), the contig first in the assembly first, and no
 .	NODE_100063	161	NODE_100063	402	-	-
 ```
 
+### The enzymes of the library
+
+hicstuff stores the restriction enzymes of the library in the metadata of
+the map it makes (`hicstuff pipeline -M metacool`, in the releases after
+4.1.0), under the key `enzymes`: a list of their names as Biopython writes
+them, in the order given to `-e` (`-e DpnII,HinfI`), or those that it infers
+from the first reads without `-e`:
+
+```text
+"enzymes": ["DpnII", "HinfI"]
+```
+
+A run from such a map, or from an entry of a collection, reads them through
+metacooler:
+
+- `network` and `pipeline` without `--enzyme` take them, joined by commas, as
+  if they were given with it: they count their restriction sites on the
+  assembly, in place of the map's `Restriction_site` column, which `RS` and
+  `theoritical_hit` need. The run records them as its `enzyme` (the
+  parameters of the `network` metadata entry, the `enzyme` of the report),
+  and its log says where they come from:
+  `The enzymes of the library: DpnII,HinfI, from the metadata of hicstuff/sample.metacool.`
+- `scaffold MAP --pairs PAIRS` without `-e` counts the pairs in their
+  restriction fragments. Without `--pairs`, the map gives the contacts, and
+  the enzymes go unused.
+- `--enzyme` wins over them.
+- A key that is not a list of names (`"DpnII"`, `[]`, `[1]`), or that names
+  an enzyme Biopython does not know, is a warning that names the map and the
+  key: the run goes on as from a map without it.
+
+A map of chunks (`hicstuff pipeline -e 5000`, or reads that showed no
+enzyme), of MNase or DNase, of hicstuff 4.1.0 or earlier, or that metacooler
+or metaTOR make from pairs or BAM files, has no such key: a run from it reads
+the `Restriction_site` column, as before. The maps that metaTOR writes from a
+map keep the key, so `metator scaffold` finds the enzymes in the map of the
+clusters too.
+
 ### Lists of contigs
 
 `metator mge --mges` reads one contig name per line (the first word of each
@@ -87,7 +124,7 @@ keeps it), with `contig_data_partition.txt`, the table of the partition.
 | `GC_content` | network | Its GC content, in percent |
 | `Hit` | network | Its hits: the ends of the contacts of the map that lie on it (a contact within the contig counts twice) |
 | `Shotgun_coverage` | network | Its coverage, from the depth file or the map's `Shotgun_coverage` column (when it gives every contig a value); `-` otherwise |
-| `Restriction_site` | network | Its number of restriction sites plus one, from `--enzyme` or the map's `Restriction_site` column (when it gives every contig a value); `-` otherwise |
+| `Restriction_site` | network | Its number of restriction sites plus one, from `--enzyme` (or [the enzymes of the library](#the-enzymes-of-the-library) that the metadata of the map gives) or the map's `Restriction_site` column (when it gives every contig a value); `-` otherwise |
 | `Core_cluster_ID`, `Core_cluster_contigs`, `Core_cluster_size` | partition | Its core cluster: ID, number of contigs and size in bp |
 | `Overlapping_cluster_ID`, `Overlapping_cluster_contigs`, `Overlapping_cluster_size` | partition | Its overlapping cluster, likewise |
 | `Recursive_cluster_ID`, `Recursive_cluster_contigs`, `Recursive_cluster_size` | validation | Its recursive cluster, likewise; `00000`, `-`, `-` when its cluster was not partitioned again |

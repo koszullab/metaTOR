@@ -1345,10 +1345,11 @@ def test_pipeline_with_mges_warns_that_it_replaces_the_round_mge(tmp_path, logge
     assert [record for record in logged() if record[0] == "WARNING"] == [("WARNING", message)]
 
 
-def _contig_map(path, lengths=None, network=False, normalization="empirical_hit", partition=False):
+def _contig_map(path, lengths=None, network=False, normalization="empirical_hit", partition=False, metadata=None):
     """A .metacool map of the contigs c1 and c2 of the stub validation's tables
     (see _final_tables), made before any binning: every contig in __unbinned__,
-    one bin per contig."""
+    one bin per contig; metadata: that of the map, as the program that made it
+    stored it (hicstuff stores the enzymes of the library, see ENZYMES)."""
     import metacooler
     import pandas as pd
 
@@ -1356,7 +1357,7 @@ def _contig_map(path, lengths=None, network=False, normalization="empirical_hit"
     pairs = path.with_suffix(".pairs")
     pairs.write_text("## pairs format v1.0\nr1\tc1\t10\tc2\t20\t+\t-\nr2\tc1\t10\tc1\t90\t+\t-\n")
     bins = pd.DataFrame({"chrom": list(lengths), "start": 0, "end": list(lengths.values())})
-    metacooler.from_pairs(str(path), pairs=str(pairs), bins=bins, contig_genome_map=None, ps=False)
+    metacooler.from_pairs(str(path), pairs=str(pairs), bins=bins, contig_genome_map=None, metadata=metadata, ps=False)
     pairs.unlink()
     if network:
         _store_contig_network(path, normalization)
@@ -1483,6 +1484,19 @@ def test_check_normalization_of_an_unreadable_map(normalization, tmp_path, logge
     assert level == "ERROR" and message.startswith(f"Cannot read the contact map {metacool}")
 
 
+def test_run_enzymes(tmp_path, logged):
+    """--enzyme, whatever the map; else the enzymes that the metadata of the map
+    gives, which a map that cannot be read gives none of: it is refused, the
+    reason logged."""
+    metacool = str(tmp_path / "missing.metacool")
+    assert mtcli.run_enzymes("DpnII", metacool) == "DpnII"
+    assert logged() == []
+    with pytest.raises(mtmc.MetacoolError):
+        mtcli.run_enzymes(None, metacool)
+    ((level, message),) = logged()
+    assert level == "ERROR" and message.startswith(f"Cannot read the contact map {metacool}")
+
+
 @pytest.mark.parametrize("command", ["network", "pipeline"])
 def test_normalization_refused_before_any_work_from_a_map(command, stub_pipeline, tmp_path, run_cli):
     """A run from a map whose columns cannot give what its normalization
@@ -1587,6 +1601,129 @@ def test_run_from_a_map_unreadable_for_its_columns(command, stub_pipeline, tmp_p
         run_cli(command, metacool, "-a", _assembly(tmp_path), "-o", out, "-T", tmp_path / "tmp")
     (log,) = logs(out, command)
     assert f"ERROR :: Cannot read the contact map {metacool}: gone.\n" in log.read_text()
+
+
+# The enzymes of the library, as hicstuff stores them in the metadata of the
+# maps that it makes (see metator.metacool.map_enzymes): a run from a map
+# takes them without --enzyme.
+ENZYMES = {"enzymes": ["DpnII", "HinfI"]}
+
+
+def _measured_sites(monkeypatch, calls):
+    """Have the stub create_contig_data count restriction sites on the contigs c1
+    and c2 (3 and 2) when it is given enzymes, as create_contig_data counts
+    them on the assembly, and record its arguments in calls."""
+
+    def create_contig_data(*args):
+        calls["create_contig_data"] = args
+        sites = {"c1": 3, "c2": 2} if args[2] is not None else {"c1": "-", "c2": "-"}
+        return {name: {"length": length, "GC": 50.0, "coverage": "-", "RS": sites[name]}
+                for name, length in [("c1", 100), ("c2", 50)]}  # fmt: skip
+
+    monkeypatch.setattr("metator.network.create_contig_data", create_contig_data)
+
+
+def _network_entry(command, calls, out, metacool):
+    """The entry network of the metadata of the map that a network run (in out)
+    or a pipeline run (with the stub pipeline, calls) wrote, from metacool,
+    and the normalization of its network."""
+    if command == "pipeline":
+        network = calls["write_map"][3]["network"]
+        return network.entry, network.normalization
+    import metacooler
+
+    entry = metacooler.MetaCooler(str(out / metacool.name)).metadata["metator"]["network"]
+    return entry, entry["normalization"]
+
+
+@pytest.mark.parametrize("command", ["network", "pipeline"])
+@pytest.mark.parametrize("given", [None, "MluCI"], ids=["the enzymes of the map", "--enzyme"])
+def test_run_takes_the_enzymes_of_its_map(given, command, stub_pipeline, tmp_path, monkeypatch, run_cli):
+    """A run from a map whose metadata gives the enzymes of the library, as
+    hicstuff stores them, and no --enzyme: it counts their restriction sites
+    on the assembly, as if they were given with --enzyme, which RS needs, and
+    its parameters record them so; the log says where they come from.
+    --enzyme wins over them."""
+    _measured_sites(monkeypatch, stub_pipeline)
+    metacool = _contig_map(tmp_path / "map.metacool", metadata=ENZYMES)
+    out = tmp_path / "out"
+    options = ["-e", given] if given else []
+    run_cli(command, metacool, "-a", _assembly(tmp_path), "-n" if command == "network" else "-m", "RS",
+            *options, "-o", out, "-T", tmp_path / "tmp")  # fmt: skip
+    enzymes = given or "DpnII,HinfI"
+    assert stub_pipeline["create_contig_data"] == (str(tmp_path / "assembly.fa"), None, enzymes)
+    entry, normalization = _network_entry(command, stub_pipeline, out, metacool)
+    assert (normalization, entry["parameters"]["enzyme"], entry["read"]) == ("RS", enzymes, {"contigs": []})
+    (log,) = logs(out, command)
+    line = f"INFO :: The enzymes of the library: DpnII,HinfI, from the metadata of {metacool}.\n"
+    assert (line in log.read_text()) == (given is None)
+
+
+@pytest.mark.parametrize(
+    "metadata, why",
+    [
+        (None, None),
+        ({"commands": ["hicstuff pipeline -e 5000"]}, None),
+        ({"enzymes": "DpnII"}, "not a list of the names of the restriction enzymes of the library"),
+        ({"enzymes": []}, "not a list of the names of the restriction enzymes of the library"),
+        ({"enzymes": [1]}, "not a list of the names of the restriction enzymes of the library"),
+        ({"enzymes": ["DpnII", "Dpn2"]}, "and Biopython knows no restriction enzyme named 'Dpn2'"),
+    ],
+    ids=["no metadata", "no key", "a name", "no name", "not names", "a name Biopython does not know"],
+)
+def test_run_from_a_map_whose_enzymes_cannot_be_used(metadata, why, stub_pipeline, tmp_path, monkeypatch, run_cli):
+    """A map whose metadata gives no enzymes (no enzymes key: chunks, MNase,
+    DNase, or a map that hicstuff 4.1.0 or earlier, metacooler or metaTOR
+    made), or a key that the run cannot use: the run goes on as from a map
+    without them, as before, and warns of a key that it cannot use. RS, which
+    needs restriction sites, is refused before any work; another
+    normalization counts none."""
+    _measured_sites(monkeypatch, stub_pipeline)
+    metacool = _contig_map(tmp_path / "map.metacool", metadata=metadata)
+    common = [metacool, "-a", _assembly(tmp_path), "-T", tmp_path / "tmp"]
+    with pytest.raises(ValueError):
+        run_cli("network", *common, "-n", "RS", "-o", tmp_path / "RS")
+    assert "create_contig_data" not in stub_pipeline
+    run_cli("network", *common, "-o", tmp_path / "out")
+    assert stub_pipeline["create_contig_data"][2] is None
+    entry, normalization = _network_entry("network", stub_pipeline, tmp_path / "out", metacool)
+    assert (normalization, entry["parameters"]["enzyme"]) == ("empirical_hit", None)
+    shown = json.dumps((metadata or {}).get("enzymes"))
+    warning = (
+        f"WARNING :: The enzymes key of the metadata of {metacool} is {shown}, {why}: the run goes on without it, as "
+        "from a map that has none (give the enzymes with --enzyme).\n"
+    )
+    refusal = f"{RS_ERROR}, as {metacool} gives no restriction sites (no Restriction_site column with a valid value)."
+    for directory in ["RS", "out"]:
+        (log,) = logs(tmp_path / directory, "network")
+        logged = log.read_text()
+        assert logged.count("WARNING :: The enzymes key") == (why is not None)
+        assert (warning in logged) == (why is not None)
+        assert "from the metadata of" not in logged
+        assert (f"ERROR :: {refusal}\n" in logged) == (directory == "RS")
+
+
+def test_pipeline_from_a_map_keeps_its_enzymes_in_the_map_of_its_clusters(stub_pipeline, tmp_path, monkeypatch, run_cli):
+    """With the real writer: the map of the clusters of a pipeline run from a map
+    whose metadata gives the enzymes of the library keeps them, hicstuff's
+    key, so that metator scaffold finds them in it later; its entries record
+    them as the enzymes of the run."""
+    monkeypatch.setattr("metator.metacool.write_map", mtmc_write_map)
+    _contig_data(monkeypatch, CONTIGS)
+    _final_tables(monkeypatch, "c1")
+    metacool = _contig_map(tmp_path / "metator.metacool", metadata=ENZYMES)
+    out = tmp_path / "out"
+    run_cli("pipeline", metacool, "-a", _assembly(tmp_path), "-o", out, "-T", tmp_path / "tmp")
+    import metacooler
+
+    outfile = out / "metator.metacool"
+    metadata = metacooler.MetaCooler(str(outfile)).metadata
+    assert metadata["enzymes"] == ["DpnII", "HinfI"]
+    assert {step: metadata["metator"][step]["parameters"]["enzyme"] for step in ["network", "validation"]} == {
+        "network": "DpnII,HinfI",
+        "validation": "DpnII,HinfI",
+    }
+    assert mtmc.map_enzymes(str(outfile)) == "DpnII,HinfI"
 
 
 def _merged_map(tmp_path, normalization):

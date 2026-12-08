@@ -282,6 +282,19 @@ tools](other-tools.md) says what replaces each removed command. Below,
 - `CITATION.cff`, which GitHub shows as "Cite this repository": metaTOR, and
   the Frontiers in Genetics 2019 paper to cite.
   ([#106](https://github.com/koszullab/metaTOR/pull/106))
+- **The enzymes of the library from the map.** hicstuff (after 4.1.0) stores
+  them in the metadata of its maps (`enzymes`). Without `--enzyme`,
+  `network MAP` and `pipeline MAP` take them as if they were given with it:
+  they count their restriction sites on the assembly, so `RS` and
+  `theoritical_hit` run from such a map, and record them as the `enzyme` of
+  the run; `scaffold MAP --pairs PAIRS` counts the pairs in their restriction
+  fragments. The log says where they come from. `--enzyme` wins; a key that
+  gives no enzymes that Biopython knows is a warning, and the run goes on as
+  without it. Maps without the key (chunks, MNase, DNase, hicstuff 4.1.0 or
+  earlier, metacooler, metaTOR from pairs or BAM files) change nothing. The
+  maps that metaTOR writes keep the key. `metator.metacool.map_enzymes` reads
+  it. See [The enzymes of the library](formats.md#the-enzymes-of-the-library).
+  ([#116](https://github.com/koszullab/metaTOR/pull/116))
 
 ### Changed
 - The validation runs Prodigal and HMMER through pyrodigal and pyhmmer:

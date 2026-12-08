@@ -251,6 +251,57 @@ def check_map_lengths(metacool, contigs, lengths, of, where):
         )
 
 
+# The key of the metadata of a map that holds the restriction enzymes of its
+# library, which hicstuff stores in the maps that it makes (hicstuff pipeline
+# -M metacool: those of -e, or those that it infers from the reads without
+# -e; koszullab/hicstuff#148, in the first release after 4.1.0): a list of
+# their names, as Biopython writes them, in the order given (-e DpnII,HinfI
+# stores ["DpnII", "HinfI"]). A map has none when the genome was cut into
+# chunks (-e 5000), for mnase and dnase, and when hicstuff 4.1.0 or earlier,
+# metacooler, or metaTOR from pairs or BAM files made it. A run reads it where
+# --enzyme is not given (see map_enzymes), and the maps that metaTOR writes
+# keep it, as every key of the metadata but metator, which is metaTOR's own.
+ENZYMES_KEY = "enzymes"
+
+
+def map_enzymes(metacool):
+    """The restriction enzymes of the library of the map metacool, as the
+    metadata of the map gives them (ENZYMES_KEY): their names joined by commas
+    (DpnII,HinfI), as --enzyme takes them; the log says where they come from.
+    None when the metadata has no such key, or one that cannot be used: a value
+    that is not a non-empty list of strings, or that names an enzyme that
+    Biopython does not know (one that metator.scaffold.restriction_enzymes
+    refuses). A warning names such a key, and the map: no one typed it, and
+    the run goes on as from a map without it.
+
+    Raises
+    ------
+    MetacoolError
+        If the map cannot be read, or is replaced or written as it is read."""
+    import json
+
+    import metator.scaffold as mtsc
+
+    with read_errors(metacool):
+        metadata = open_map(metacool).metadata
+    if ENZYMES_KEY not in metadata:
+        return None
+    names = metadata[ENZYMES_KEY]
+    key = f"The {ENZYMES_KEY} key of the metadata of {metacool} is {json.dumps(names)}"
+    without = "the run goes on without it, as from a map that has none (give the enzymes with --enzyme)."
+    if not (isinstance(names, list) and names and all(isinstance(name, str) for name in names)):
+        logger.warning(f"{key}, not a list of the names of the restriction enzymes of the library: {without}")
+        return None
+    enzymes = ",".join(names)
+    # The names that restriction_enzymes refuses, as it reads them.
+    unknown = mtsc.unknown_enzymes(enzymes.split(","))
+    if unknown:
+        logger.warning(f"{key}, and Biopython knows no restriction enzyme named {', '.join(map(repr, unknown))}: {without}")
+        return None
+    logger.info(f"The enzymes of the library: {enzymes}, from the metadata of {metacool}.")
+    return enzymes
+
+
 def map_file(metacool):
     """The file of a .metacool map: the map, or the .mmetacool collection of an
     entry given as file.mmetacool::entries/NAME."""

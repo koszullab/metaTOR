@@ -1756,3 +1756,96 @@ def test_write_map_says_nothing_of_the_dendrograms_that_its_run_computes_again(b
     mtmc.write_map(str(path), str(path), clusters=clusters, force=True)
     assert metacooler.MetaCooler(str(path)).dendrograms == []
     assert [message.split(":")[0] for message in dropped()] == ["Dropped the dendrograms"]
+
+
+# The restriction enzymes of the library of a map, which hicstuff stores in
+# its metadata (ENZYMES_KEY), and a run reads where --enzyme is not given (see
+# metator.metacool.map_enzymes).
+
+# Why the key of a map cannot be used (see test_map_enzymes_that_cannot_be_used).
+NOT_A_LIST = "not a list of the names of the restriction enzymes of the library"
+
+
+def _map_with_metadata(path, metadata=None):
+    """A map of the contigs a (300 bp) and b (200 bp), in no cluster yet, as
+    hicstuff makes it (see tests.maps.contig_map): with metadata (the enzymes
+    of its library...), and no column of metaTOR."""
+    pairs = path.with_suffix(".pairs")
+    pairs.write_text("## pairs format v1.0\nr1\ta\t10\tb\t20\t+\t-\nr2\ta\t10\ta\t90\t+\t-\n")
+    contig_map(pairs, {"a": {"length": 300}, "b": {"length": 200}}, path, columns=False, metadata=metadata)
+    pairs.unlink()
+    return path
+
+
+@pytest.mark.parametrize(
+    ("enzymes", "expected"), [(["DpnII"], "DpnII"), (["DpnII", "HinfI"], "DpnII,HinfI"), (["HinfI", "DpnII"], "HinfI,DpnII")]
+)
+def test_map_enzymes(enzymes, expected, tmp_path, logged):
+    """The enzymes key of the metadata of a map, as hicstuff writes it: the
+    names of the enzymes of the library, in their order, joined by commas as
+    --enzyme takes them; the log says where they come from."""
+    path = _map_with_metadata(tmp_path / "hicstuff.metacool", {mtmc.ENZYMES_KEY: enzymes})
+    assert mtmc.ENZYMES_KEY == "enzymes"
+    assert mtmc.map_enzymes(str(path)) == expected
+    assert logged() == [("INFO", f"The enzymes of the library: {expected}, from the metadata of {path}.")]
+
+
+@pytest.mark.parametrize("metadata", [None, {"commands": ["hicstuff pipeline -e 5000"]}], ids=["no metadata", "no key"])
+def test_map_enzymes_of_a_map_without_them(metadata, tmp_path, logged):
+    """A map without the key (made by hicstuff 4.1.0 or earlier, from a genome
+    cut into chunks, by metacooler, or by metaTOR from pairs or BAM files):
+    no enzymes, and nothing said."""
+    path = _map_with_metadata(tmp_path / "map.metacool", metadata)
+    assert mtmc.map_enzymes(str(path)) is None
+    assert logged() == []
+
+
+@pytest.mark.parametrize(
+    ("value", "shown", "why"),
+    [
+        ("DpnII", '"DpnII"', NOT_A_LIST),
+        ([], "[]", NOT_A_LIST),
+        ([1], "[1]", NOT_A_LIST),
+        (["DpnII", 1], '["DpnII", 1]', NOT_A_LIST),
+        (None, "null", NOT_A_LIST),
+        ({"DpnII": 1}, '{"DpnII": 1}', NOT_A_LIST),
+        (["DpnII", "DpnIII"], '["DpnII", "DpnIII"]', "and Biopython knows no restriction enzyme named 'DpnIII'"),
+        (["dpnii", " HinfI"], '["dpnii", " HinfI"]', "and Biopython knows no restriction enzyme named 'dpnii', ' HinfI'"),
+        (["DpnII", ""], '["DpnII", ""]', "and Biopython knows no restriction enzyme named ''"),
+    ],
+    ids=["a name", "empty", "a number", "a name and a number", "null", "an object", "unknown", "as Biopython does not write them",
+         "an empty name"],
+)  # fmt: skip
+def test_map_enzymes_that_cannot_be_used(value, shown, why, tmp_path, logged):
+    """A key that is not a non-empty list of strings, or that names an enzyme
+    that Biopython does not know (as metator.scaffold.restriction_enzymes
+    refuses it), gives no enzymes: a warning names the map and the key, and the
+    run goes on as from a map without it."""
+    path = _map_with_metadata(tmp_path / "map.metacool", {mtmc.ENZYMES_KEY: value})
+    assert mtmc.map_enzymes(str(path)) is None
+    assert logged() == [
+        (
+            "WARNING",
+            f"The enzymes key of the metadata of {path} is {shown}, {why}: the run goes on without it, as from a map that "
+            "has none (give the enzymes with --enzyme).",
+        )
+    ]
+
+
+def test_map_enzymes_of_an_entry_of_a_collection(tmp_path):
+    """An entry of a .mmetacool collection gives the enzymes of its own map."""
+    collection = tmp_path / "maps.mmetacool"
+    maps = {
+        "lib1": _map_with_metadata(tmp_path / "lib1.metacool", {mtmc.ENZYMES_KEY: ["DpnII", "HinfI"]}),
+        "lib2": _map_with_metadata(tmp_path / "lib2.metacool"),
+    }
+    metacooler.create_mmetacool(collection, maps)
+    assert mtmc.map_enzymes(f"{collection}::entries/lib1") == "DpnII,HinfI"
+    assert mtmc.map_enzymes(f"{collection}::entries/lib2") is None
+
+
+def test_map_enzymes_of_a_map_that_cannot_be_read(tmp_path):
+    """A map that cannot be read is refused, as every reader of a map refuses
+    it: the run cannot tell whether it holds the enzymes."""
+    with pytest.raises(mtmc.MetacoolError, match="Cannot read the contact map"):
+        mtmc.map_enzymes(str(tmp_path / "missing.metacool"))

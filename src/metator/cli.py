@@ -387,6 +387,27 @@ def make_output_dir(path, force):
     os.makedirs(path)
 
 
+def run_enzymes(enzyme, metacool):
+    """The restriction enzymes of a run from the map metacool: --enzyme (enzyme)
+    when it is given, or else those that the metadata of the map gives, which
+    hicstuff stores in the maps that it makes (see
+    metator.metacool.map_enzymes), joined by commas, as if they were given
+    with --enzyme: the parameters of the run record them (see
+    resolved_parameters). None without either. A map that cannot be read is
+    refused: the reason is logged as an error, then raised (a
+    MetacoolError)."""
+    if enzyme is not None:
+        return enzyme
+    try:
+        enzymes = mtmc.map_enzymes(metacool)
+    except mtmc.MetacoolError as error:
+        logger.error(str(error))
+        raise
+    if enzymes is not None:
+        resolved_parameters(enzyme=enzymes)
+    return enzymes
+
+
 def check_normalization(normalization, enzyme, depth, metacool, read=None):
     """The normalizations that need the restriction sites or the shotgun coverage
     of the contigs: measured on the assembly with --enzyme and --depth or read
@@ -541,16 +562,19 @@ def run_map(
     keeps_markers=False,
 ):
     """The map of a network or pipeline run (command), checked before any work,
-    as (map, outfile, planned): the map that the run starts from, the map that
-    it writes (see run_map_path), and its map as the run read it, under the
-    lock of the map that it writes, which the run holds from now on (see
-    hold_map).
+    as (map, outfile, planned, enzyme): the map that the run starts from, the
+    map that it writes (see run_map_path), its map as the run read it, under
+    the lock of the map that it writes, which the run holds from now on (see
+    hold_map), and the restriction enzymes of the run: --enzyme (enzyme), or
+    else, from a map, those that its metadata gives (see run_enzymes), which
+    the normalization is checked against.
 
     From pairs or BAM files (inputs), the run makes its map first, at outfile
     (see made_map_path; name: its name), which it then updates in place: it
     holds the lock of outfile, and planned is None until the map is made (see
-    make_run_map). The parameters that the map stores give the map that the run
-    started from (map), whatever its inputs.
+    make_run_map); its enzymes are those of --enzyme. The parameters that the
+    map stores give the map that the run started from (map), whatever its
+    inputs.
 
     others: the other files that the run reads (the list of the MGE contigs of
     pipeline --mges), which the map that it writes is refused to be, as its
@@ -564,16 +588,19 @@ def run_map(
         run_input(input_map)
         outfile, in_place = run_map_path(input_map, outdir, inplace, force)
         refuse_an_input_as_the_map(outfile, in_place, [assembly, depth, *others])
+        # The enzymes that the metadata of the map gives, without --enzyme:
+        # read before the normalization is checked, which may need them.
+        enzyme = run_enzymes(enzyme, input_map)
         check_normalization(normalization, enzyme, depth, input_map)
         resolved_parameters(map=input_map)
         planned = hold_map(held, command, input_map, outfile, in_place, rounds, inplace, keeps_markers)
-        return input_map, outfile, planned
+        return input_map, outfile, planned, enzyme
     outfile = made_map_path(inputs, name, outdir, inplace, force)
     refuse_an_input_as_the_map(outfile, False, [assembly, depth, *inputs.files, *others])
     check_normalization(normalization, enzyme, depth, None)
     hold_lock(held, outfile, in_place=False)
     resolved_parameters(map=outfile)
-    return outfile, outfile, None
+    return outfile, outfile, None, enzyme
 
 
 def make_run_map(command, inputs, held, outfile, contig_data, assembly, min_quality, threads, tmp_dir):
@@ -994,8 +1021,10 @@ RESOLVED = "metator.resolved_parameters"
 def resolved_parameters(**values):
     """Store, with the parameters of the running command, values that the run
     resolved (by name): the map that a network or pipeline run starts from
-    (map), which its inputs give, or which it makes from them. run_metadata
-    stores them, after its parameters."""
+    (map), which its inputs give, or which it makes from them; and the
+    enzymes of a run from a map without --enzyme, which the metadata of the
+    map gives (enzyme, see run_enzymes). run_metadata stores them, after its
+    parameters."""
     cast(click.RichContext, click.get_current_context()).meta.setdefault(RESOLVED, {}).update(values)
 
 
@@ -1591,8 +1620,10 @@ def network_options(normalization_short, assembly_help=ASSEMBLY_HELP):
             "--enzyme",
             metavar="STR",
             panel="Network",
-            help="The list of restriction enzyme used to digest the contigs separated by a comma. Example: HpaII,MluCI. "
-            "The Restriction_site column of the map gives the restriction sites without it, and --enzyme replaces it.",
+            help="The restriction enzymes of the library, separated by a comma (HpaII,MluCI): their sites are counted on "
+            "each contig of the assembly. Without it, a run from a map takes the enzymes that the metadata of the map "
+            "gives (hicstuff stores them), else the Restriction_site column of the map gives the restriction sites; "
+            "--enzyme replaces both.",
         ),
         _option(
             normalization_short,
@@ -1606,8 +1637,8 @@ def network_options(normalization_short, assembly_help=ASSEMBLY_HELP):
             panel="Network",
             help=f"Normalization of the contact counts, one of {', '.join(NORMALIZATIONS)}. [cyan]None[/] keeps the raw "
             "counts; [cyan]RS[/] and [cyan]theoritical_hit[/] need --enzyme, [cyan]abundance[/] and "
-            "[cyan]theoritical_hit[/] need --depth. The Restriction_site and Shotgun_coverage columns of the map stand "
-            "for them (see --enzyme and --depth).",
+            "[cyan]theoritical_hit[/] need --depth. The enzymes of the metadata of the map, and its Restriction_site "
+            "and Shotgun_coverage columns, stand for them (see --enzyme and --depth).",
         ),
     )
 
@@ -1794,7 +1825,9 @@ def network(
     The Restriction_site and Shotgun_coverage columns of the map, when they
     give every contig a value, give the restriction sites and the coverage
     of the contigs that --enzyme and --depth would measure; given, these
-    options replace them.
+    options replace them. Without --enzyme, the enzymes of the library that
+    the metadata of the map gives (hicstuff stores them in its maps) are
+    taken as if they were given with it, and the log says so.
 
     In the network, contigs are the nodes and the edges are the contact
     counts between two contigs: every pair counts, as in a contact map, but
@@ -1831,13 +1864,14 @@ def network(
 
         # The inputs, the map that the run starts from (or makes from its
         # pairs or BAM files), the map that it writes (that of the output
-        # directory, by default), the normalization against its columns, and
-        # the assembly, checked before any work. The run holds the lock of the
+        # directory, by default), the enzymes (--enzyme, or those of the
+        # metadata of the map), the normalization against its columns, and the
+        # assembly, checked before any work. The run holds the lock of the
         # map it writes from now on: a second run on the same map is refused.
         # It reads its map under that lock (planned): the map its network is
         # written from, which is refused if it changed since.
         inputs = run_inputs(input, given_on_the_command_line("min_quality"))
-        map, metacool_file, planned = run_map(
+        map, metacool_file, planned, enzyme = run_map(
             "network",
             inputs,
             held,
@@ -2329,7 +2363,9 @@ def pipeline(
     after the assembly. The run reads its network from that map, and the
     restriction sites and the coverage of the contigs from its
     Restriction_site and Shotgun_coverage columns, unless --enzyme and
-    --depth are given. It writes the map of its clusters to the output
+    --depth are given; without --enzyme, the enzymes of the library that the
+    metadata of the map gives (hicstuff stores them in its maps) are taken as
+    if they were given with it. It writes the map of its clusters to the output
     directory, under the name of the map, which it leaves as it was
     (--inplace updates a map given in place); the map that it makes, it
     updates in place.
@@ -2433,8 +2469,9 @@ def pipeline(
         # map is refused before any work. It reads its map under that lock
         # (planned; once it has made it, from pairs or BAM files). With
         # --mges, the run replaces the round mge of the map too, in its step
-        # mge, and the map that it writes is refused to be the list.
-        map, metacool_file, planned = run_map(
+        # mge, and the map that it writes is refused to be the list. Its
+        # enzymes: --enzyme, or those that the metadata of its map gives.
+        map, metacool_file, planned, enzyme = run_map(
             "pipeline",
             inputs,
             held,
@@ -3764,7 +3801,8 @@ def scaffold_entry(scaffolded, planned):
     metavar="FILE",
     panel="Input",
     help="The pairs files of the run, which the contacts of the MAGs are counted from, in the restriction fragments of "
-    f"their contigs with --enzyme, else in bins of {mtsc.BINSIZE:,} bp along them: a path, a comma-separated list or a "
+    "their contigs with --enzyme (or the enzymes that the metadata of the map gives), else in bins of "
+    f"{mtsc.BINSIZE:,} bp along them: a path, a comma-separated list or a "
     "glob pattern (quoted), the libraries summed. Needed for a map of one bin per contig, as metator pipeline makes it "
     "from pairs or BAM files; without them, the contacts are those of the map, whose bins must be within the contigs "
     "(hicstuff pipeline -M metacool).",
@@ -3777,7 +3815,9 @@ def scaffold_entry(scaffolded, planned):
     help="The restriction enzymes of the library, as Biopython names them, separated by a comma (DpnII,HinfI): the "
     "contacts of --pairs are counted in the restriction fragments of the contigs, each read in the fragment it falls "
     "in, as instaGRAAL counts them, and the scaffolds are those of instagraal-endtoend --mode cpu. Without it, they are "
-    f"counted in bins of {mtsc.BINSIZE:,} bp, which changes some joins. Needs --pairs.",
+    "counted in the restriction fragments of the enzymes that the metadata of the map gives (hicstuff stores them), "
+    f"else in bins of {mtsc.BINSIZE:,} bp, which changes some joins. Needs --pairs (without --pairs, the enzymes of the "
+    "map go unused).",
 )
 @_option(
     "-j",
@@ -3796,9 +3836,9 @@ def scaffold_entry(scaffolded, planned):
 @tmpdir_option(
     help="Temporary directory, where the run writes, in a directory of its own, the FASTA file of the contigs of each "
     "MAG and its contact map, which refine reads, and, with --pairs, the map of the contigs that they are taken from "
-    f"(their restriction fragments with --enzyme, else bins of {mtsc.BINSIZE:,} bp); then the cool file and the tables "
-    "that the map of the scaffolds is made from, and, with --pairs, the map of the contigs that its contacts are counted "
-    "in."
+    f"(their restriction fragments with the enzymes of the library, else bins of {mtsc.BINSIZE:,} bp); then the cool "
+    "file and the tables that the map of the scaffolds is made from, and, with --pairs, the map of the contigs that "
+    "its contacts are counted in."
 )
 @threads_option(help="Threads binning the pairs (--pairs).")
 @no_clean_up_option(
@@ -3837,13 +3877,14 @@ def scaffold(
 
     The contacts of the contigs of each MAG come from the pairs files of the
     run (--pairs), counted in the restriction fragments of the contigs with
-    the enzymes of the library (--enzyme), as instaGRAAL counts them, for the
-    scaffolds of [cyan]instagraal-endtoend --mode cpu[/], or else in bins of 5
-    kb along them, which changes some joins; or else from the map, if its bins
-    are within its contigs (hicstuff pipeline -M metacool, one bin per
-    restriction fragment, or --binning 1000). A map of one bin per contig, as
-    [cyan]metator pipeline[/] makes it from pairs or BAM files, needs --pairs.
-    It writes in DIR/scaffolds, for each MAG:
+    the enzymes of the library (--enzyme, or else those that the metadata of
+    the map gives, which hicstuff stores in its maps), as instaGRAAL counts
+    them, for the scaffolds of [cyan]instagraal-endtoend --mode cpu[/], or
+    else in bins of 5 kb along them, which changes some joins; or else from
+    the map, if its bins are within its contigs (hicstuff pipeline -M
+    metacool, one bin per restriction fragment, or --binning 1000). A map of
+    one bin per contig, as [cyan]metator pipeline[/] makes it from pairs or
+    BAM files, needs --pairs. It writes in DIR/scaffolds, for each MAG:
 
     - MAG.fa: its scaffolds, MAG_scaffold_1, MAG_scaffold_2..., their contigs
       joined by --junctions;
@@ -3923,6 +3964,11 @@ def scaffold(
     except mtmc.MetacoolError as error:
         logger.error(str(error))
         raise
+    # The enzymes of the library, which count the contacts of the pairs in
+    # restriction fragments: --enzyme, or those that the metadata of the map
+    # gives. Without --pairs, the map gives the contacts, and none is read.
+    if pairs_files:
+        enzyme = run_enzymes(enzyme, map)
     started = time.monotonic()
     # The lock of the map that the run writes, held until its end, and its
     # private temporary directory.

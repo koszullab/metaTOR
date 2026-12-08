@@ -272,6 +272,18 @@ def tiled_bins(lengths, binsize=BINSIZE):
     )
 
 
+def unknown_enzymes(names):
+    """The names among names (a list) that Biopython knows no restriction enzyme
+    of, in their order: Biopython's names are exact (DpnII, not dpnii, nor
+    " DpnII")."""
+    from Bio.Restriction import AllEnzymes
+
+    # The names exactly as Biopython writes them: `in AllEnzymes` itself strips
+    # a name in Biopython 1.80, the floor, and took " HinfI" for HinfI.
+    known = {str(one) for one in AllEnzymes}
+    return [name for name in names if name not in known]
+
+
 def restriction_enzymes(enzyme):
     """The restriction enzymes of a Hi-C library, enzyme: their names, as
     Biopython writes them, separated by commas (DpnII,HinfI). Returns them as a
@@ -280,14 +292,12 @@ def restriction_enzymes(enzyme):
     Raises
     ------
     ScaffoldError
-        If Biopython knows no enzyme of one of the names."""
-    from Bio.Restriction import AllEnzymes, RestrictionBatch
+        If Biopython knows no enzyme of one of the names (see
+        unknown_enzymes)."""
+    from Bio.Restriction import RestrictionBatch
 
     names = enzyme.split(",")
-    # The names exactly as Biopython writes them: `in AllEnzymes` itself strips
-    # a name in Biopython 1.80, the floor, and took " HinfI" for HinfI.
-    known = {str(one) for one in AllEnzymes}
-    unknown = [name for name in names if name not in known]
+    unknown = unknown_enzymes(names)
     if unknown:
         raise ScaffoldError(
             f"Biopython knows no restriction enzyme named {', '.join(map(repr, unknown))}: give the enzymes of the "
