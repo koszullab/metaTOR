@@ -208,9 +208,18 @@ tools](other-tools.md) says what replaces each removed command. Below,
 - **`metator host MAP`** finds the MAGs that host the MGE clusters stored by
   `mge`: at least `--min-share` (10%) of the MGE cluster's signal with the
   MAGs, and `--min-contigs` (5) contigs in contact. It writes
-  `tables/mge_hosts.txt` and `plots/mge_hosts.pdf`, and stores the hosts in
-  the map. Bins of another binner work once `metacooler reassign` makes them
-  genomes.
+  `tables/mge_hosts.txt` and `plots/mge_hosts.pdf`, and stores in the map
+  every MGE cluster and MAG in contact as the link set `mge_hosts` of
+  metacooler, from the clusters of the round `mge` to the genomes: their
+  signal, contigs in contact and shares, whether the MAG is a host, and the
+  thresholds of the run. `export`, `report` and `dump` read the hosts from
+  it, and `metacooler dump -t links MAP` writes it as a table. An edit of
+  metacooler that renumbers the genomes or the MGE clusters renumbers the
+  pairs, and one that changes them drops the set, with a warning that says to
+  run `metator host` again. Bins of another binner work once `metacooler
+  reassign` makes them genomes. See [The hosts in the
+  map](formats.md#the-hosts-in-the-map).
+  ([#117](https://github.com/koszullab/metaTOR/pull/117))
 - **`metator dump MAP -o DIR`** writes the tables of a run from its map,
   `network.txt` included (by contig name). See [`dump`](cli.md#dump).
 - **`metator export MAP [-a ASSEMBLY] -o DIR`** writes every output of a run
@@ -259,12 +268,12 @@ tools](other-tools.md) says what replaces each removed command. Below,
 - `partition` and `validation` refuse a map whose network changed since
   `network` stored it (e.g. after `metacooler merge`).
 - Python API: `metator.dump`; `metator.clusters`; `metator.host`
-  (`find_hosts`...); `metator.markers` (`contig_markers`, `group_markers`,
-  `marker_quality`, `quality_of`, `stored_quality`, `map_sets`,
-  `encode_markers`, `decode_markers`...);
+  (`find_hosts`, `stored_hosts`, `Hosts`...); `metator.markers`
+  (`contig_markers`, `group_markers`, `marker_quality`, `quality_of`,
+  `stored_quality`, `map_sets`, `encode_markers`, `decode_markers`...);
   `metator.metacool.write_map`, `map_rounds`, `read_partition`,
-  `holds_hosts`, `hosts_network`, `holds_markers`, `markers_entry`,
-  `markers_predate`, `assignment_digest`, `map_assignment`,
+  `holds_hosts`, `hosts_network`, `HOST_LINKS`, `holds_markers`,
+  `markers_entry`, `markers_predate`, `assignment_digest`, `map_assignment`,
   `holds_scaffolds`, `Scaffolds`;
   `metator.network.map_network`, `stored_network`, `contig_contacts`,
   `contig_hits`, `normalization_weights`, `relabel_network`;
@@ -289,7 +298,11 @@ tools](other-tools.md) says what replaces each removed command. Below,
 - metaTOR requires metacooler 0.6.0: 0.4.0 writes the FASTA files of the
   clusters, 0.5.1 keeps a map updated in place from growing (see Fixed), and
   0.6.0 computes the dendrograms that `pipeline` stores (see Added). A gzip
-  assembly is decompressed once per run.
+  assembly is decompressed once per run. `host` stores its hosts as a link
+  set of the map, which no release of metacooler has yet: metaTOR takes
+  metacooler from the branch that adds link sets until the release that
+  brings them, which then becomes the floor.
+  ([#117](https://github.com/koszullab/metaTOR/pull/117))
 - Numbers read back from the tables are exact, under pandas 2 and 3.
 - The partition computes core-cluster distances in threads, not processes.
 - Python warnings are shown and logged. The cool files of the MAGs whose

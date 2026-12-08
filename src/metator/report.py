@@ -280,14 +280,6 @@ def _number(value):
     return None if math.isnan(number) else number
 
 
-def _names(value):
-    """A list of names stored as a text, separated by commas (the hosts of an
-    MGE cluster, the MGE clusters of a MAG): none for a missing one."""
-    if not isinstance(value, str):
-        return []
-    return [name for name in value.split(mth.SEPARATOR) if name and name != "nan"]
-
-
 def _percent(part, whole):
     """part of whole, in percent: None for an empty whole."""
     return None if not whole else 100 * part / whole
@@ -305,6 +297,12 @@ def collect(metacool, mc, layout, stored):
     """
     metator = mc.metadata.get("metator") if isinstance(mc.metadata.get("metator"), dict) else {}
     entries = {name: metator[name] for name in STEPS if isinstance(metator.get(name), dict)}
+    # The hosts of the MGE clusters that the map holds (None: none). A host
+    # entry without them describes hosts that an edit of metacooler dropped
+    # (see metator.metacool.holds_hosts): no step of the map any more.
+    hosts = mth.stored_hosts(metacool, mc)
+    if hosts is None:
+        entries.pop(mtmc.HOST_ENTRY, None)
     # The dendrograms that the map holds, and how metacooler computed them
     # (None: none).
     trees = mc.dendrograms
@@ -344,8 +342,8 @@ def collect(metacool, mc, layout, stored):
     }
     if "mge" in entries:
         run["mge_threshold_bin"] = mge.get("threshold_bin", mge.get("mge_threshold_bin"))
-    if mtmc.holds_hosts(mc):
-        run["host_min_share_pct"], run["host_min_contigs"] = mth.recorded_thresholds(mc)
+    if hosts is not None:
+        run["host_min_share_pct"], run["host_min_contigs"] = hosts.min_share, hosts.min_contigs
     if "markers" in entries:
         # Whether the marker genes of the contigs (metator markers) were found
         # in another binning than the map's, which a run regrouped since: NA
@@ -481,7 +479,7 @@ def collect(metacool, mc, layout, stored):
     # The MAGs: the genomes of the map but the MGE genomes, with the values of
     # their validation, and the MGE clusters that they host.
     genomes = mc.genomes.set_index(mc.genomes["name"].astype(str))
-    hosted = mto.hosted_mges(mc)
+    hosted = {} if hosts is None else hosts.mges_of()
     mag_rows = []
     for name in mags:
         row = genomes.loc[name]
@@ -533,26 +531,27 @@ def collect(metacool, mc, layout, stored):
             "mge_random_clusters": int((clusters["round"] == mtcl.MGE_RANDOM).sum()) if mtcl.MGE_RANDOM in members else None,
         }
         mge_rows, links = [], []
+        hosts_of = {} if hosts is None else hosts.hosts_of()
         for name, row in mge_clusters.iterrows():
             listed = [contig for contig, cluster in mge_of.items() if cluster == str(name)]
-            hosts = _names(row.get("hosts"))
-            shares = [float(share) for share in _names(row.get("host_shares"))]
-            links += [{"mge": str(name), "mag": host, "share_pct": share} for host, share in zip(hosts, shares, strict=False)]
+            # Its hosts, by decreasing share, each share with two decimals.
+            found = [(mag, float(f"{share:.2f}")) for mag, share in hosts_of.get(str(name), [])]
+            links += [{"mge": str(name), "mag": mag, "share_pct": share} for mag, share in found]
             mge_rows.append(
                 {
                     "name": str(name),
                     "contigs": len(listed),
                     "length_bp": int(sum(lengths_of.get(contig, 0) for contig in listed)),
                     "gc_pct": _number(row.get("GC")),
-                    "n_hosts": len(hosts),
-                    "hosts": ",".join(hosts) or None,
-                    "host_shares_pct": ",".join(f"{share:.2f}" for share in shares) or None,
+                    "n_hosts": len(found),
+                    "hosts": ",".join(mag for mag, _ in found) or None,
+                    "host_shares_pct": ",".join(f"{share:.2f}" for _, share in found) or None,
                 }
             )
         report.tables["mge_clusters"] = pd.DataFrame(
             mge_rows, columns=["name", "contigs", "length_bp", "gc_pct", "n_hosts", "hosts", "host_shares_pct"]
         )
-        if mtmc.holds_hosts(mc):
+        if hosts is not None:
             n_hosts = np.array([row["n_hosts"] for row in mge_rows], dtype=int)
             report.sections["hosts"] = {
                 "min_share_pct": run.get("host_min_share_pct"),

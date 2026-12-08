@@ -2977,7 +2977,7 @@ def write_map_outputs(metacool, assembly, outdir, tmp_dir):
     with mtmc.read_errors(metacool):
         mc = mtmc.open_map(metacool)
         mags = mto.map_mags(mc)
-        hosted = mto.hosted_mges(mc)
+        hosted = mto.hosted_mges(metacool, mc)
     if assembly is not None:
         mags_dir = join(outdir, mto.MAGS_DIR)
         mto.write_fasta_files(metacool, assembly, mags_dir, genomes=mags, temp_dir=tmp_dir)
@@ -3316,17 +3316,19 @@ def host(
     (share) and with every other contig (share_of_all), and whether the MAG
     is a host; and the distribution of the signal and share of the hosts to
     plots/mge_hosts.pdf. It
-    stores the hosts in the map: in the round mge, the number of hosts of
-    each MGE cluster, their names and their shares (n_hosts, hosts,
-    host_shares); in the genomes table, the number of MGE clusters that each
-    MAG hosts and their names (n_mges, mges); and the run under the host
-    entry of the metator metadata of the map. They replace those of an
-    earlier run, and a run that replaces the round mge (mge), the clusters
-    (partition, validation, pipeline) or the network (network, with another
-    one) drops them, with a warning: run host again then. The run writes the
-    map to the output directory, under the name of MAP, which it leaves as it
-    was (--inplace updates MAP in place, and so does a run in the directory
-    of MAP), and locks it while it writes it.
+    stores the same pairs in the map, as its link set mge_hosts (metacooler's
+    /links, from the MGE clusters of the round mge to the genomes, which
+    [cyan]metacooler dump -t links MAP[/] writes), with the thresholds of the
+    run, and the run under the host entry of the metator metadata of the map:
+    [cyan]metator export[/], [cyan]report[/] and [cyan]dump[/] read the hosts
+    from there. They replace those of an earlier run, and a run that replaces
+    the round mge (mge), the clusters (partition, validation, pipeline) or the
+    network (network, with another one) drops them, with a warning, and so
+    does an edit of metacooler that changes the contacts, the MGE clusters or
+    the genome of a contig: run host again then. The run writes the map to
+    the output directory, under the name of MAP, which it leaves as it was
+    (--inplace updates MAP in place, and so does a run in the directory of
+    MAP), and locks it while it writes it.
     """
     outdir = outdir or "."
     make_outdir(outdir)
@@ -3359,11 +3361,10 @@ def run_host(metacool, outfile, planned, min_share, min_contigs, outdir):
     give is refused before anything is written (see metator.host.find_hosts).
     Every MGE cluster and MAG in contact is written to tables/mge_hosts.txt in
     outdir, and the plot of the hosts to plots/mge_hosts.pdf (both made if
-    missing); the hosts are stored
-    in the map of the run, outfile, written from metacool: in the round mge
-    and the genomes table, in place of those of an earlier run, and the run
-    under the host entry of the metator metadata of the map (see
-    metator.metacool.write_map)."""
+    missing); the same pairs are stored in the map of the run, outfile,
+    written from metacool, as its link set mge_hosts, in place of those of an
+    earlier run, and the run under the host entry of the metator metadata of
+    the map (see metator.metacool.write_map)."""
     stored = stored_network(metacool, planned)
     try:
         hosts = mth.find_hosts(metacool, planned, stored.network, min_share, min_contigs)
@@ -4115,8 +4116,7 @@ def run_export(metacool, assembly, outdir, tmp_dir, force):
     # refuses it), and what the outputs need of it: the clusters of its
     # rounds final, mge and mge_random, the parameters of the validation
     # (the size threshold of the plots, the assembly), the hosts of its MGE
-    # clusters, found again from its network with the thresholds of the host
-    # run, and the report of the run.
+    # clusters, as the host run stored them, and the report of the run.
     try:
         mc, layout, stored = mtd.read_run(metacool, EXPORT_AGAIN)
         with mtmc._metacooler_logging(), mtmc.read_errors(metacool, EXPORT_AGAIN):
@@ -4127,8 +4127,7 @@ def run_export(metacool, assembly, outdir, tmp_dir, force):
             }
             parameters = mc.metadata["metator"]["validation"].get("parameters", {})
             contigs, summary = mto.plot_inputs(mc, layout.rows)
-            thresholds = mth.recorded_thresholds(mc)
-            hosts = mth.find_hosts(metacool, mc, stored.network, *thresholds) if mtmc.holds_hosts(mc) else None
+            hosts = mth.stored_hosts(metacool, mc)
             report = mtr.collect(metacool, mc, layout, stored)
     except mtmc.MetacoolError as error:
         logger.error(str(error))
@@ -4158,8 +4157,8 @@ def run_export(metacool, assembly, outdir, tmp_dir, force):
         if hosts is not None:
             table, plot = write_hosts_files(hosts, outdir)
             logger.info(
-                f"The hosts of the MGE clusters, found again from the network of the map with --min-share "
-                f"{thresholds[0]:g} and --min-contigs {thresholds[1]}, as the host run recorded them: {table}, {plot}"
+                f"The hosts of the MGE clusters, as the host run stored them in the map (--min-share "
+                f"{hosts.min_share:g}, --min-contigs {hosts.min_contigs}): {table}, {plot}"
             )
         # The report last, which links to the other outputs.
         write_report(report, outdir)

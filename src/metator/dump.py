@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 
 import metator.clusters as mtcl
+import metator.host as mth
 import metator.io as mio
 import metator.metacool as mtmc
 import metator.network as mtn
@@ -57,10 +58,10 @@ SUMMARY_FORMATS = ("%.2f", "%.4f", "%d", "%s")
 #: column mge itself, each with its format.
 MGE_SUMMARY_FORMATS = {"GC": "%.2f", "Hit": "%d", "BinningScore": "%.4f", mtmc.MGE_GENOME_COLUMN: "%s"}
 
-#: The columns of the summary that the hosts of the MGE clusters add, after
-#: those of the validation, when metator host stored them in the genomes table
-#: of the map (see metator.metacool.HOST_GENOME_COLUMNS), each with its format:
-#: the number of MGE clusters that each MAG hosts, and their names.
+#: The columns of the summary that the hosts of the MGE clusters add, last,
+#: when metator host stored them in the map (see metator.host.stored_hosts),
+#: each with its format: the number of MGE clusters that each MAG hosts, and
+#: their names, in the order of the round mge, separated by commas.
 HOST_SUMMARY_FORMATS = {"n_mges": "%d", "mges": "%s"}
 
 #: The columns that a recursive step of the validation sets.
@@ -226,9 +227,11 @@ def cluster_summary(metacool, mc, layout):
     format of the column (an empty field for a missing value: NaN, None or an
     empty text), after a header, an empty field then the columns. The columns
     are those of the summary, then, when the genomes table says which genomes
-    are MGE genomes, those of MGE_SUMMARY_FORMATS that it holds, then those of
-    HOST_SUMMARY_FORMATS that it holds: the hosts of the MGE clusters that
-    metator host stored there.
+    are MGE genomes, those of MGE_SUMMARY_FORMATS that it holds, then, when
+    the map holds the hosts of its MGE clusters that metator host found (see
+    metator.host.stored_hosts), those of HOST_SUMMARY_FORMATS, from them: for
+    each MAG, the MGE clusters that it hosts (an empty field for the genomes
+    that are no MAG).
 
     Returns
     -------
@@ -242,7 +245,8 @@ def cluster_summary(metacool, mc, layout):
     metator.metacool.MetacoolError
         If the genomes table lacks a column of the summary, or holds a value
         that the format of its column does not write (an edit of the map
-        changed them since the run)."""
+        changed them since the run), or the hosts that the map holds cannot be
+        read (see metator.host.stored_hosts)."""
     genomes = mc.genomes.set_index(mc.genomes["name"].astype(str))
     missing = [column for column in layout.columns if column not in genomes.columns]
     if missing:
@@ -256,13 +260,21 @@ def cluster_summary(metacool, mc, layout):
         for column, written in MGE_SUMMARY_FORMATS.items():
             if column in genomes.columns and column not in formats:
                 formats[column] = written
-    for column, written in HOST_SUMMARY_FORMATS.items():
-        if column in genomes.columns and column not in formats:
-            formats[column] = written
+    hosts = mth.stored_hosts(metacool, mc)
     listed = set(layout.rows)
     rows = [row for row in layout.rows if row in genomes.index]
     rows += [name for name in genomes.index if name != UNBINNED_GENOME and name not in listed]
     values = genomes.loc[rows, list(formats)]
+    if hosts is not None:
+        # The MGE clusters that each MAG hosts, from the hosts: none for the
+        # genomes that are no MAG.
+        mges_of = hosts.mges_of()
+        hosted = [mges_of.get(name) for name in rows]
+        values = values.assign(
+            n_mges=pd.Series([None if mges is None else len(mges) for mges in hosted], index=values.index, dtype=object),
+            mges=pd.Series([None if mges is None else ",".join(mges) for mges in hosted], index=values.index, dtype=object),
+        )
+        formats.update(HOST_SUMMARY_FORMATS)
     fields = {}
     for column, written in formats.items():
         try:

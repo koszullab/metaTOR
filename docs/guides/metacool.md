@@ -27,6 +27,7 @@ the genomes.
 | Contigs table | The network columns `GC_content`, `Hit`, `Shotgun_coverage` and `Restriction_site` (the last two when the run had them), the contact statistics within each contig (`qc_intra_contig_short`, `qc_intra_contig_long`), miComplete's marker genes on each contig (`markers_Bact105`, `markers_Arch131`: see [Marker genes of the contigs](../formats.md#marker-genes-of-the-contigs)), and, once `metator scaffold` ran, where each contig of a MAG is in its scaffolds (`scaffold`, `scaffold_rank`, `scaffold_orientation`). The genome of a contig is its final cluster, and the contigs keep their order: a viewer draws them in the order of the scaffolds from `scaffold_rank` |
 | Bins table | The weights of the normalization, `metator_<normalization>` (`--normalization`, `empirical_hit` by default; none for `None`), stored as `cooler` stores balancing weights |
 | Clustering rounds | Every cluster of every round: see [Clustering rounds](#clustering-rounds) |
+| Link sets | Once `metator host` ran, `mge_hosts`: every MGE cluster of the round `mge` and MAG in contact, the rows of `mge_hosts.txt` (see [The hosts in the map](../formats.md#the-hosts-in-the-map)) |
 | Metadata | Under the `metator` key, one entry per step (see below), and the assembly name and command history of the input map |
 
 **The normalization.** The normalized contact of two bins is their raw count
@@ -275,9 +276,9 @@ apart, which hicstuff and `metacooler create pairs` store with metacooler
   `--random`), after the others, and the run as the `mge` metadata entry.
   Genomes and contigs are left as they were, but with `--reassign`, which
   makes each MGE cluster a genome (see [MGE genomes](mge.md#mge-genomes)).
-- `metator host MAP` then stores the hosts: the columns `n_hosts`, `hosts`
-  and `host_shares` of the round `mge`, and `n_mges` and `mges` of the
-  genomes table (see [The hosts](mge.md#the-hosts)).
+- `metator host MAP` then stores the hosts: the link set `mge_hosts`, from
+  the clusters of the round `mge` to the genomes, one link per MGE cluster
+  and MAG in contact (see [The hosts](mge.md#the-hosts)).
 - A run that replaces the clusters of the map (`partition`, `validation`,
   `pipeline`) drops the rounds `mge` and `mge_random`, with a warning: run
   `mge` again on its map.

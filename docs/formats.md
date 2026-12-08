@@ -172,7 +172,8 @@ metator_00001_00000	49021.00	62.03	1.00	0.01	1.00	0.02	1.00	15.00	9019.00	2.00	1
   `%.4f`, `%d`, `%s`; a missing value is an empty field).
   [`metator dump`](cli.md#dump) writes the table again from them, byte for
   byte.
-- After `metator host`, `n_mges` and `mges` come last (see
+- After `metator host`, `n_mges` and `mges` come last, computed from the
+  hosts that the map holds (see
   [Hosts of the MGE clusters](#hosts-of-the-mge-clusters)).
 
 After [`metator mge --reassign`](guides/mge.md#mge-genomes), `metator dump`
@@ -310,7 +311,9 @@ cluster (see
 | `length`, `n_contigs` | Its size and number of contigs, computed by metacooler |
 | `GC`, `Hit` | Its GC content and hits |
 | `BinningScore` | The lowest score at which its contigs were merged; missing for a single contig |
-| `n_hosts`, `hosts`, `host_shares` | After `metator host`: its number of hosts, their names by decreasing share, and their shares in percent with two decimals, each list comma-separated (see [Hosts of the MGE clusters](#hosts-of-the-mge-clusters)) |
+
+Its hosts are not columns of the round: `metator host` stores them as a link
+set of the map (see [Hosts of the MGE clusters](#hosts-of-the-mge-clusters)).
 
 Its contigs are the members of the round (`mc.cluster_members("mge")`), in
 map order. `metator dump` writes the round in `clusters.txt` and
@@ -341,14 +344,49 @@ MetaTOR_MGE_00013	metator_00020_00000	0.005037475316584434	4	0.6666139362589284	
 ```
 
 `plots/mge_hosts.pdf` plots the signal of the hosts (log scale) and their
-share. The map holds the hosts in the round `mge` (see
-[MGE clusters](#mge-clusters)), and the MGE clusters of each MAG in its
-genomes table, which `metator dump` writes last in `cluster_summary.txt`:
+share.
+
+### The hosts in the map
+
+The map holds the same rows, as its link set `mge_hosts`: a set of links of
+metacooler (its group `/links`, see metacooler's
+[format](https://js2264.github.io/metacooler/format/#links)), from the
+clusters of the round `mge` to the genomes. Each link is a row of
+`mge_hosts.txt`: its MGE cluster and MAG as the ids of their rows (the round's
+cluster, the genome), then `signal`, `contigs`, `share`, `share_of_all` and
+`host`, as numbers and a boolean. The set records how it was found: the tool
+(`metator host`), the version of metaTOR, `min_share`, `min_contigs` and the
+`normalization` of the network, its `parameters`; and what from: the contacts,
+the round `mge` and the genomes, its `depends_on`. The run is recorded under
+`metator` → `host` in the metadata, with the digest of the network that it
+read.
+
+```python
+import metacooler
+
+mc = metacooler.MetaCooler("binning/sample.metacool")
+print(mc.link_sets["mge_hosts"]["parameters"])  # min_share, min_contigs...
+pairs = mc.links("mge_hosts")  # source (MGE cluster), target (MAG), signal...
+hosts = pairs[pairs["host"]]
+```
+
+`metacooler dump -t links MAP` prints the set, the units by name.
+`metator export`, `metator report` and `metator dump` read the hosts from it
+(`metator.host.stored_hosts`): the hosts of each MGE cluster, and the MGE
+clusters that each MAG hosts, which `metator dump` writes last in
+`cluster_summary.txt`:
 
 | Column | What it holds |
 |---|---|
-| `n_mges` | The number of MGE clusters that the MAG hosts; missing for a genome that is not a MAG (empty for the MGE genomes of `--reassign`) |
+| `n_mges` | The number of MGE clusters that the MAG hosts; empty for a genome that is not a MAG (the MGE genomes of `--reassign`) |
 | `mges` | Their names, in the order of the round `mge`, comma-separated |
+
+The hosts describe the round `mge`, the genomes and the network of the map as
+`metator host` read them. A metaTOR run that replaces one of them drops them,
+with a warning, and metacooler drops the set, with a warning that names
+`metator host`, when an edit changes the contacts, the MGE clusters or the
+genome of a contig; an edit that only moves them to other rows renumbers the
+set.
 
 ## Scaffolds
 

@@ -39,6 +39,7 @@ import pandas as pd
 
 import metator.clusters as mtcl
 import metator.figures as mtf
+import metator.host as mth
 import metator.metacool as mtmc
 from metator.log import logger
 
@@ -200,18 +201,16 @@ def map_mags(mc):
     return [name for name in names if name != mtmc.UNBINNED_GENOME and name not in mges]
 
 
-def hosted_mges(mc):
-    """The MGE clusters that each MAG of a map hosts (mc, opened), by MAG, as
-    metator host stores them in its genomes table (its column mges, names
-    separated by commas): none for a map without hosts."""
-    genomes = mc.genomes
-    if "mges" not in genomes.columns:
+def hosted_mges(metacool, mc):
+    """The MGE clusters that each MAG of a map hosts (mc, opened; metacool, its
+    path or URI, for the messages), by MAG, in the order of its genomes table,
+    each list in the order of the round mge, as metator host stored them in
+    the map (see metator.host.stored_hosts): the MAGs that host at least one;
+    none for a map without hosts."""
+    hosts = mth.stored_hosts(metacool, mc)
+    if hosts is None:
         return {}
-    return {
-        str(name): [mge for mge in str(mges).split(",") if mge and mge != "nan"]
-        for name, mges in zip(genomes["name"], genomes["mges"], strict=True)
-        if isinstance(mges, str) and mges
-    }
+    return {name: mges for name, mges in hosts.mges_of().items() if mges}
 
 
 def plot_inputs(mc, rows):

@@ -207,8 +207,7 @@ metator host binning/sample.metacool -o binning
 |---|---|
 | `tables/mge_hosts.txt` | One row per MGE cluster and MAG in contact: their signal, the contigs of the MAG in contact, the share of the signal (`share`) and of all contacts (`share_of_all`), and whether the MAG is a host (see [Hosts of the MGE clusters](../formats.md#hosts-of-the-mge-clusters)) |
 | `plots/mge_hosts.pdf` | The distribution of the signal of the hosts (log scale) and of their share |
-| The round `mge` of the map | The number of hosts of each MGE cluster, their names by decreasing share, and their shares (`n_hosts`, `hosts`, `host_shares`) |
-| The genomes table of the map | The number of MGE clusters each MAG hosts, and their names (`n_mges`, `mges`) |
+| The link set `mge_hosts` of the map | The rows of `tables/mge_hosts.txt`, from the MGE clusters of the round `mge` to the genomes, with the thresholds of the run (see [The hosts in the map](../formats.md#the-hosts-in-the-map)) |
 | `sample.metator_<date>.log` | The log, in the output directory |
 
 The entry `host` of the `metator` key of the map's metadata records the run,
@@ -218,21 +217,27 @@ with the normalisation of the network it read and its digest
 ```python
 import metacooler
 
+import metator.host as mth
+
 mc = metacooler.MetaCooler("binning/sample.metacool")
-mge = mc.clusters[mc.clusters["round"] == "mge"]
-mge[["name", "n_hosts", "hosts", "host_shares"]]  # the hosts of each MGE cluster
-mc.genomes[["name", "n_mges", "mges"]]  # the MGE clusters of each MAG
+mc.links("mge_hosts")  # every MGE cluster and MAG in contact, as in mge_hosts.txt
+hosts = mth.stored_hosts("binning/sample.metacool", mc)
+hosts.hosts_of()  # the hosts of each MGE cluster, by decreasing share
+hosts.mges_of()  # the MGE clusters that each MAG hosts
 mc.metadata["metator"]["host"]  # the run
 ```
 
-`metator dump` writes the hosts of each MGE cluster in `clusters.txt`, and
-the MGE clusters of each MAG in `cluster_summary.txt`.
+`metacooler dump -t links binning/sample.metacool` prints the links, and
+`metator dump` writes the MGE clusters of each MAG in
+`cluster_summary.txt`; `metator export` writes `tables/mge_hosts.txt` and
+`plots/mge_hosts.pdf` again from the map.
 
 A second `host` run replaces the hosts. A run that changes what they were
 found from (the round `mge`, the genomes or the network) drops them, with a
 warning: `mge` but `--random`, `partition`, `validation`, `pipeline`, and
-`network` with another network. Run `host` again then; `pipeline --mges`
-finds them again itself.
+`network` with another network. So does an edit of metacooler that moves a
+contig to another genome, changes the MGE clusters or the contacts. Run
+`host` again then; `pipeline --mges` finds them again itself.
 
 Marbouty et al., 2021, and Bignaud et al., 2025, study the phages of a
 community and their hosts (see [Citing metaTOR](../citation.md)).

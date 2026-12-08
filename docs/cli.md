@@ -508,7 +508,8 @@ metator dump binning/sample.metacool -o tables
 Find the MAGs that host the MGE clusters of the map from their contacts, and
 store them in the map. [`pipeline --mges`](#pipeline) runs it after
 `mge --reassign`. **API:** `metator.host.find_hosts`,
-`metator.host.write_hosts`, `metator.metacool.write_map`. **Guide:**
+`metator.host.stored_hosts`, `metator.host.write_hosts`,
+`metator.metacool.write_map`. **Guide:**
 [Clustering mobile genetic elements](guides/mge.md#the-hosts).
 
 ```console
@@ -530,14 +531,20 @@ metator host [OPTIONS] MAP
 - **Writes** `tables/mge_hosts.txt` and `plots/mge_hosts.pdf` (see
   [Hosts of the MGE clusters](formats.md#hosts-of-the-mge-clusters)),
   replacing earlier ones.
-- **Stores** the hosts as columns of the round `mge` (`n_hosts`, `hosts`,
-  `host_shares`) and of the genomes table (`n_mges`, `mges`), and the run
-  under `metator` → `host` in the metadata, with the digest of the network
-  (`network_digest`).
+- **Stores** the rows of `mge_hosts.txt` in the map, as its link set
+  `mge_hosts` (see [Hosts of the MGE clusters](formats.md#hosts-of-the-mge-clusters)):
+  one link per MGE cluster and MAG in contact, from the cluster of the round
+  `mge` to the genome, with the thresholds of the run. `export`, `report` and
+  `dump` read the hosts from there, and `metacooler dump -t links MAP` prints
+  them. The run is recorded under `metator` → `host` in the metadata, with
+  the digest of the network (`network_digest`).
 
 A run that later replaces the round `mge` (`mge`, but not `--random`), the
 genomes (`partition`, `validation`, `pipeline` without `--mges`) or the
-network (`network`) drops the hosts, with a warning: run `host` again.
+network (`network`) drops the hosts, with a warning: run `host` again. So
+does an edit of metacooler that changes the contacts, the MGE clusters or the
+genome of a contig (`metacooler reassign` moving a contig, for instance); one
+that only moves them to other rows keeps them.
 
 | Option | Default | Description |
 |---|---|---|
@@ -676,9 +683,9 @@ metator dump [OPTIONS] MAP
 | Table | Contents |
 |---|---|
 | `contig_data_final.txt` | One row per contig, in the order of the map: `Name`, `Size`, `GC_content`, `Hit`, `Shotgun_coverage`, `Restriction_site`, the ID, contigs and size of its core, overlapping and recursive clusters, then `Final_cluster`, its genome (`ND` for none). No `ID` column. See [The contig data tables](formats.md#the-contig-data-tables). |
-| `cluster_summary.txt` | One row per genome, the final clusters first, then the MGE genomes, with the columns and formats that the validation recorded. MGE genomes add `GC`, `Hit`, `BinningScore` and `mge` (`True` or `False`); after `host`, `n_mges` and `mges` come last. |
+| `cluster_summary.txt` | One row per genome, the final clusters first, then the MGE genomes, with the columns and formats that the validation recorded. MGE genomes add `GC`, `Hit`, `BinningScore` and `mge` (`True` or `False`); after `host`, `n_mges` and `mges` come last: the MGE clusters that each MAG hosts, from the hosts in the map (empty for the genomes that are no MAG). |
 | `binning.txt` | Each contig of a genome and its genome, without a header: the binning that anvi'o imports. |
-| `clusters.txt`, `cluster_members.txt` | Every clustering round (`core`, `overlapping`, `recursive_<k>`, `final`, `mge`, `mge_random`), each cluster with its parent, `n_contigs`, `length` and the columns of its round; and the contigs of each cluster. After `mge`, `GC`, `Hit` and `BinningScore` (`NA` for the other rounds); after `host`, `n_hosts`, `hosts` and `host_shares`. |
+| `clusters.txt`, `cluster_members.txt` | Every clustering round (`core`, `overlapping`, `recursive_<k>`, `final`, `mge`, `mge_random`), each cluster with its parent, `n_contigs`, `length` and the columns of its round; and the contigs of each cluster. After `mge`, `GC`, `Hit` and `BinningScore` (`NA` for the other rounds). The hosts of the MGE clusters are in `mge_hosts.txt`, which `host` and `export` write. |
 | `network.txt` | The network, without a header: `contig1`, `contig2` and the weight of their edge (the contact count for `None`), one row per pair of contigs in contact, without contacts within a contig. See [The network](formats.md#the-network). |
 
 - **Genomes**: the tables follow the genomes of the map, which need not be the
@@ -723,7 +730,7 @@ metator export [OPTIONS] MAP
 | `fasta/mags/` | Each MAG as its contigs and stitched, as `pipeline` writes it. | `--assembly` |
 | `fasta/mges/`, `fasta/mges_random/` | Each MGE cluster of the round `mge` (`mge_random`), as `mge` writes it. | `--assembly`, the round |
 | `cool/` | One balanced cool file per MAG, with the MGE clusters it hosts. | |
-| `tables/` | The tables of [`dump`](#dump), and `mge_hosts.txt`, found again with the thresholds that the host run recorded. | `mge_hosts.txt`: hosts in the map |
+| `tables/` | The tables of [`dump`](#dump), and `mge_hosts.txt`, as the host run stored it in the map. | `mge_hosts.txt`: hosts in the map |
 | `plots/` | The plots of the final clusters, from the miComplete values in the map, and `mge_hosts.pdf`. | `mge_hosts.pdf`: hosts in the map |
 | `<name>.report.txt`, `<name>.report.html`, `<name>.report_mqc.yaml` | The report, as [`report`](#report) writes it, last. | |
 

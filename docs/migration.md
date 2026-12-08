@@ -39,8 +39,9 @@ metator pipeline AB.metacool --assembly assembly.fa \
 ```
 
 MGE clusters: 1.x read the tables and pairs files of a run; 2.0 reads the map
-of its clusters. `metator dump` writes the MGE clusters and their hosts in
-`clusters.txt` and `cluster_members.txt`.
+of its clusters. `metator dump` writes the MGE clusters in `clusters.txt`
+and `cluster_members.txt`, and `metator host` (and `export`) their hosts in
+`tables/mge_hosts.txt`.
 
 ```bash
 # 1.x

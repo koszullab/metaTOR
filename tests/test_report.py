@@ -120,7 +120,7 @@ def test_the_report_is_the_run(run):
     (hosts,) = re.findall(r"([0-9]+) MGE clusters and ([0-9]+) MAGs: ([0-9]+) MGE clusters with one host", run["log"])[-1:]
     assert sections["mges"]["mge_clusters"] == int(hosts[0]) == len(tables["mge_clusters"])
     assert sections["hosts"]["mge_clusters_with_one_host"] == int(hosts[2])
-    assert len(tables["hosts"]) == sum(len(hosted) for hosted in mto.hosted_mges(mc).values())
+    assert len(tables["hosts"]) == sum(len(hosted) for hosted in mto.hosted_mges(str(run["map"]), mc).values())
 
 
 def test_report_txt_reads_back(run):
@@ -451,12 +451,11 @@ def test_write_report_replaces_a_link(run, tmp_path):
 
 def test_the_values_of_the_report():
     """How the report writes its values: the N50 and L50 of no contig, a value of
-    the map that is no number, the names of a missing list, a boolean in
-    report.txt, and numpy's types in the figures of report.html (JSON)."""
+    the map that is no number, a boolean in report.txt, and numpy's types in
+    the figures of report.html (JSON)."""
     assert mtr._n50([]) == (0, 0) and mtr._n50([5, 3, 2]) == (5, 1)
     assert mtr._number("abc") is None and mtr._number(None) is None and mtr._number(" ") is None
     assert mtr._number(float("nan")) is None and mtr._number("0.5") == 0.5
-    assert mtr._names(float("nan")) == [] and mtr._names("a,b") == ["a", "b"]
     # report.txt's values and the page's JSON are written by chromokit's report kit.
     assert format_value("key", True) == "true" and format_value("key", np.bool_(False)) == "false"
     assert format_value("share_pct", 12.345) == "12.35" and format_value("trans_contig_ratio", 1.0) == "1.0000"

@@ -178,6 +178,13 @@ def main(argv=None):
 
     # The MGEs: each one cluster of its own contigs, hosted by its host's MAG.
     if args.mges:
+        # The MAGs that host each MGE cluster: the links that are hosts in the
+        # link set mge_hosts, which metator host stores in the map, from the
+        # MGE clusters to the genomes.
+        stored = "mge_hosts" in mc.link_sets
+        checks.require(stored, "the map holds no hosts: it has no link set mge_hosts")
+        links = mc.links("mge_hosts") if stored else pd.DataFrame({"source": [], "target": [], "host": []})
+        hosted = links[links["host"].astype(bool)].groupby("source")["target"].agg(list).to_dict()
         for mge, row in molecules[molecules["Kind"] == "mge"].iterrows():
             clusters = set(contigs.loc[contigs["Genome"] == mge, "cluster"])
             cluster = next(iter(clusters), None)
@@ -189,8 +196,7 @@ def main(argv=None):
             others = sorted(set(contigs.loc[contigs["cluster"] == cluster, "Genome"]) - {mge})
             checks.require(not others, f"the MGE cluster {cluster} of {mge} holds contigs of {others} too")
             host = contigs[contigs["Genome"] == row["Host"]].groupby("cluster")["Length"].sum().idxmax()
-            # The column mges of a MAG: the MGE clusters that it hosts, separated by commas.
-            hosts = [mag for mag in mags if cluster in str(genomes.loc[mag, "mges"]).split(",")]
+            hosts = [mag for mag in mags if mag in hosted.get(cluster, [])]
             print(f"{mge}: {cluster}, hosted by {', '.join(hosts) or 'no MAG'}")
             checks.require(hosts == [host], f"{cluster} ({mge}) is hosted by {hosts}, not by {host}, the MAG of {row['Host']}")
 

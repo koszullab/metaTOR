@@ -186,6 +186,31 @@ def _quiet_dropped_dendrograms():
         mc_logger.removeFilter(kept)
 
 
+# The warning of metacooler that a link set of a map is dropped
+# (metacooler.io.links): the format string that it begins with, its first
+# argument the name of the set.
+DROPPED_LINKS = "Dropped the link set %r"
+
+
+@contextmanager
+def _quiet_dropped_hosts():
+    """Leave out of the log the warnings of metacooler that it drops the link set
+    of the hosts of the MGE clusters (HOST_LINKS, see DROPPED_LINKS) while
+    write_map writes a map: write_map drops them itself, as an edit of
+    metacooler does, and says so once the map is written (see
+    _warn_dropped_hosts), with what metaTOR run to find them again."""
+    mc_logger = logging.getLogger("metacooler")
+
+    def kept(record):
+        return not (str(record.msg).startswith(DROPPED_LINKS) and record.args and record.args[0] == HOST_LINKS)
+
+    mc_logger.addFilter(kept)
+    try:
+        yield
+    finally:
+        mc_logger.removeFilter(kept)
+
+
 def _shown(names, show=repr):
     """A few names, for an error message: the first MAX_SHOWN, each written by
     show (quoted by default), then how many more there are (not a bare "...",
@@ -762,16 +787,30 @@ PARTITION_ROUNDS = (mtcl.CORE, mtcl.OVERLAPPING)
 # metator.network.network_digest). The host entry records it too.
 NETWORK_DIGEST = "network_digest"
 
-# What metator host stores in a map (see write_map and metator.host): the run,
-# under the host entry of its metator metadata, with the digest of the
-# network that it read (NETWORK_DIGEST); the hosts of each MGE cluster, as
-# columns of the clusters of the round mge; and the MGE clusters of each MAG,
-# as columns of the genomes table. They describe the round mge, the genomes
-# and the network of the map as the run read them: a run that replaces one of
-# them drops them all, with a warning.
+# What metator host stores in a map (see write_map and metator.host): every
+# MGE cluster and MAG in contact, as the link set mge_hosts of the map
+# (HOST_LINKS, in metacooler's /links), from the clusters of the round mge to
+# the genomes (HOST_LINK_ENDS), each link with the signal of the MGE cluster
+# with the MAG, the contigs of the MAG in contact with it, the shares of the
+# signal, and whether the MAG hosts it (the columns of
+# metator.host.PAIRS_COLUMNS but mge and mag), and with the thresholds and the
+# normalization of the run as the parameters of the set; and the run, under
+# the host entry of its metator metadata, with the digest of the network that
+# it read (NETWORK_DIGEST). They describe the round mge, the genomes and the
+# network of the map as the run read them: a run that replaces one of them
+# drops them all, with a warning. metacooler drops the set, with a warning,
+# when an edit changes the contacts, the clusters of the round mge or the
+# genome of a contig, and renumbers it when an edit only moves them.
 HOST_ENTRY = "host"
-HOST_CLUSTER_COLUMNS = ("n_hosts", "hosts", "host_shares")
-HOST_GENOME_COLUMNS = ("n_mges", "mges")
+HOST_LINKS = "mge_hosts"
+HOST_LINK_ENDS = (f"clusters/{mtcl.MGE}", "genomes")
+# What the links of HOST_LINKS were found from, as the set records it (its
+# depends_on): the contacts. The clusters of the round mge and the genomes
+# that it links are added by metacooler. The network that metaTOR made of the
+# contacts is not: a network run stores its normalization again even when it
+# is the same, which would drop the set; NETWORK_DIGEST says which network
+# the hosts were found on (see metator.cli.stale_hosts).
+HOST_LINKS_DEPEND_ON = ("pixels",)
 
 # What metator markers stores in a map (see write_map and metator.markers):
 # the marker genes of each contig, in each marker set of miComplete, as
@@ -834,24 +873,27 @@ def partition_network(mc):
 
 def holds_hosts(mc):
     """Whether the map mc holds the hosts of its MGE clusters that metator host
-    found: the host entry of its metator metadata (see HOST_ENTRY)."""
-    return isinstance(_metator_metadata(mc).get(HOST_ENTRY), dict)
+    found: its link set HOST_LINKS, which metacooler drops when an edit changes
+    what they were found from (a host entry left without it describes hosts
+    that the map no longer holds)."""
+    return HOST_LINKS in mc.link_sets
 
 
 def host_entry(mc):
     """The host entry of the metator metadata of the map mc (see HOST_ENTRY): what
     the run that found the hosts of its MGE clusters recorded, its command line
-    and its parameters among them; None when the map holds no hosts."""
+    and its parameters among them; None when the map holds no hosts (see
+    holds_hosts)."""
     entry = _metator_metadata(mc).get(HOST_ENTRY)
-    return entry if isinstance(entry, dict) else None
+    return entry if isinstance(entry, dict) and holds_hosts(mc) else None
 
 
 def hosts_network(mc):
     """The digest of the network that metator host read to find the hosts that
     the map mc holds (see holds_hosts), as its host entry records it: None when
     the map records none."""
-    entry = _metator_metadata(mc).get(HOST_ENTRY)
-    digest = entry.get(NETWORK_DIGEST) if isinstance(entry, dict) else None
+    entry = host_entry(mc)
+    digest = entry.get(NETWORK_DIGEST) if entry is not None else None
     return digest if isinstance(digest, str) else None
 
 
@@ -1224,10 +1266,9 @@ def _warn_dropped_hosts(metacool, outfile, in_place, why):
     (why)."""
     where = f"{metacool} no longer holds" if in_place else f"{outfile} does not keep, of {metacool},"
     logger.warning(
-        f"{where} the hosts of the MGE clusters that metator host found (the {HOST_ENTRY} entry of its metator "
-        f"metadata, the columns {', '.join(HOST_CLUSTER_COLUMNS)} of its round {mtcl.MGE} and "
-        f"{', '.join(HOST_GENOME_COLUMNS)} of its genomes table), which described {why}, which this run replaced. "
-        f"Run metator host again on {outfile} to find them."
+        f"{where} the hosts of the MGE clusters that metator host found (its link set {HOST_LINKS} and the "
+        f"{HOST_ENTRY} entry of its metator metadata), which described {why}, which this run replaced. Run metator "
+        f"host again on {outfile} to find them."
     )
 
 
@@ -1514,7 +1555,9 @@ def write_map(
     replaces the round mge (metator mge, but --random), the rounds
     (partition) or the genomes (validation, pipeline) drops them, and so does
     a network run with drop_hosts (another network than the one they were
-    found on), each with a warning.
+    found on), each with a warning. metacooler drops their link set too, as
+    the edits of such a run change what it links: its own warning is left
+    out (see _quiet_dropped_hosts).
 
     The marker genes that metator markers stored in the map (see
     MARKERS_ENTRY) are facts about its contigs, which every write but that of
@@ -1689,6 +1732,10 @@ def write_map(
         with _as_metacool_errors(), ExitStack() as session:
             if dendrograms_follow:
                 session.enter_context(_quiet_dropped_dendrograms())
+            if replaced is not None:
+                # The hosts that the run drops, as metacooler drops their link
+                # set: said once, by the run.
+                session.enter_context(_quiet_dropped_hosts())
             make_map_directory(outfile)
             # One staged copy, which replaces the map once it is valid (see
             # _staged_edit).
@@ -1725,13 +1772,13 @@ def write_map(
             if scaffolds is not None:
                 _store_scaffolds(staged, scaffolds)
             if hosts is not None:
-                _store_hosts(staged, metacool, *hosts)
+                _store_hosts(staged, *hosts)
             elif replaced is not None:
-                # The hosts that described what the run replaced: those that
-                # the map held, and what was carried over of them (the host
-                # entry that the clusters of a validation carry, the columns of
-                # an earlier round mge that the other rounds kept).
-                _drop_hosts(staged, metacool)
+                # The hosts that described what the run replaced: their link
+                # set, unless metacooler dropped it as the run changed what it
+                # links (a network run changes nothing it links), and the host
+                # entry, which the clusters of a validation carry.
+                _drop_hosts(staged)
         logger.debug(f"{outfile} is written: the contact map{written}.")
     _warn_dropped_rounds(
         [entry for entry in later if not (mge_follows and entry["name"] == mtcl.MGE)], metacool, outfile, in_place
@@ -1756,7 +1803,7 @@ def _what_is_written(contigs, network, rounds, clusters, mge, genomes=None, host
     if markers is not None:
         return f", with the marker genes of its {len(contigs)} contigs", ", with the marker genes of its contigs"
     if hosts is not None:
-        n_mges = len(hosts[0].clusters)
+        n_mges = len(hosts[0].mges)
         return (
             f", with the hosts of the {n_mges} MGE clusters of its round {mtcl.MGE}",
             f", with the hosts of the MGE clusters of its round {mtcl.MGE}",
@@ -1901,61 +1948,50 @@ def _store_round(path, metacool, rounds, entry):
     _store_clusters(path, [*entries, entry], _stacked(other, clusters), _stacked(other_members, members), name=metacool)
 
 
-def _store_hosts(path, metacool, hosts, entry):
+def _store_hosts(path, hosts, entry):
     """Store the hosts of the MGE clusters that metator host found (hosts, a
     metator.host.Hosts) in the map at path, the staged map of an edit session
-    (see write_map), in place of those of an earlier run (see _drop_hosts):
-    HOST_CLUSTER_COLUMNS in the clusters of the round mge (missing in those of
-    the other rounds), HOST_GENOME_COLUMNS in the genomes table (missing for
-    the genomes that are no MAG), and the run under the host entry of the
-    metator metadata of the map (entry). The rounds keep their order, their
-    entries, the columns of their clusters and their contigs, and the rest of
-    the map is left as it was."""
+    (see write_map), in place of those of an earlier run: every MGE cluster and
+    MAG in contact (Hosts.pairs), as the link set HOST_LINKS, with how the run
+    found them as its parameters (see host_link_parameters); and the run under
+    the host entry of the metator metadata of the map (entry). The rest of the
+    map is left as it was."""
     import metacooler
 
-    _drop_hosts(path, metacool)
-    mc = open_map(path)
-    clusters = mc.clusters.drop(columns=_computed_cluster_columns())
-    rows = (clusters["round"] == mtcl.MGE).to_numpy()
-    values = hosts.clusters.set_index("name").reindex(clusters.loc[rows, "name"].astype(str))
-    for column in HOST_CLUSTER_COLUMNS:
-        found = values[column].to_numpy()
-        if pd.api.types.is_numeric_dtype(values[column]):
-            stored = np.full(len(clusters), np.nan)
-        else:
-            stored = np.full(len(clusters), None, dtype=object)
-        stored[rows] = found
-        clusters[column] = stored
-    members = mc.cluster_members()[["round", "cluster", "contig"]]
-    _store_clusters(path, mc.cluster_rounds, clusters, members, name=metacool)
-    with tempfile.TemporaryDirectory() as directory:
-        table = os.path.join(directory, "genomes.txt")
-        hosts.genomes.rename(columns={"name": "genome"}).to_csv(table, sep="\t", index=False)
-        metacooler.annotate(path, genomes_table=table, genomes_table_format="genome", inplace=True)
+    metacooler.write_links(
+        path,
+        HOST_LINKS,
+        hosts.pairs.rename(columns={"mge": "source", "mag": "target"}),
+        ends=HOST_LINK_ENDS,
+        parameters=host_link_parameters(hosts, entry),
+        depends_on=list(HOST_LINKS_DEPEND_ON),
+    )
     _store_metator_entries(path, {HOST_ENTRY: entry})
 
 
-def _drop_hosts(path, metacool=None):
+def host_link_parameters(hosts, entry):
+    """The parameters of the link set HOST_LINKS that a host run stores (hosts, a
+    metator.host.Hosts; entry, its host entry): the tool, which metacooler
+    names when it drops the set, the version of metaTOR, the thresholds of the
+    run, which a reader of the set needs (see metator.host.stored_hosts), and
+    the normalization of the network that it read."""
+    return {
+        "tool": "metator host",
+        "version": __version__,
+        "min_share": float(hosts.min_share),
+        "min_contigs": int(hosts.min_contigs),
+        "normalization": entry.get("normalization"),
+    }
+
+
+def _drop_hosts(path):
     """Remove what metator host stored in the map at path, the staged map of an
-    edit session (see write_map): the host entry of its metator metadata, the
-    columns HOST_CLUSTER_COLUMNS of its clusters (those of the round mge, kept
-    by the other rounds when a run replaced it) and HOST_GENOME_COLUMNS of its
-    genomes table. Everything else is kept as it was. metacool: the map that
-    path is staged for, which the warnings name."""
+    edit session (see write_map): its link set HOST_LINKS, unless metacooler
+    dropped it already, and the host entry of its metator metadata (that the
+    clusters of a validation carry too). Everything else is kept as it was."""
     import metacooler
 
-    # Everything read before anything is written: a write of the map replaces
-    # the file that mc opened.
-    mc = open_map(path)
-    clusters = mc.clusters
-    stored = [column for column in HOST_CLUSTER_COLUMNS if column in clusters.columns]
-    genomes = [f"genomes.{column}" for column in HOST_GENOME_COLUMNS if column in mc.genomes.columns]
-    if stored:
-        kept = clusters.drop(columns=[*_computed_cluster_columns(), *stored])
-        members = mc.cluster_members()[["round", "cluster", "contig"]]
-        _store_clusters(path, mc.cluster_rounds, kept, members, name=metacool)
-    if genomes:
-        metacooler.annotate(path, drop=genomes, inplace=True)
+    metacooler.drop_links(path, HOST_LINKS)
     _drop_metator_entries(path, [HOST_ENTRY])
 
 

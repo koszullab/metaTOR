@@ -12,7 +12,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import metator.clusters as mtcl
 import metator.dump as mtd
+import metator.host as mth
 import metator.io as mio
 import metator.metacool as mtmc
 import metator.network as mtn
@@ -166,9 +168,10 @@ def test_dump_gives_each_cluster_its_size(copied, metagenome, run, tmp_path, run
 def test_dump_writes_the_hosts(copied, metagenome, run, tmp_path, run_cli):
     """After metator host, cluster_summary.txt gives each final cluster the number
     of MGE clusters that it hosts and their names (n_mges, mges), after the
-    columns of the validation, which are written as the run wrote them; and
-    clusters.txt the hosts of each MGE cluster (n_hosts, hosts, host_shares),
-    NA for the clusters of the other rounds."""
+    columns of the validation, which are written as the run wrote them: from
+    the hosts that the map holds, the pairs that host wrote in its
+    mge_hosts.txt. clusters.txt holds the rounds as the runs wrote them, no
+    hosts."""
     truth = metagenome.truth
     mges = tmp_path / "mges.txt"
     mges.write_text("".join(f"{name}\n" for name in truth.Name[truth.Kind == "mge"]))
@@ -179,17 +182,17 @@ def test_dump_writes_the_hosts(copied, metagenome, run, tmp_path, run_cli):
     dumped = _lines(tmp_path / "dump" / "cluster_summary.txt")
     assert [line.rsplit("\t", 2)[0] for line in dumped] == kept
     assert dumped[0].split("\t")[-2:] == ["n_mges", "mges"]
-    genomes = metacooler.MetaCooler(str(copied)).genomes.set_index("name")
+    hosts = mth.stored_hosts(str(copied), metacooler.MetaCooler(str(copied)))
+    pairs = pd.read_csv(tmp_path / "host" / "tables" / mth.HOSTS_FILE, sep="\t", **mtcl.EXACT_FLOATS)
+    pd.testing.assert_frame_equal(hosts.pairs, pairs)
+    hosted = hosts.mges_of()
     summary = pd.read_csv(tmp_path / "dump" / "cluster_summary.txt", sep="\t", dtype=str, keep_default_na=False, index_col=0)
-    assert summary["n_mges"].tolist() == [str(int(genomes.loc[name, "n_mges"])) for name in summary.index]
-    assert summary["mges"].tolist() == genomes.loc[summary.index, "mges"].tolist()
+    assert summary["n_mges"].tolist() == [str(len(hosted[name])) for name in summary.index]
+    assert summary["mges"].tolist() == [",".join(hosted[name]) for name in summary.index]
     assert summary["n_mges"].astype(int).sum() == len(metagenome.mges)
     clusters = pd.read_csv(tmp_path / "dump" / "clusters.txt", sep="\t", dtype=str, keep_default_na=False)
-    mge = clusters[clusters["round"] == "mge"]
-    assert len(mge) == len(metagenome.mges) and (mge["n_hosts"] == "1.0").all()
-    assert set(mge["hosts"]) <= set(summary.index) and mge["host_shares"].str.fullmatch(r"\d+\.\d\d").all()
-    other = clusters[clusters["round"] != "mge"]
-    assert (other[["n_hosts", "hosts", "host_shares"]] == "NA").all().all()
+    assert len(clusters[clusters["round"] == "mge"]) == len(metagenome.mges)
+    assert not {"n_hosts", "hosts", "host_shares"} & set(clusters.columns)
 
 
 def test_dump_of_an_entry_is_that_of_its_map(run, tmp_path, run_cli):
@@ -509,13 +512,15 @@ def test_cluster_summary_is_the_summary_of_the_run(run):
     assert list(summary.index) == layout.rows != sorted(layout.rows)
 
 
-def test_cluster_summary_writes_each_value_in_its_format():
+def test_cluster_summary_writes_each_value_in_its_format(monkeypatch):
     """Each value in the format of its column, from the genomes table, in the
     order of the rows of the summary: a missing value (NaN, None, an empty
     text) is an empty field, a whole number stored as decimals is written
     whole, a number written with decimals keeps them."""
 
     class Map:
+        # No link set: no hosts.
+        link_sets = ()
         genomes = pd.DataFrame(
             {
                 "name": ["b", "a", "__unbinned__"],
@@ -530,8 +535,17 @@ def test_cluster_summary_writes_each_value_in_its_format():
     summary = mtd.cluster_summary("map", Map(), layout)
     assert summary.to_csv(sep="\t") == "\tx\tn\tt\tab\na\t\t2\t\t1.0000\nb\t1.00\t3\tyes\t0.1235\n"
     # The hosts of the MGE clusters that metator host stored, after the
-    # columns of the summary: whole numbers stored as decimals, and text.
-    Map.genomes = Map.genomes.assign(mges=pd.Series(["", "MGE_1,MGE_2", ""], dtype=object), n_mges=[0.0, 2.0, np.nan])
+    # columns of the summary: the MGE clusters that each MAG hosts (none for
+    # b, which is in contact with one).
+    pairs = pd.DataFrame(
+        [
+            ("MGE_1", "a", 9.0, 5, 90.0, 90.0, True),
+            ("MGE_1", "b", 1.0, 1, 10.0, 10.0, False),
+            ("MGE_2", "a", 5.0, 5, 100.0, 50.0, True),
+        ],
+        columns=mth.PAIRS_COLUMNS,
+    )
+    monkeypatch.setattr(mth, "stored_hosts", lambda metacool, mc: mth.Hosts(pairs, ["MGE_1", "MGE_2"], ["b", "a"]))
     summary = mtd.cluster_summary("map", Map(), layout)
     assert (
         summary.to_csv(sep="\t")

@@ -21,6 +21,7 @@ import yaml
 import metator.cli as mtcli
 import metator.clusters as mtcl
 import metator.dump as mtd
+import metator.host as mth
 import metator.metacool as mtmc
 import metator.network as mtn
 import metator.outputs as mto
@@ -1682,11 +1683,12 @@ def test_pipeline_with_mges_is_the_steps_one_by_one(metagenome, metagenome_input
     assert sorted(genomes.name[genomes.mge == "True"]) == sorted(set(mge_of.values()))
     final = mc.cluster_members(mtcl.FINAL)
     final_of = dict(zip(final["contig"], final["cluster"], strict=True))
-    clusters = mc.clusters[(mc.clusters["round"] == mtcl.MGE).to_numpy()].set_index("name")
+    hosts = mth.stored_hosts(str(written["pipeline"]), mc)
+    hosts_of = hosts.hosts_of()
     for mge in metagenome.mges:
         (cluster,) = {mge_of[contig.name] for contig in mge.contigs}
         (host,) = {final_of[contig.name] for contig in metagenome.molecule(mge.host).contigs}
-        assert (clusters.loc[cluster, "n_hosts"], clusters.loc[cluster, "hosts"]) == (1, host)
+        assert [mag for mag, _ in hosts_of[cluster]] == [host]
         # The MGE contigs: in the FASTA file of their host's final cluster
         # (the validation clusters them with it), not in that of its MAG.
         contigs = {contig.name for contig in mge.contigs}
@@ -1701,10 +1703,8 @@ def test_pipeline_with_mges_is_the_steps_one_by_one(metagenome, metagenome_input
         f"{mag}{suffix}" for mag in mags for suffix in (".fa", ".stitched.fa")
     )
     assert sorted(path.name for path in (pipeline / "cool").iterdir()) == sorted(f"{mag}.cool" for mag in mags)
-    hosted = {
-        name: mges.split(",") for name, mges in zip(genomes.name, genomes.mges, strict=True) if isinstance(mges, str) and mges
-    }
-    assert sorted(hosted) == sorted(clusters.hosts[clusters.n_hosts > 0])
+    hosted = {name: mges for name, mges in hosts.mges_of().items() if mges}
+    assert sorted(hosted) == sorted(mag for found in hosts_of.values() for mag, _ in found)
     for mag in mags:
         contigs = sorted(name for name, genome in genome_of.items() if genome == mag)
         assert sorted(synthetic.read_fasta(pipeline / "fasta" / "mags" / f"{mag}.fa")) == contigs
@@ -1746,7 +1746,7 @@ def test_pipeline_with_mges_again_on_the_map_it_wrote(metagenome, metagenome_inp
     mc = metacooler.MetaCooler(str(metacool))
     assert [entry["name"] for entry in mc.cluster_rounds][-1] == mtcl.MGE
     assert set(mc.metadata["metator"]) == {"network", "partition", "validation", "markers", "mge", "host"}
-    assert (mc.genomes.mge == "True").any() and mc.genomes.n_mges.notna().any()
+    assert (mc.genomes.mge == "True").any() and mtmc.holds_hosts(mc)
     assert mc.dendrogram() is not None
 
 
@@ -1846,7 +1846,8 @@ def test_pipeline_with_mges_from_pairs_files(metagenome, metagenome_inputs, tmp_
 
     assert rounds(maps["pairs"]) == rounds(maps["map"]) and rounds(maps["map"])[-1]["name"] == mtcl.MGE
     genomes = maps["map"].genomes
-    assert (genomes.mge == "True").any() and genomes.n_mges.notna().any()
+    assert (genomes.mge == "True").any() and mtmc.holds_hosts(maps["map"])
+    pd.testing.assert_frame_equal(maps["pairs"].links(mtmc.HOST_LINKS), maps["map"].links(mtmc.HOST_LINKS))
     for directory in [MAGS_WITH_MGES, os.path.join("fasta", "mags"), os.path.join("fasta", "mges")]:
         files = [{path.name: path.read_bytes() for path in (tmp_path / name / directory).iterdir()} for name in runs]
         assert files[0] == files[1] and files[0], directory
@@ -1938,8 +1939,8 @@ def _assert_same_report(name, path, ref, without=None):
 def test_export_writes_the_outputs_of_a_run_again(metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli, logged):
     """metator export MAP -a ASSEMBLY writes the outputs of a run again from the
     map that pipeline --mges wrote, which it leaves as it was: the same files
-    (see _assert_same_outputs), the hosts found again with the thresholds of
-    the run. Without --assembly, the same but the FASTA files, which the log
+    (see _assert_same_outputs), the hosts as the run stored them in the map,
+    with its thresholds. Without --assembly, the same but the FASTA files, which the log
     says how to write. In an output directory that holds them, refused without
     -F, before anything is written, and replaced with it. A map written while
     export reads it is refused, at its end."""
@@ -1959,9 +1960,8 @@ def test_export_writes_the_outputs_of_a_run_again(metagenome, metagenome_inputs,
     assert _output_files(exported) and written.read_bytes() == before
     (log,) = logs(exported, "export")
     assert (
-        "INFO :: The hosts of the MGE clusters, found again from the network of the map with --min-share 10 and "
-        f"--min-contigs 5, as the host run recorded them: {exported / 'tables' / 'mge_hosts.txt'}, "
-        f"{exported / 'plots' / 'mge_hosts.pdf'}\n"
+        "INFO :: The hosts of the MGE clusters, as the host run stored them in the map (--min-share 10, "
+        f"--min-contigs 5): {exported / 'tables' / 'mge_hosts.txt'}, {exported / 'plots' / 'mge_hosts.pdf'}\n"
     ) in log.read_text()
 
     partial = tmp_path / "partial"

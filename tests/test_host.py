@@ -76,21 +76,18 @@ PAIRS = pd.DataFrame(
     ],
     columns=mth.PAIRS_COLUMNS,
 )
-CLUSTERS = pd.DataFrame(
-    {
-        "name": list(MGES),
-        "n_hosts": [1, 2, 1, 0],
-        "hosts": ["semibin_1", "semibin_1,semibin_2", "semibin_2", None],
-        "host_shares": ["95.24", "50.00,50.00", "100.00", None],
-    }
-)
-GENOMES = pd.DataFrame(
-    {
-        "name": ["semibin_1", "semibin_2"],
-        "n_mges": [2, 2],
-        "mges": ["MetaTOR_MGE_00001,MetaTOR_MGE_00002", "MetaTOR_MGE_00002,MetaTOR_MGE_00003"],
-    }
-)
+# The hosts of each MGE cluster, by decreasing share, with their share, and the
+# MGE clusters that each MAG hosts.
+HOSTS_OF = {
+    "MetaTOR_MGE_00001": [("semibin_1", 100 * 20 / 21)],
+    "MetaTOR_MGE_00002": [("semibin_1", 50.0), ("semibin_2", 50.0)],
+    "MetaTOR_MGE_00003": [("semibin_2", 100.0)],
+    "MetaTOR_MGE_00004": [],
+}
+MGES_OF = {
+    "semibin_1": ["MetaTOR_MGE_00001", "MetaTOR_MGE_00002"],
+    "semibin_2": ["MetaTOR_MGE_00002", "MetaTOR_MGE_00003"],
+}
 
 
 def _community(directory, final=FINAL, mges=MGES, network=True):
@@ -148,10 +145,11 @@ def community(tmp_path_factory):
     return _community(tmp_path_factory.mktemp("community"))
 
 
-def _listed(values):
-    """The values of a column, a missing one (None, or NaN in a column of text of
-    pandas 3) as None."""
-    return [None if pd.isna(value) else value for value in values]
+def _hosts(hosts):
+    """The hosts of each MGE cluster (hosts, a metator.host.Hosts), in the order
+    of the round mge, as one text: their names, separated by commas (None for
+    none)."""
+    return [",".join(mag for mag, _ in found) or None for found in hosts.hosts_of().values()]
 
 
 def _found(metacool, **thresholds):
@@ -170,8 +168,9 @@ def test_find_hosts(community):
     (F1 has a host from a fifth of its contacts)."""
     hosts = _found(community[0])
     pd.testing.assert_frame_equal(hosts.pairs, PAIRS)
-    pd.testing.assert_frame_equal(hosts.clusters, CLUSTERS)
-    pd.testing.assert_frame_equal(hosts.genomes, GENOMES)
+    assert hosts.mges == list(MGES) and hosts.mags == ["semibin_1", "semibin_2"]
+    assert (hosts.min_share, hosts.min_contigs) == (mth.MIN_SHARE, mth.MIN_CONTIGS)
+    assert hosts.hosts_of() == HOSTS_OF and hosts.mges_of() == MGES_OF
 
 
 @pytest.mark.parametrize(
@@ -186,35 +185,38 @@ def test_find_hosts(community):
 def test_the_thresholds(thresholds, hosts, community):
     """A share and a number of contigs at the thresholds make a host."""
     found = _found(community[0], **thresholds)
-    assert _listed(found.clusters["hosts"]) == hosts
+    assert _hosts(found) == hosts
     minimum = {"min_share": mth.MIN_SHARE, "min_contigs": mth.MIN_CONTIGS, **thresholds}
+    assert (found.min_share, found.min_contigs) == (minimum["min_share"], minimum["min_contigs"])
     expected = (PAIRS["share"] >= minimum["min_share"]) & (PAIRS["contigs"] >= minimum["min_contigs"])
     assert list(found.pairs["host"]) == list(expected)
 
 
 def test_mge_clusters_without_contact_with_the_mags(tmp_path, run_cli):
     """MGE clusters in contact with no MAG have no host, and no row in
-    mge_hosts.txt, which holds its header only; the MAGs host none."""
+    mge_hosts.txt, which holds its header only; the MAGs host none. The map
+    holds an empty link set, which reads back so."""
     metacool, _ = _community(tmp_path, mges={"MetaTOR_MGE_00001": ["N1"]})
     hosts = _found(metacool)
     assert hosts.pairs.empty and list(hosts.pairs.columns) == mth.PAIRS_COLUMNS
-    assert list(hosts.clusters["n_hosts"]) == [0] and _listed(hosts.clusters["hosts"]) == [None]
-    assert list(hosts.genomes["n_mges"]) == [0, 0] and list(hosts.genomes["mges"]) == ["", ""]
+    assert hosts.hosts_of() == {"MetaTOR_MGE_00001": []} and hosts.mges_of() == {"semibin_1": [], "semibin_2": []}
     run_cli("host", metacool, "-o", tmp_path / "out", "--inplace")
     assert (tmp_path / "out" / "tables" / mth.HOSTS_FILE).read_text() == "\t".join(mth.PAIRS_COLUMNS) + "\n"
-    assert _stored(metacool)[0]["n_hosts"].tolist() == [0]
+    stored, links, _ = _stored(metacool)
+    assert links["n_links"] == 0 and stored.pairs.empty and list(stored.pairs.columns) == mth.PAIRS_COLUMNS
+    assert stored.hosts_of() == {"MetaTOR_MGE_00001": []} and stored.mges_of() == {"semibin_1": [], "semibin_2": []}
 
 
 def test_genomes_named_after_an_mge_cluster_are_no_mags(tmp_path):
     """The MGE clusters made genomes of the map (named after them, as metacooler
     reassign --round mge makes them) are no MAGs: no MGE cluster gets one as a
-    host, and they get no column of the MAGs."""
+    host, and they host none."""
     final = {**FINAL, "V1": "MetaTOR_MGE_00002", "F1": "MetaTOR_MGE_00003"}
     metacool, _ = _community(tmp_path, final=final)
     assert "MetaTOR_MGE_00002" in set(metacooler.MetaCooler(str(metacool)).genomes["name"])
     hosts = _found(metacool)
     pd.testing.assert_frame_equal(hosts.pairs, PAIRS)
-    pd.testing.assert_frame_equal(hosts.genomes, GENOMES)
+    assert hosts.mags == ["semibin_1", "semibin_2"] and hosts.mges_of() == MGES_OF
 
 
 @pytest.mark.parametrize("case", ["no round mge", "no MAG", "only MGE genomes"])
@@ -284,46 +286,27 @@ def host_run(community, tmp_path):
 
 
 def _stored(metacool):
-    """What metator host stored in the map: the host columns of the clusters of
-    the round mge (in its order), those of the genomes that are MAGs (in the
-    order of the genomes table), and the host entry."""
+    """What metator host stored in the map: the hosts, as metator reads them back
+    (see metator.host.stored_hosts), their link set, as metacooler lists it,
+    and the host entry."""
     mc = metacooler.MetaCooler(str(metacool))
-    clusters = mc.clusters[(mc.clusters["round"] == mtcl.MGE).to_numpy()].reset_index(drop=True)
-    genomes = mc.genomes[(mc.genomes["name"] != "__unbinned__").to_numpy()].reset_index(drop=True)
-    return (
-        clusters[["name", *mtmc.HOST_CLUSTER_COLUMNS]],
-        genomes[["name", *mtmc.HOST_GENOME_COLUMNS]],
-        mc.metadata["metator"]["host"],
-    )
+    return mth.stored_hosts(str(metacool), mc), mc.link_sets[mtmc.HOST_LINKS], mc.metadata["metator"]["host"]
 
 
 def _outside_hosts(path):
     """Every group, dataset and attribute of a map, as stored, but what metator
-    host stores: the host columns of its clusters and genomes tables, the host
-    entry of its metator metadata, and metacooler's record of the annotations
-    that add or drop the host columns of the genomes table."""
-    host = {f"/clusters/table/{column}" for column in mtmc.HOST_CLUSTER_COLUMNS}
-    host |= {f"/genomes/{column}" for column in mtmc.HOST_GENOME_COLUMNS}
-    annotated = {f"genomes.{column}" for column in mtmc.HOST_GENOME_COLUMNS}
-
-    def of_hosts(entry):
-        columns = {*entry.get("added", []), *entry.get("dropped", [])}
-        return bool(columns) and columns <= annotated
-
-    found = {name: value for name, value in walk(path).items() if name not in host}
-    for name in ["/clusters/table", "/genomes"]:
-        kind, keys, attributes = found[name]
-        found[name] = (kind, [key for key in keys if f"{name}/{key}" not in host], attributes)
+    host stores: its link set (in the group /links, which holds it alone) and
+    the host entry of its metator metadata."""
+    found = {name: value for name, value in walk(path).items() if name != "/links" and not name.startswith("/links/")}
     kind, keys, attributes = found["/"]
     kept = []
     for key, dtype, value in attributes:
         if key == "metadata":
             metadata = json.loads(value)
             metadata["metator"].pop("host", None)
-            metadata["annotate"] = [entry for entry in metadata.get("annotate", []) if not of_hosts(entry)]
             value = json.dumps(metadata, sort_keys=True)
         kept.append((key, dtype, value))
-    found["/"] = (kind, keys, kept)
+    found["/"] = (kind, [key for key in keys if key != "links"], kept)
     return found
 
 
@@ -331,8 +314,9 @@ def _outside_hosts(path):
 def test_host_stores_its_hosts_in_the_map(output, host_run, tmp_path, run_cli):
     """host MAP stores the hosts of the MGE clusters in the map of its output
     directory (MAP itself, with --inplace; for an entry of a collection, a map
-    of its own): the hosts of each MGE cluster in the round mge, the MGE
-    clusters of each MAG in the genomes table, and the run under the host
+    of its own): every MGE cluster and MAG in contact, as the link set
+    mge_hosts, from the clusters of the round mge to the genomes, found from
+    the contacts, with the thresholds of the run; and the run under the host
     entry of the metator metadata of the map; everything else is kept as it
     was. It writes tables/mge_hosts.txt and plots/mge_hosts.pdf, and its log,
     in its output directory."""
@@ -352,11 +336,27 @@ def test_host_stores_its_hosts_in_the_map(output, host_run, tmp_path, run_cli):
     unchanged = metacool.read_bytes()
     run_cli("host", source, "-o", out, *options)
     metacooler.validate(str(written), full=True)
-    clusters, genomes, entry = _stored(written)
-    expected = CLUSTERS.assign(n_hosts=CLUSTERS["n_hosts"].astype(float), hosts=["semibin_1", "semibin_1,semibin_2",
-               "semibin_2", ""], host_shares=["95.24", "50.00,50.00", "100.00", ""])  # fmt: skip
-    pd.testing.assert_frame_equal(clusters, expected)
-    pd.testing.assert_frame_equal(genomes, GENOMES.assign(n_mges=GENOMES["n_mges"].astype(float)))
+    hosts, links, entry = _stored(written)
+    pd.testing.assert_frame_equal(hosts.pairs, PAIRS)
+    assert hosts.hosts_of() == HOSTS_OF and hosts.mges_of() == MGES_OF
+    assert links == {
+        "ends": mtmc.HOST_LINK_ENDS,
+        "directed": True,
+        "n_links": len(PAIRS),
+        "columns": mth.PAIRS_COLUMNS[2:],
+        "depends_on": ["pixels", f"clusters/{mtcl.MGE}", "genome_id"],
+        "parameters": {
+            "tool": "metator host",
+            "version": __version__,
+            "min_share": 10.0,
+            "min_contigs": 5,
+            "normalization": "None",
+        },
+    }
+    # metacooler reads the pairs back, by MGE cluster then genome, which is
+    # their order here.
+    read = metacooler.MetaCooler(str(written)).links(mtmc.HOST_LINKS)
+    pd.testing.assert_frame_equal(read.rename(columns={"source": "mge", "target": "mag"}), PAIRS)
     assert {key: entry[key] for key in ["version", "normalization"]} == {"version": __version__, "normalization": "None"}
     assert entry["command"] == f"metator host {' '.join([str(source), '-o', str(out), *options])}"
     assert entry["parameters"]["min_share"] == 10.0 and entry["parameters"]["min_contigs"] == 5
@@ -390,10 +390,10 @@ def test_host_rerun_replaces_its_hosts(host_run, run_cli, logged):
         f"--inplace to write the map of this run to another file, and leave {metacool} as it is."
     )
     assert ("WARNING", warning) in logged()
-    clusters, genomes, entry = _stored(metacool)
-    assert list(clusters["hosts"]) == ["semibin_1", "", "", ""] and list(clusters["n_hosts"]) == [1, 0, 0, 0]
-    assert list(genomes["n_mges"]) == [1, 0] and list(genomes["mges"]) == ["MetaTOR_MGE_00001", ""]
-    assert entry["parameters"]["min_contigs"] == 6
+    hosts, links, entry = _stored(metacool)
+    assert _hosts(hosts) == ["semibin_1", None, None, None]
+    assert hosts.mges_of() == {"semibin_1": ["MetaTOR_MGE_00001"], "semibin_2": []}
+    assert entry["parameters"]["min_contigs"] == links["parameters"]["min_contigs"] == hosts.min_contigs == 6
     pairs = pd.read_csv(out / "tables" / mth.HOSTS_FILE, sep="\t")
     assert list(pairs["host"]) == [True, False, False, False, False]
 
@@ -450,18 +450,17 @@ def _dropped(where, why, outfile):
     (why)."""
     return (
         "WARNING",
-        f"{where} the hosts of the MGE clusters that metator host found (the host entry of its metator metadata, the "
-        f"columns n_hosts, hosts, host_shares of its round mge and n_mges, mges of its genomes table), which described "
-        f"{why}, which this run replaced. Run metator host again on {outfile} to find them.",
+        f"{where} the hosts of the MGE clusters that metator host found (its link set mge_hosts and the host entry of "
+        f"its metator metadata), which described {why}, which this run replaced. Run metator host again on {outfile} "
+        "to find them.",
     )
 
 
 def _hosts_held(metacool):
-    """Whether the map holds anything that metator host stores."""
+    """Whether the map holds what metator host stores: its host entry, and its
+    link set."""
     mc = metacooler.MetaCooler(str(metacool))
-    columns = [*mc.clusters.columns, *mc.genomes.columns]
-    stored = [column for column in [*mtmc.HOST_CLUSTER_COLUMNS, *mtmc.HOST_GENOME_COLUMNS] if column in columns]
-    return "host" in mc.metadata.get("metator", {}), stored
+    return "host" in mc.metadata.get("metator", {}), mtmc.HOST_LINKS in mc.link_sets
 
 
 @pytest.mark.parametrize(
@@ -480,11 +479,12 @@ def test_runs_that_replace_what_the_hosts_describe_drop_them(writer, why, host_r
     """The hosts describe the round mge, the genomes and the network of the map:
     a run that replaces one of them drops them all, once the map is written,
     with a warning (mge, but with --random; partition, which replaces the
-    rounds; validation, the genomes; network, with another network). A run
-    that leaves them as they were keeps them."""
+    rounds; validation, the genomes; network, with another network): one, the
+    run's, though metacooler drops the link set as well when the run changes
+    what it links. A run that leaves them as they were keeps them."""
     metacool, out, assembly = host_run
     run_cli("host", metacool, "--inplace", "-o", out)
-    assert _hosts_held(metacool) == (True, [*mtmc.HOST_CLUSTER_COLUMNS, *mtmc.HOST_GENOME_COLUMNS])
+    assert _hosts_held(metacool) == (True, True)
     if writer.startswith("mge"):
         mges = metacool.parent / "mges.txt"
         mges.write_text("".join(f"{contig}\n" for contigs in MGES.values() for contig in contigs))
@@ -501,11 +501,12 @@ def test_runs_that_replace_what_the_hosts_describe_drop_them(writer, why, host_r
         )
     held = _hosts_held(metacool)
     warning = _dropped(f"{metacool} no longer holds", why, metacool)
+    assert not [message for _, message in logged() if message.startswith("Dropped the link set")]
     if why is None:
-        assert held == (True, [*mtmc.HOST_CLUSTER_COLUMNS, *mtmc.HOST_GENOME_COLUMNS])
+        assert held == (True, True)
         assert not [message for level, message in logged() if level == "WARNING" and "hosts of the MGE clusters" in message]
     else:
-        assert held == (False, [])
+        assert held == (False, False)
         assert warning in logged()
         messages = [message for _, message in logged()]
         assert messages.index(warning[1]) > max(i for i, message in enumerate(messages) if " is written: " in message)
@@ -554,21 +555,22 @@ def test_mge_then_host_find_each_mge_its_host(metagenome, mock_map, metagenome_i
     mc = metacooler.MetaCooler(str(metacool))
     members = mc.cluster_members(mtcl.MGE)
     cluster_of = dict(zip(members["contig"], members["cluster"], strict=True))
-    clusters_found, genomes, _ = _stored(metacool)
-    hosts = dict(zip(clusters_found["name"], clusters_found["hosts"], strict=True))
+    hosts, _, _ = _stored(metacool)
+    hosts_of = hosts.hosts_of()
     for mge in metagenome.mges:
         (cluster,) = {cluster_of[contig.name] for contig in mge.contigs}
-        assert hosts[cluster] == clusters[mge.host]
+        assert [mag for mag, _ in hosts_of[cluster]] == [clusters[mge.host]]
     pairs = pd.read_csv(tmp_path / "out" / "tables" / mth.HOSTS_FILE, sep="\t")
     assert (pairs.loc[pairs["host"], "share"] > 80).all()
-    assert sorted(genomes.loc[genomes["n_mges"] > 0, "name"]) == sorted(clusters[mge.host] for mge in metagenome.mges)
+    hosting = [name for name, mges in hosts.mges_of().items() if mges]
+    assert sorted(hosting) == sorted(clusters[mge.host] for mge in metagenome.mges)
 
 
 def test_mge_genomes_change_no_host(mock_map, metagenome_inputs, tmp_path, run_cli):
     """metator mge --reassign makes the MGE clusters genomes of the map: metator
-    host takes them for no MAG, gives them no column of the MAGs, and finds
-    the hosts that it finds without --reassign (the contigs of an MGE cluster
-    count for it only either way)."""
+    host takes them for no MAG, links none of them, and finds the hosts that
+    it finds without --reassign (the contigs of an MGE cluster count for it
+    only either way)."""
     source, mges, _ = mock_map
     found = {}
     for reassign in (False, True):
@@ -585,7 +587,7 @@ def test_mge_genomes_change_no_host(mock_map, metagenome_inputs, tmp_path, run_c
             genomes = mc.genomes
             mge_genomes = (genomes["mge"] == "True").to_numpy()
             assert sorted(genomes.loc[mge_genomes, "name"]) == sorted(set(mc.cluster_members(mtcl.MGE)["cluster"]))
-            assert genomes.loc[mge_genomes, "n_mges"].isna().all()
+            assert not set(_stored(metacool)[0].mags) & set(genomes.loc[mge_genomes, "name"])
             assert not set(found[reassign]["mag"]) & set(genomes.loc[mge_genomes, "name"])
     assert len(found[True]) and found[True]["host"].any()
     pd.testing.assert_frame_equal(found[True], found[False], check_exact=False, rtol=1e-12)
@@ -608,24 +610,62 @@ def test_host_of_the_mge_contigs_of_a_validation(mock_map, metagenome_inputs, tm
     assert mags == list(clusters.values())
 
 
-@pytest.mark.parametrize(
-    "parameters, expected",
-    [
-        ({"min_share": 20.0, "min_contigs": 3}, (20.0, 3)),
-        ({"mge_min_share": 15.0, "mge_min_contigs": 2}, (15.0, 2)),
-        ({}, (mth.MIN_SHARE, mth.MIN_CONTIGS)),
-        (None, (mth.MIN_SHARE, mth.MIN_CONTIGS)),
-    ],
-    ids=["host", "pipeline --mges", "none recorded", "no host entry"],
-)
-def test_recorded_thresholds(parameters, expected):
-    """The thresholds with which the hosts that a map holds were found, as the
-    host entry of its metator metadata records the parameters of the run:
-    those of metator host, or of pipeline --mges (--mge-min-share,
-    --mge-min-contigs); the defaults of metator host for those it does not
-    record, or for a map without hosts."""
-    import types
+def test_a_map_without_hosts(community):
+    """A map whose MGE clusters have no hosts yet holds none: no link set, no
+    host entry."""
+    mc = metacooler.MetaCooler(str(community[0]))
+    assert not mtmc.holds_hosts(mc) and mtmc.host_entry(mc) is None and mtmc.hosts_network(mc) is None
+    assert mth.stored_hosts(str(community[0]), mc) is None
 
-    metator = {} if parameters is None else {"host": {"command": "metator host", "parameters": parameters}}
-    mc = types.SimpleNamespace(metadata={"metator": metator})
-    assert mth.recorded_thresholds(mc) == expected
+
+def test_thresholds_that_the_link_set_does_not_record(host_run):
+    """The thresholds of the hosts are those that their link set records: the
+    defaults of metator host for those it does not record (a set of that name
+    written by another program)."""
+    metacool, _, _ = host_run
+    links = PAIRS.rename(columns={"mge": "source", "mag": "target"})
+    metacooler.write_links(str(metacool), mtmc.HOST_LINKS, links, ends=mtmc.HOST_LINK_ENDS, depends_on=["pixels"])
+    hosts = mth.stored_hosts(str(metacool), metacooler.MetaCooler(str(metacool)))
+    assert (hosts.min_share, hosts.min_contigs) == (mth.MIN_SHARE, mth.MIN_CONTIGS)
+    pd.testing.assert_frame_equal(hosts.pairs, PAIRS)
+
+
+def test_an_edit_of_metacooler_drops_the_hosts(host_run, tmp_path, run_cli, logged):
+    """An edit of metacooler that moves a contig to another genome drops the link
+    set of the hosts, with a warning that names metator host: the map then
+    holds no hosts, though it keeps the host entry (see
+    metator.metacool.holds_hosts). One that only renumbers the MGE clusters
+    and the genomes keeps them: a map whose genomes are in another order."""
+    metacool, out, _ = host_run
+    run_cli("host", metacool, "--inplace", "-o", out)
+    mc = metacooler.MetaCooler(str(metacool))
+    final = dict(zip(mc.contigs["name"], mc.genomes["name"].to_numpy()[mc.contigs["genome_id"].to_numpy()], strict=True))
+    moved = tmp_path / "moved.metacool"
+    with mtmc._metacooler_logging():
+        metacooler.reassign(str(metacool), {**final, "G1a": "semibin_2"}, str(moved))
+    assert not mtmc.holds_hosts(metacooler.MetaCooler(str(moved)))
+    assert mtmc.host_entry(metacooler.MetaCooler(str(moved))) is None
+    assert "host" in metacooler.MetaCooler(str(moved)).metadata["metator"]
+    dropped = [message for level, message in logged() if level == "WARNING" and message.startswith("Dropped the link set")]
+    assert len(dropped) == 1 and "'mge_hosts'" in dropped[0] and "(metator host)" in dropped[0]
+    # The same genomes, in another order: the hosts are kept, renumbered.
+    renamed = tmp_path / "reordered.metacool"
+    metacooler.reassign(str(metacool), final, str(renamed), layout="genome-then-length")
+    hosts, _, _ = _stored(renamed)
+    pd.testing.assert_frame_equal(hosts.pairs, PAIRS)
+
+
+def test_hosts_that_no_longer_match_the_map_are_refused(host_run, run_cli):
+    """A link set of the hosts that a program which does not know link sets kept
+    as it was while it moved the MGE clusters or the genomes that it links no
+    longer names them: reading it is refused, with what to do."""
+    import h5py
+
+    metacool, out, _ = host_run
+    run_cli("host", metacool, "--inplace", "-o", out)
+    with h5py.File(metacool, "r+") as handle:
+        node = handle[f"links/{mtmc.HOST_LINKS}"]
+        digests = json.loads(node.attrs["digests"])
+        node.attrs["digests"] = json.dumps({end: "0" * len(digest) for end, digest in digests.items()})
+    with pytest.raises(mtmc.MetacoolError, match=r"Cannot read the hosts of the MGE clusters of .*drop_links"):
+        mth.stored_hosts(str(metacool), metacooler.MetaCooler(str(metacool)))

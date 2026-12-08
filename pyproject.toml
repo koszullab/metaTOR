@@ -63,7 +63,10 @@ dependencies = [
     # at 1001 bp), 0.5.1, with which a map updated in place no longer grows
     # (0.4.0 and 0.5.0 kept every run's history in it, about 2 KB a run),
     # and 0.6.0, whose compute_dendrograms the pipeline's step dendrogram
-    # calls. The bioconda recipe of metaTOR, which the docs recommend, must
+    # calls. metator host also needs the link sets of a map (write_links,
+    # drop_links, MetaCooler.links), which no release has yet: the floor
+    # becomes the release that brings them ([tool.uv.sources] below until
+    # then). The bioconda recipe of metaTOR, which the docs recommend, must
     # require metacooler>=0.6.0 too, pysam, pyrodigal and pyhmmer, and drop
     # hicstuff, pypairix, pyfastx, prodigal and hmmer: metacooler must be on
     # bioconda or conda-forge first (submit its recipe if it is not), or the
@@ -146,6 +149,13 @@ exclude = [
 [tool.uv]
 # uv notices a new version in src/metator/version.py (CONVENTIONS.md § 2).
 cache-keys = [{ file = "pyproject.toml" }, { file = "src/metator/version.py" }]
+
+[tool.uv.sources]
+# metator host stores the hosts of the MGE clusters as a link set of the map
+# (metacooler.write_links, MetaCooler.links), which no release of metacooler
+# has yet: the branch that adds them, until the release that brings them,
+# when it becomes the floor of metacooler above and this entry goes.
+metacooler = { git = "https://github.com/js2264/metacooler", branch = "js/wizardly-galileo-njlga9" }
 
 [tool.ruff]
 line-length = 130
