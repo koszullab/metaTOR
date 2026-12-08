@@ -35,12 +35,13 @@ dendrogram) are the trees that it holds, and how metacooler computed them:
 the step records no entry of its own, and metacooler drops the trees when an
 edit regroups the contigs, so their presence is what says that the step ran
 on the map as it is. The scaffolds of the MAGs (metator scaffold, the step
-scaffold of pipeline) are those that the map holds: the columns of its table
-of the MAGs that the step stores (metator.metacool.SCAFFOLD_GENOME_COLUMNS),
-and the run, under its scaffold entry. metacooler drops the columns when an
-edit changes what they were found from (the binning, the contacts: see
-metator.metacool.SCAFFOLD_DEPENDS_ON), and the entry alone of a map of
-MAGs is that of the map as it was: no step of the map any more.
+scaffold of pipeline) are those that the map holds: its /scaffolds group, the
+scaffolds of each MAG and its status, as metacooler reads them
+(MetaCooler.scaffolds), and the run, under its scaffold entry. metacooler
+drops the scaffolds of a MAG when an edit changes its contigs, and all of
+them when one changes the contacts they were found from (see
+metator.metacool.SCAFFOLD_DEPENDS_ON): the entry of a map without the group
+is that of the map as it was, no step of the map any more.
 """
 
 import itertools
@@ -307,8 +308,9 @@ def collect(metacool, mc, layout, stored):
     if hosts is None:
         entries.pop(mtmc.HOST_ENTRY, None)
     # So does a scaffold entry of scaffolds that the map does not hold: that
-    # of a map of MAGs whose columns an edit of metacooler dropped as it
-    # changed what they were found from (see metator.metacool.holds_scaffolds).
+    # of a map whose scaffolds an edit of metacooler dropped as it changed
+    # what they were found from, or another tool replaced (see
+    # metator.metacool.holds_scaffolds).
     if not mtmc.holds_scaffolds(mc):
         entries.pop(mtmc.SCAFFOLD_ENTRY, None)
     # The dendrograms that the map holds, and how metacooler computed them
@@ -485,12 +487,14 @@ def collect(metacool, mc, layout, stored):
     report.sections["clusters"] = counted
 
     # The MAGs: the genomes of the map but the MGE genomes, with the values of
-    # their validation, and the MGE clusters that they host.
+    # their validation, the MGE clusters that they host, and their scaffolds.
     genomes = mc.genomes.set_index(mc.genomes["name"].astype(str))
     hosted = {} if hosts is None else hosts.mges_of()
+    scaffolded = _scaffolds_of_mags(mc)
     mag_rows = []
     for name in mags:
         row = genomes.loc[name]
+        scaffolds = scaffolded.get(name, {})
         completeness, redundancy = _number(row.get("Weighted completeness")), _number(row.get("Weighted redundancy"))
         mag_rows.append(
             {
@@ -510,11 +514,11 @@ def collect(metacool, mc, layout, stored):
                 "mges": ",".join(hosted.get(name, [])) or None,
                 # Its scaffolds: none for a MAG that metator scaffold skipped,
                 # or that refine stopped on, but its status.
-                "scaffold_status": _text(row.get("scaffold_status")),
-                "scaffolds": _number(row.get("scaffolds")),
-                "scaffold_n50_bp": _number(row.get("scaffold_N50")),
-                "largest_scaffold_bp": _number(row.get("largest_scaffold")),
-                "circular_scaffolds": _number(row.get("circular_scaffolds")),
+                "scaffold_status": _text(scaffolds.get("status")),
+                "scaffolds": scaffolds.get("scaffolds"),
+                "scaffold_n50_bp": scaffolds.get("n50"),
+                "largest_scaffold_bp": scaffolds.get("largest"),
+                "circular_scaffolds": scaffolds.get("circular"),
             }
         )
     order = {label: position for position, label in enumerate(QUALITIES)}
@@ -599,6 +603,29 @@ def collect(metacool, mc, layout, stored):
 def _text(value):
     """A text of the map: None for a missing or an empty one."""
     return value if isinstance(value, str) and value.strip() else None
+
+
+def _scaffolds_of_mags(mc):
+    """The scaffolds of each genome of the map mc, by name, as metacooler reads
+    them (MetaCooler.scaffolds): its status of metator scaffold (status), and
+    the number of its scaffolds, their N50, the largest and the circular ones
+    (scaffolds, n50, largest, circular), as numbers; these none for a genome
+    without scaffolds (one that the step skipped, or that refine stopped on).
+    Empty for a map without the scaffolds of metator scaffold (see
+    metator.metacool.holds_scaffolds): another tool's are not the step's."""
+    held = mc.scaffolds
+    if held is None or not mtmc.holds_scaffolds(mc):
+        return {}
+    table = held.genomes
+    status = table["status"] if "status" in table else pd.Series(None, index=table.index, dtype=object)
+    of = {}
+    for name, n, n50, largest, circular, told in zip(
+        table["genome"].astype(str), table["n_scaffolds"], table["n50"], table["largest"], table["n_circular"], status,
+        strict=True,
+    ):  # fmt: skip
+        numbers = {"scaffolds": n, "n50": n50, "largest": largest, "circular": circular} if n else {}
+        of[name] = {"status": told, **{key: _number(value) for key, value in numbers.items()}}
+    return of
 
 
 def _scaffolds_section(mags):

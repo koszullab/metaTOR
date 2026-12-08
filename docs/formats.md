@@ -467,54 +467,73 @@ metator_00003_00000	9	63110	8417					skipped	no contig of 15,000 bp or more, whi
 
 ### In the map of the clusters
 
-The step stores the scaffolds in the map of the clusters, which keeps its
-order: what each contig of a MAG scaffolded is in them, in three columns of
-its contigs table, missing for every other contig (those of `__unbinned__`,
-of the MGE genomes, of a MAG skipped or failed):
+The step stores the scaffolds in the map of the clusters, in its
+[`/scaffolds` group](https://js2264.github.io/metacooler/format/#scaffolds),
+with metacooler, as a tool stores the scaffolds of the genomes of a map: each
+scaffold of a MAG scaffolded, `<MAG>_scaffold_<n>`, as `<MAG>.fa` names it,
+the pieces of its contigs in order, each oriented as refine oriented it,
+the junction before each piece that follows a piece of another contig, and
+whether refine closed it into a circle; and the status of each MAG, and why
+it was skipped or failed (`status` and `reason`, as in `scaffolds.txt`). The
+map keeps its order and its tables. metacooler reads them back
+(`MetaCooler.scaffolds`), and computes the rest: where each contig of a MAG
+scaffolded is in them (`contigs`),
 
 | Column | What it holds |
 |---|---|
-| `scaffold` | The scaffold of the contig, `<MAG>_scaffold_<n>`, as `<MAG>.fa` names it |
-| `scaffold_rank` | Its place among the contigs of its MAG, from 1, in the order of the scaffolds, then of the contigs in each, as `<MAG>.info_frags.txt` lists them; a contig in two pieces, cut at the origin of a circular chromosome, has the place of its first one |
-| `scaffold_orientation` | `1` where the scaffold holds it as the assembly does, `-1` reverse-complemented |
+| `contig`, `genome` | The contig, and its MAG |
+| `scaffold` | Its scaffold, `<MAG>_scaffold_<n>` |
+| `rank` | Its place among the contigs of its MAG, from 1, in the order of the scaffolds, then of the contigs in each, as `<MAG>.info_frags.txt` lists them; a contig in two pieces, cut at the origin of a circular chromosome, has the place of its first one |
+| `orientation` | `1` where the scaffold holds it as the assembly does, `-1` reverse-complemented |
 
-```text
-name	scaffold	scaffold_rank	scaffold_orientation
-NODE_12	metator_00001_00000_scaffold_1	1	1
-NODE_7	metator_00001_00000_scaffold_1	2	-1
-NODE_31	metator_00001_00000_scaffold_2	3	1
+and, for each MAG (`genomes`), its scaffolds (`n_scaffolds`), their length,
+N50 and the longest (`n50`, `largest`, junctions included, as
+`scaffolds.txt` counts them), the circular ones (`n_circular`), then its
+`status` and `reason`.
+
+```python
+import metacooler
+
+scaffolds = metacooler.MetaCooler("binning/sample.metacool").scaffolds
+scaffolds.contigs  # contig, genome, scaffold, rank, orientation
+scaffolds.genomes  # genome, n_scaffolds, length, n50, largest, n_circular, status, reason
 ```
 
-A viewer orders the contigs of each genome by `scaffold_rank` to draw the map
-in the order of the scaffolds, without a new map: chromosomix's *map by
-scaffolds* does. Its genomes table has, for each MAG, the columns of the
-genomes table of [the map of the scaffolds](#the-map-of-the-scaffolds)
-(`scaffolds`, `scaffold_N50`, `largest_scaffold`, `circular_scaffolds`,
-`scaffold_status`), empty for the other genomes. The entry `metator` →
-`scaffold` of its metadata records the run, as the entries of the other steps
-do (`version`, `command`, `parameters`), how the scaffolds were made
-(`instagraal`, `contacts`, `enzyme`, `junction`, `binsize`, as the map of the
-scaffolds records them), and the binning that they are of,
-`assignment_digest`: the digest of the genome of each contig, as the entry
-`markers` records it (see [Marker genes of the contigs](#marker-genes-of-the-contigs)).
+```text
+contig	genome	scaffold	rank	orientation
+NODE_12	metator_00001_00000	metator_00001_00000_scaffold_1	1	1
+NODE_7	metator_00001_00000	metator_00001_00000_scaffold_1	2	-1
+NODE_31	metator_00001_00000	metator_00001_00000_scaffold_2	3	1
+```
 
-A run of `scaffold` replaces those of an earlier one. The scaffolds of a MAG
-are of its contigs as they were: a later run that regroups the contigs into
-other genomes (`validation`; `mge`, when it makes MGE genomes or undoes them)
-drops the columns and the entry, with a warning, and `metator scaffold` finds
-them again; every other run keeps them.
+A viewer orders the contigs of each genome by `rank` to draw the map in the
+order of the scaffolds, without a new map. `metacooler dump -t scaffolds`
+and `-t pieces` print them, and `metacooler scaffolds export` writes them as
+AGP, or as FASTA from the assembly. The group records the tool that finds
+them, `metator scaffold`, and its version, and what they were found from: the
+contigs of each MAG and the contacts (`depends_on`: `genome_id`, `pixels`).
+The entry `metator` → `scaffold` of the metadata of the map records the run,
+as the entries of the other steps do (`version`, `command`, `parameters`),
+and how the scaffolds were made (`instagraal`, `contacts`, `enzyme`,
+`junction`, `binsize`, as the map of the scaffolds records them).
 
-The columns are [derived columns](https://js2264.github.io/metacooler/format/#derived-columns)
-of the map, for metacooler too: each records what the scaffolds were found
-from, the binning (`genome_id`) and the contacts (`pixels`), and the tool that
-finds them again, `metator scaffold`. So an edit of metacooler that changes
-one of them drops the columns, with a warning that names it: `metacooler
-reassign` once a contig changes genome (and, given a `--genomes` table, the
-columns of the genomes table, whose values it replaces), `metacooler merge`,
-whose summed contacts are other contacts. It leaves the entry, which then
-records the run of a map that holds no scaffolds any more: metaTOR reads the
-scaffolds of a map of MAGs from its columns (a run on a map of no MAG stores
-the entry alone), and `report` leaves the step out.
+A run of `scaffold` replaces those of an earlier one, or those that another
+tool stored (`metacooler scaffolds add`, from an AGP file), and says so before
+any work when it updates the map in place; `report` reports those of `metator
+scaffold` alone. The scaffolds of a MAG are of its contigs as they were:
+metacooler keeps them, and its status, through every edit that keeps its
+contigs together in one genome, whatever its name, and drops those of a MAG
+that loses or gains a contig, with a warning that names it and `metator
+scaffold`, which finds them again. So a later run that regroups the contigs
+(`validation`; `mge`, when it makes MGE genomes or undoes them), as
+`metacooler reassign`, keeps those of the MAGs it leaves alone (a `pipeline`
+run, which finds them again in its step `scaffold`, says nothing); an edit
+that changes the contacts drops them all (`metacooler merge`, whose summed
+contacts are other contacts). A run of metaTOR drops the entry with the last
+of them; an edit of metacooler leaves it, which then records the run of a map
+that holds no scaffolds any more, and `report` leaves the step out. A run on a
+map of no MAG stores a group of no scaffold, which metacooler drops once an
+edit makes a MAG.
 
 ### The map of the scaffolds
 

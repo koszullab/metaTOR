@@ -780,11 +780,11 @@ REPLACES_HOSTS = ("host", "partition", "validation", "pipeline")
 REPLACES_MARKERS = ("markers", "pipeline")
 
 # The runs that replace the scaffolds of the MAGs that a map holds: scaffold,
-# and the runs that replace its genomes, which the scaffolds are of
-# (validation, pipeline). mge drops them only when it regroups the contigs
-# into other genomes, which it finds once its clusters are made (see
+# and pipeline, whose step scaffold finds them in its clusters. validation and
+# mge drop those of the MAGs whose contigs they regroup only, which they find
+# once their clusters are made, and metacooler names them (see
 # metator.metacool.SCAFFOLD_ENTRY).
-REPLACES_SCAFFOLDS = ("scaffold", "validation", "pipeline")
+REPLACES_SCAFFOLDS = ("scaffold", "pipeline")
 
 
 def warn_of_what_is_replaced(command, metacool, rounds=None, inplace=False, keeps_markers=False):
@@ -802,8 +802,8 @@ def warn_of_what_is_replaced(command, metacool, rounds=None, inplace=False, keep
     too (see REPLACES_HOSTS), nor the marker genes of its contigs that metator
     markers stored in it, which markers and pipeline replace (see
     REPLACES_MARKERS), but pipeline --no-markers, which keeps them
-    (keeps_markers), nor the scaffolds of its MAGs that metator scaffold
-    stored in it, which scaffold, validation and pipeline replace (see
+    (keeps_markers), nor the scaffolds of its MAGs that metator scaffold, or
+    another tool, stored in it, which scaffold and pipeline replace (see
     REPLACES_SCAFFOLDS)."""
     clusters, steps, names = REPLACED_IN_PLACE[command]
     replaces_hosts = command in REPLACES_HOSTS or (command == "mge" and mtcl.MGE in (rounds or ()))
@@ -817,7 +817,7 @@ def warn_of_what_is_replaced(command, metacool, rounds=None, inplace=False, keep
             ]
             hosts = replaces_hosts and mtmc.holds_hosts(mc)
             markers = command in REPLACES_MARKERS and not keeps_markers and mtmc.holds_markers(mc)
-            scaffolds = command in REPLACES_SCAFFOLDS and mtmc.holds_scaffolds(mc)
+            scaffolds = mtmc.scaffolds_tool(mc) if command in REPLACES_SCAFFOLDS else None
     except mtmc.MetacoolError as error:
         logger.error(str(error))
         raise
@@ -831,7 +831,7 @@ def warn_of_what_is_replaced(command, metacool, rounds=None, inplace=False, keep
     if markers:
         held.append("the marker genes of its contigs (metator markers)")
     if scaffolds:
-        held.append("the scaffolds of its MAGs (metator scaffold)")
+        held.append(f"the scaffolds of its MAGs ({scaffolds})")
     if held:
         logger.warning(
             f"{metacool} holds {' and '.join(held)}, which this run replaces, in place: {write_elsewhere(inplace)} to "
@@ -3869,10 +3869,9 @@ def run_scaffold(
     two contigs joined; tmp_dir: the temporary directory of the run), which
     records the command line of the run; the reason it cannot is logged as an
     error, then raised. Then they are stored in the map of the run, outfile,
-    written from metacool: where each contig is in the scaffolds of its MAG,
-    and the scaffolds of each MAG, in place of those of an earlier run, and
-    the run under the scaffold entry of its metator metadata (see
-    metator.metacool.write_map); their tables go to tmp_dir."""
+    written from metacool: the scaffolds of each MAG, in place of those of an
+    earlier run, and the run under the scaffold entry of its metator metadata
+    (see metator.metacool.write_map)."""
     if planned is None:
         planned = open_input_map(metacool)
     try:
@@ -3895,29 +3894,21 @@ def run_scaffold(
         outfile,
         planned,
         "the map with the scaffolds of its MAGs",
-        scaffolds=mtsc.map_scaffolds(scaffolded, scaffold_entry(scaffolded, planned), tmp_dir),
+        scaffolds=mtsc.map_scaffolds(scaffolded, scaffold_entry(scaffolded)),
     )
     return scaffolded
 
 
-def scaffold_entry(scaffolded, planned):
+def scaffold_entry(scaffolded):
     """What a map records of the scaffold run that stores the scaffolds of its
     MAGs in it, under the scaffold entry of its metator metadata (see
     metator.metacool.write_map): the version of metaTOR, the command line and
-    the parameters of the run; how the scaffolds were made (see
+    the parameters of the run; and how the scaffolds were made (see
     metator.scaffold.Scaffolded: the version of instaGRAAL, where the contacts
-    came from, the enzymes of the library, the junction, the bins of refine);
-    and the binning that they are of, the digest of the genome of each contig
-    of the map as the run read it (planned; see
-    metator.metacool.assignment_digest), which a run that regroups the
-    contigs checks the binning of the map against (see
-    metator.metacool.write_map)."""
-    return {
-        "version": __version__,
-        **run_metadata(),
-        **scaffolded.settings,
-        mtmc.ASSIGNMENT_DIGEST: mtmc.assignment_digest(*mtmc.map_assignment(planned)),
-    }
+    came from, the enzymes of the library, the junction, the bins of refine).
+    metacooler keeps, with the scaffolds, which MAGs they are of (see
+    metator.metacool.SCAFFOLD_DEPENDS_ON)."""
+    return {"version": __version__, **run_metadata(), **scaffolded.settings}
 
 
 @cli.command(short_help="Order and orient the contigs of each MAG of a .metacool map into scaffolds, with instaGRAAL.")
@@ -3976,8 +3967,7 @@ def scaffold_entry(scaffolded, planned):
 @threads_option(help="Threads binning the pairs (--pairs).")
 @no_clean_up_option(
     help="Keep the temporary directory of the run, which the log names: the FASTA file and the contact map of each MAG "
-    "that refine read (mags/MAG.fa, contacts_MAG.cool), to run instagraal-refine on them with other parameters, and "
-    f"the tables of the scaffolds that the map stores ({mtmc.SCAFFOLD_CONTIGS_FILE}, {mtmc.SCAFFOLD_GENOMES_FILE})."
+    "that refine read (mags/MAG.fa, contacts_MAG.cool), to run instagraal-refine on them with other parameters."
 )
 @inplace_option(help=INPLACE_HELP)
 def scaffold(
@@ -4039,21 +4029,21 @@ def scaffold(
     dendrograms if the map has some.
 
     Last, the run stores the scaffolds in the map of the clusters, which keeps
-    its order: in its contigs table, for each contig of a scaffolded MAG, its
-    scaffold, its rank among the contigs of its MAG, from 1, in the order of
-    their scaffolds, and its orientation there, 1 as in the assembly, -1
-    reverse complemented (scaffold, scaffold_rank, scaffold_orientation), which
-    a viewer orders the contigs of each genome by (chromosomix's map by
-    scaffolds); in its genomes table, for each MAG, the columns of
-    scaffolds.txt (scaffolds, scaffold_N50, largest_scaffold,
-    circular_scaffolds, scaffold_status); and the run, how the scaffolds were
-    made and the binning that they are of, under the scaffold entry of the
-    metator metadata of the map; all in place of those of an earlier run. A
-    run that regroups the contigs into other genomes (validation, mge) drops
-    them, with a warning. The run writes the map to the output directory,
-    under the name of MAP, which it leaves as it was (--inplace updates MAP in
-    place, and so does a run in the directory of MAP), and locks it while it
-    works.
+    its order, in its /scaffolds group (metacooler's): the parts of the
+    contigs of each scaffold, in order, each oriented, the junctions between
+    them, the circular scaffolds and the status of each MAG (scaffolded,
+    skipped or failed, and why), from which metacooler reads back where each
+    contig is in the scaffolds of its MAG and its rank among its contigs,
+    which a viewer orders the contigs of each genome by, and the scaffolds of
+    each MAG, their N50, the largest and the circular ones (metacooler dump
+    -t scaffolds, metacooler scaffolds export writes them as AGP); and the
+    run, how the scaffolds were made, under the scaffold entry of the metator
+    metadata of the map; all in place of those of an earlier run. A run that
+    regroups the contigs (validation, mge) keeps the scaffolds of each MAG
+    whose contigs it keeps, and drops the others, with a warning. The run
+    writes the map to the output directory, under the name of MAP, which it
+    leaves as it was (--inplace updates MAP in place, and so does a run in the
+    directory of MAP), and locks it while it works.
 
     [cyan]metator pipeline[/] runs this step before its step export, whenever
     it can scaffold (--no-scaffold leaves it out).

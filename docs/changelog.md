@@ -164,23 +164,30 @@ tools](other-tools.md) says what replaces each removed command. Below,
   it falls on the scaffolds (or else those of the map, each bin where its
   middle falls), its genomes those of the map, with their scaffolds, and
   their dendrograms. Last, it stores the scaffolds in the map of the
-  clusters, which keeps its order: for each contig of a MAG scaffolded, its
-  scaffold, its rank among the contigs of its MAG in the order of their
-  scaffolds and its orientation there (`scaffold`, `scaffold_rank`,
-  `scaffold_orientation`), which chromosomix orders the contigs of each
-  genome by; for each MAG, the columns of `scaffolds.txt`; and the run, under
-  `metator` → `scaffold`, with the binning that the scaffolds are of. It
-  writes that map as the steps do, to the output directory or in place
-  (`--inplace`), and replaces the scaffolds of an earlier run; a later run
-  that regroups the contigs into other genomes (`validation`, `mge`) drops
-  them, with a warning. `pipeline` runs it by default, before `export`
+  clusters, in its `/scaffolds` group, with metacooler: the pieces of the
+  contigs of each scaffold, in order and oriented, the junctions, the
+  circular scaffolds, and the status of each MAG; and the run, under
+  `metator` → `scaffold`. The map keeps its order and its tables. metacooler
+  reads them back (`MetaCooler.scaffolds`: each contig's scaffold, its rank
+  among the contigs of its MAG in the order of their scaffolds, which a
+  viewer orders the contigs of each genome by, and its orientation there;
+  each MAG's scaffolds, their N50, its status), and writes them as AGP or
+  FASTA (`metacooler scaffolds export`). It writes that map as the steps do,
+  to the output directory or in place (`--inplace`), and replaces the
+  scaffolds of an earlier run. The scaffolds of a MAG are of its contigs: a
+  later run that regroups the contigs (`validation`, `mge`), as `metacooler
+  reassign`, keeps those of each MAG whose contigs stay together, and
+  metacooler drops the others, with a warning that names them and `metator
+  scaffold`; `metacooler merge`, whose summed contacts are other contacts,
+  drops them all. `pipeline` runs it by default, before `export`
   (`[6/7] scaffold`), and stores them in the map of its clusters: a run that
   cannot scaffold, from a map of one bin per contig or without instaGRAAL's
   refine, has no step `scaffold`, and its log says why; `--scaffold` refuses
   such a run before any work, and `--no-scaffold` leaves the step out.
   metaTOR depends on instaGRAAL 0.3.0, the first release with refine, which
   `pip install metator` installs. See [Scaffolds](formats.md#scaffolds).
-  ([#112](https://github.com/koszullab/metaTOR/pull/112), [#113](https://github.com/koszullab/metaTOR/pull/113))
+  ([#112](https://github.com/koszullab/metaTOR/pull/112), [#113](https://github.com/koszullab/metaTOR/pull/113),
+  [#117](https://github.com/koszullab/metaTOR/pull/117))
 - **`metator markers MAP -a ASSEMBLY`** finds miComplete's marker genes on
   each contig, as miComplete finds them in its genome (pyrodigal trained on
   the contigs of the genome in map order, pyhmmer with miComplete's
@@ -283,7 +290,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   `metator.validation.contaminated_bins`; `metator.partition.iterate`, and
   `progress` on its iteration functions; `metator.log.duration`;
   `metator.scaffold` (`scaffold`, `contact_maps`, `restriction_fragments`,
-  `resolves_contigs`, `scaffold_map`, `sequence_pieces`, `contig_places`,
+  `resolves_contigs`, `scaffold_map`, `sequence_pieces`, `junctions`,
   `map_scaffolds`...);
   `metator.inputs.library_pairs`.
 - The documentation page [The end-to-end pipeline](end-to-end.md): from the
@@ -327,21 +334,10 @@ tools](other-tools.md) says what replaces each removed command. Below,
   clusters, 0.5.1 keeps a map updated in place from growing (see Fixed), and
   0.6.0 computes the dendrograms that `pipeline` stores (see Added). A gzip
   assembly is decompressed once per run. `host` stores its hosts as a link
-  set of the map, and `scaffold` its columns as derived columns, which no
-  release of metacooler has yet: metaTOR takes metacooler from the branch
-  that adds them until the release that brings them, which then becomes the
-  floor. ([#117](https://github.com/koszullab/metaTOR/pull/117))
-- **The columns of the scaffolds are derived columns of the map**, as
-  metacooler declares what a tool computes from a map: each records that it
-  was found from the binning and the contacts (`depends_on` `genome_id`,
-  `pixels`), and that `metator scaffold` finds it again. So an edit of
-  metacooler that changes one of those drops them, with a warning that names
-  `metator scaffold`: `metacooler reassign` once a contig changes genome,
-  `metacooler merge`. A map whose scaffolds an edit dropped holds none,
-  whatever its `scaffold` entry, and `report` leaves the step out. A run of
-  metaTOR that regroups the contigs keeps saying it once, in its own words.
-  See [Scaffolds in the map of the clusters](formats.md#in-the-map-of-the-clusters).
-  ([#117](https://github.com/koszullab/metaTOR/pull/117))
+  set of the map, and `scaffold` its scaffolds as a group of the map
+  (`/scaffolds`), which no release of metacooler has yet: metaTOR takes
+  metacooler from the branch that adds them until the release that brings
+  them, which then becomes the floor. ([#117](https://github.com/koszullab/metaTOR/pull/117))
 - Numbers read back from the tables are exact, under pandas 2 and 3.
 - The partition computes core-cluster distances in threads, not processes.
 - Python warnings are shown and logged. The cool files of the MAGs whose

@@ -639,19 +639,22 @@ metator scaffold [OPTIONS] MAP
   columns and those of `scaffolds.txt`, and their dendrograms when the map has
   some (see [The map of the scaffolds](formats.md#the-map-of-the-scaffolds)).
   It records the command line. A run that scaffolds no MAG writes none.
-- **Stores** the scaffolds in the map of the clusters, which keeps its order
-  (see [In the map of the clusters](formats.md#in-the-map-of-the-clusters)):
-  for each contig of a MAG scaffolded, its scaffold, its rank among the
-  contigs of its MAG in the order of their scaffolds, and its orientation
-  there (`scaffold`, `scaffold_rank`, `scaffold_orientation`), which a viewer
-  can order the contigs of each genome by, as chromosomix does; for each MAG,
-  the columns of `scaffolds.txt`; and the run, under `metator` → `scaffold`
-  of its metadata. Those of an earlier run are replaced; a later run that
-  regroups the contigs into other genomes (`validation`, `mge`) drops them,
-  with a warning. The columns are derived columns of the map, found from its
-  binning and its contacts: an edit of metacooler that changes either
-  (`metacooler reassign`, `metacooler merge`) drops them too, and names
-  `metator scaffold`. The run writes its map as [the steps](#conventions) do:
+- **Stores** the scaffolds in the map of the clusters, in its `/scaffolds`
+  group, with metacooler (see
+  [In the map of the clusters](formats.md#in-the-map-of-the-clusters)): the
+  pieces of the contigs of each scaffold, in order and oriented, the
+  junctions, the circular scaffolds and the status of each MAG; and the run,
+  under `metator` → `scaffold` of its metadata. The map keeps its order and
+  its tables. metacooler reads them back (`MetaCooler.scaffolds`): for each
+  contig of a MAG scaffolded, its scaffold, its rank among the contigs of its
+  MAG in the order of their scaffolds, which a viewer orders the contigs of
+  each genome by, and its orientation there; for each MAG, its scaffolds,
+  their N50, its status. Those of an earlier run are replaced. A later run
+  that regroups the contigs (`validation`, `mge`), as `metacooler reassign`,
+  keeps those of each MAG whose contigs stay together; metacooler drops the
+  others, with a warning that names them and `metator scaffold`, and
+  `metacooler merge`, whose summed contacts are other contacts, drops them
+  all. The run writes its map as [the steps](#conventions) do:
   `<name>.metacool` in the output directory, or `MAP` itself with
   `--inplace`, or when the output directory holds it.
 - **instaGRAAL** 0.3.0 or later, the first with refine, is a dependency of
@@ -670,7 +673,7 @@ metator scaffold [OPTIONS] MAP
 | `-F, --force` | off | Replace the map and the `scaffolds/` of an earlier run. |
 | `-T, --tmpdir` | `./tmp` | Temporary directory: the FASTA file of the contigs of each MAG and its contact map, which refine reads, and, with `--pairs`, the map of the contigs they are taken from (in restriction fragments with the enzymes of the library, else at 5 kb); then the cool file and the tables that the map of the scaffolds is made from, and, with `--pairs`, the map of the contigs that its contacts are counted in. |
 | `-t, --threads` | `1` | Threads binning the pairs. |
-| `-N, --no-clean-up` | off | Keep the temporary directory: `mags/<MAG>.fa` and `contacts_<MAG>.cool`, to run `instagraal-refine` on them with other parameters, and the tables of the scaffolds that the map stores (`contig_scaffolds.txt`, `mag_scaffolds.txt`). |
+| `-N, --no-clean-up` | off | Keep the temporary directory: `mags/<MAG>.fa` and `contacts_<MAG>.cool`, to run `instagraal-refine` on them with other parameters. |
 | `--inplace` | off | Store the scaffolds in `MAP` itself; refused for a collection entry. |
 
 ```bash

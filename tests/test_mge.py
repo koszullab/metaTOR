@@ -1292,10 +1292,9 @@ def test_mge_undoes_the_mge_genomes_made_by_hand(hosted_run, tmp_path, run_cli):
 
 def test_mge_reassign_again_keeps_the_scaffolds(hosted_run, run_cli, logged):
     """Scaffolds found on the genomes that mge --reassign made are of the
-    binning that the same run makes again: the run keeps them, the columns of
-    their MAGs still declared derived (metacooler reassign does not carry
-    them, as the genomes take the values of its table: the run stores them
-    again), without a word of metacooler about them."""
+    binning that the same run makes again: the run keeps them, as metacooler
+    keeps those of each genome whose contigs stay together, without a word of
+    metacooler about them."""
     import metacooler
 
     import metator.metacool as mtmc
@@ -1305,25 +1304,22 @@ def test_mge_reassign_again_keeps_the_scaffolds(hosted_run, run_cli, logged):
     mc = metacooler.MetaCooler(str(metacool))
     held = _assignment(mc)
     genomes = [name for name in mc.genomes["name"].astype(str) if name != mtmc.UNBINNED_GENOME]
+    lengths = dict(zip(mc.contigs["name"].astype(str), mc.contigs["length"], strict=True))
     names = [name for name, genome in held.items() if genome == genomes[0]]
-    places = pd.DataFrame(
-        [(name, f"{genomes[0]}_scaffold_{rank}", rank, 1) for rank, name in enumerate(names, 1)],
-        columns=["Name", *mtmc.SCAFFOLD_CONTIG_COLUMNS],
+    pieces = pd.DataFrame(
+        [(f"{genomes[0]}_scaffold_{rank}", name, 0, int(lengths[name]), 1, 0) for rank, name in enumerate(names, 1)],
+        columns=["scaffold", "contig", "start", "end", "orientation", "gap"],
     )
-    table = pd.DataFrame(
-        [(genome, 1, 1_000, 1_000, 0, "scaffolded") for genome in genomes],
-        columns=["genome", *mtmc.SCAFFOLD_GENOME_COLUMNS],
-    )
-    entry = {"version": "test", mtmc.ASSIGNMENT_DIGEST: mtmc.assignment_digest(*mtmc.map_assignment(mc))}
-    mtmc.write_map(str(metacool), str(metacool), scaffolds=mtmc.Scaffolds(places, table, entry), force=True)
-    stored = metacooler.MetaCooler(str(metacool))
-    declared, values = stored.derived_columns, _values(stored)[list(mtmc.SCAFFOLD_GENOME_COLUMNS)]
-    assert len(declared) == len(mtmc.SCAFFOLD_CONTIG_COLUMNS) + len(mtmc.SCAFFOLD_GENOME_COLUMNS)
+    table = pd.DataFrame([(genome, "scaffolded", "") for genome in genomes], columns=["genome", "status", "reason"])
+    scaffolds = mtmc.Scaffolds(pieces, [], table, {"version": "test"})
+    mtmc.write_map(str(metacool), str(metacool), scaffolds=scaffolds, force=True)
+    stored = metacooler.MetaCooler(str(metacool)).scaffolds
+    assert stored is not None and len(stored.pieces) == len(names)
     run_cli("mge", metacool, *args, "--reassign", "--inplace", "-F")
     after = metacooler.MetaCooler(str(metacool))
-    assert _assignment(after) == held and mtmc.holds_scaffolds(after)
-    assert after.derived_columns == declared
-    pd.testing.assert_frame_equal(_values(after)[list(mtmc.SCAFFOLD_GENOME_COLUMNS)], values)
+    assert _assignment(after) == held and after.scaffolds is not None
+    pd.testing.assert_frame_equal(after.scaffolds.pieces, stored.pieces)
+    pd.testing.assert_frame_equal(after.scaffolds.genomes, stored.genomes)
     assert not [message for level, message in logged() if level == "WARNING" and "scaffold" in message]
 
 

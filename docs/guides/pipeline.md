@@ -236,13 +236,21 @@ metacooler show binning/scaffolds/sample.scaffolds.metacool --genomes metator_00
 ```
 
 Last, the step stores the scaffolds in the map of the clusters,
-`sample.metacool`, which keeps its order: for each contig of a MAG
-scaffolded, its scaffold, its rank among the contigs of its MAG in the order
-of their scaffolds, and its orientation there; for each MAG, the columns of
-`scaffolds.txt` (see
-[In the map of the clusters](../formats.md#in-the-map-of-the-clusters)).
-chromosomix orders the contigs of each genome by their rank (*map by
-scaffolds*), to read the map of the clusters in the order of the scaffolds.
+`sample.metacool`, in its `/scaffolds` group, with metacooler; the map keeps
+its order. metacooler reads them back: for each contig of a MAG scaffolded,
+its scaffold, its rank among the contigs of its MAG in the order of their
+scaffolds, and its orientation there; for each MAG, its scaffolds, their N50,
+and its status (see
+[In the map of the clusters](../formats.md#in-the-map-of-the-clusters)). A
+viewer orders the contigs of each genome by their rank, to read the map of
+the clusters in the order of the scaffolds, and `metacooler scaffolds export`
+writes them as AGP:
+
+```python
+import metacooler
+
+metacooler.MetaCooler("binning/sample.metacool").scaffolds.contigs  # contig, genome, scaffold, rank, orientation
+```
 
 instaGRAAL 0.3.0 or later, the first with refine, is a dependency of
 metaTOR, which `pip install metator` installs. In an environment without it,

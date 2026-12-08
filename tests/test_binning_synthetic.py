@@ -1120,8 +1120,8 @@ def test_pipeline_from_pairs_or_bam_files(metagenome, metagenome_inputs, tmp_pat
     the map of those pairs, as metacooler create pairs makes it: the same bins,
     contacts, contigs, clusters and contact statistics. And, by default, the
     step scaffold, before export, from those pairs, with instaGRAAL's refine:
-    its scaffolds/, and the columns of the scaffolds of the MAGs in the map,
-    which the run from the map of one bin per contig cannot give. The map
+    its scaffolds/, and the scaffolds of the MAGs in the map, which the run
+    from the map of one bin per contig cannot give. The map
     that the run makes records the enzymes of --enzyme, as hicstuff records
     them, and so does the map of its clusters."""
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
@@ -1163,9 +1163,10 @@ def test_pipeline_from_pairs_or_bam_files(metagenome, metagenome_inputs, tmp_pat
         for table in ["bins", "pixels", "chroms"]:
             pd.testing.assert_frame_equal(getattr(clr, table)()[:], getattr(ref, table)()[:])
         mc, ref_mc = metacooler.MetaCooler(str(written)), metacooler.MetaCooler(str(expected))
-        scaffolded = list(mtmc.SCAFFOLD_GENOME_COLUMNS)
-        assert not set(scaffolded) & set(ref_mc.genomes.columns) and mc.genomes.scaffold_status.notna().any()
-        pd.testing.assert_frame_equal(mc.genomes.drop(columns=scaffolded), ref_mc.genomes)
+        # The scaffolds of its step scaffold, which the run from the map has
+        # not: in their group, not the genomes table.
+        assert mc.scaffolds is not None and len(mc.scaffolds.genomes) and ref_mc.scaffolds is None
+        pd.testing.assert_frame_equal(mc.genomes, ref_mc.genomes)
         assert mc.cluster_rounds == ref_mc.cluster_rounds
         pd.testing.assert_frame_equal(mc.clusters, ref_mc.clusters)
         assert clr.info["metadata"]["qc"] == ref.info["metadata"]["qc"]
