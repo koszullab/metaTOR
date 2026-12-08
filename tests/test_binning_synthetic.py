@@ -1119,7 +1119,7 @@ def test_pipeline_from_pairs_or_bam_files(metagenome, metagenome_inputs, tmp_pat
     gives the clusters, the tables and the map of the clusters of a run from
     the map of those pairs, as metacooler create pairs makes it: the same bins,
     contacts, contigs, clusters and contact statistics. And, by default, the
-    step scaffold, before export, from those pairs, with instaGRAAL's refine:
+    step scaffolds, before export, from those pairs, with instaGRAAL's refine:
     its scaffolds/, and the scaffolds of the MAGs in the map, which the run
     from the map of one bin per contig cannot give. The map
     that the run makes records the enzymes of --enzyme, as hicstuff records
@@ -1163,7 +1163,7 @@ def test_pipeline_from_pairs_or_bam_files(metagenome, metagenome_inputs, tmp_pat
         for table in ["bins", "pixels", "chroms"]:
             pd.testing.assert_frame_equal(getattr(clr, table)()[:], getattr(ref, table)()[:])
         mc, ref_mc = metacooler.MetaCooler(str(written)), metacooler.MetaCooler(str(expected))
-        # The scaffolds of its step scaffold, which the run from the map has
+        # The scaffolds of its step scaffolds, which the run from the map has
         # not: in their group, not the genomes table.
         assert mc.scaffolds is not None and len(mc.scaffolds.genomes) and ref_mc.scaffolds is None
         pd.testing.assert_frame_equal(mc.genomes, ref_mc.genomes)
@@ -1195,7 +1195,7 @@ def test_pipeline_from_pairs_or_bam_files(metagenome, metagenome_inputs, tmp_pat
             "[4/8] validation: miComplete checks the clusters, and the contaminated ones are partitioned again",
             "[5/8] markers: the marker genes of the contigs, as miComplete finds them in their clusters",
             "[6/8] dendrogram: the genomes and the contigs of each genome, clustered hierarchically",
-            "[7/8] scaffold: the contigs of each MAG ordered and oriented into scaffolds by instaGRAAL",
+            "[7/8] scaffolds: the contigs of each MAG ordered and oriented into scaffolds by instaGRAAL",
             "[8/8] export: the outputs of the run, from its map",
         ]
         # Without --mges, the run has no steps mge and host, and says so.

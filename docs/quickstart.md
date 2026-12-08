@@ -92,7 +92,7 @@ INFO :: Other clusters: 24	Total Size: 720373
 INFO :: [4/7] markers: the marker genes of the contigs, as miComplete finds them in their clusters
 ...
 INFO :: [5/7] dendrogram: the genomes and the contigs of each genome, clustered hierarchically
-INFO :: [6/7] scaffold: the contigs of each MAG ordered and oriented into scaffolds by instaGRAAL
+INFO :: [6/7] scaffolds: the contigs of each MAG ordered and oriented into scaffolds by instaGRAAL
 ...
 WARNING :: 1 MAG(s) failed, refine stopped: Not enough contacts inside contigs to measure how contacts decay with distance: metator_00001_00000.
 INFO :: 23 MAG(s) skipped, no contig of 15,000 bp or more, which refine joins: metator_00004_00000, metator_00005_00000, metator_00006_00000, metator_00007_00000, metator_00008_00000, ... (+18 more).

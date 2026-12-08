@@ -105,7 +105,7 @@ enzyme), of MNase or DNase, of hicstuff 4.1.0 or earlier, that metacooler
 makes, or that metaTOR makes from pairs or BAM files without `--enzyme`, has
 no such key: a run from it reads the `Restriction_site` column, as before.
 The maps that metaTOR writes from a map keep the key (the map of the
-clusters, the map of the scaffolds), so `metator scaffold` finds the enzymes
+clusters, the map of the scaffolds), so `metator scaffolds` finds the enzymes
 in the map of the clusters too.
 
 ### Lists of contigs
@@ -431,9 +431,9 @@ set.
 
 ## Scaffolds
 
-`metator scaffold` (and `pipeline`, in its step `scaffold`) writes
+`metator scaffolds` (and `pipeline`, in its step `scaffolds`) writes
 `scaffolds/` in its output directory: the scaffolds of each MAG of the map, as
-instaGRAAL's refine made them (see [`scaffold`](cli.md#scaffold)), in four
+instaGRAAL's refine made them (see [`scaffolds`](cli.md#scaffolds)), in four
 files of refine, its scaffolds named after the MAG (refine's
 `refined_scaffold_<n>` become `<MAG>_scaffold_<n>`, the longest first), a
 table of the MAGs, and the map of the scaffolds.
@@ -510,14 +510,14 @@ A viewer orders the contigs of each genome by `rank` to draw the map in the
 order of the scaffolds, without a new map. `metacooler dump -t scaffolds`
 and `-t pieces` print them, and `metacooler scaffolds export` writes them as
 AGP, or as FASTA from the assembly. The group records the tool that finds
-them, `metator scaffold`, and its version, and what they were found from: the
+them, `metator scaffolds`, and its version, and what they were found from: the
 contigs of each MAG and the contacts (`depends_on`: `genome_id`, `pixels`).
-The entry `metator` → `scaffold` of the metadata of the map records the run,
+The entry `metator` → `scaffolds` of the metadata of the map records the run,
 as the entries of the other steps do (`version`, `command`, `parameters`),
 and how the scaffolds were made (`instagraal`, `contacts`, `enzyme`,
 `junction`, `binsize`, as the map of the scaffolds records them).
 
-A run of `scaffold` replaces those of an earlier one, or those that another
+A run of `scaffolds` replaces those of an earlier one, or those that another
 tool stored (`metacooler scaffolds add`, from an AGP file), and says so before
 any work when it updates the map in place; `report` reports those of `metator
 scaffold` alone. The scaffolds of a MAG are of its contigs as they were:
@@ -527,7 +527,7 @@ that loses or gains a contig, with a warning that names it and `metator
 scaffold`, which finds them again. So a later run that regroups the contigs
 (`validation`; `mge`, when it makes MGE genomes or undoes them), as
 `metacooler reassign`, keeps those of the MAGs it leaves alone (a `pipeline`
-run, which finds them again in its step `scaffold`, says nothing); an edit
+run, which finds them again in its step `scaffolds`, says nothing); an edit
 that changes the contacts drops them all (`metacooler merge`, whose summed
 contacts are other contacts). A run of metaTOR drops the entry with the last
 of them; an edit of metacooler leaves it, which then records the run of a map
@@ -780,25 +780,25 @@ parses line by line (`metator.report.read_txt` reads it back):
   `hosts`, and their tables, before `metator mge` and `metator host` (`hosts`
   after `pipeline --mges --no-host`); `dendrograms`, when the map holds none
   (`--no-dendrograms`, or dropped since: see [Dendrograms](#dendrograms));
-  `scaffolds`, before `metator scaffold`.
+  `scaffolds`, before `metator scaffolds`.
 
 | Section | Keys |
 |---|---|
 | `report` | `format_version`; `sample` (the name of the run); `map`; `metator_version` (that wrote the report); `written`; `map_written` (when the map was written). |
-| `run` | `steps`, the steps the map records, in order, comma-separated (`network`, `partition`, `validation`, `markers`, `mge`, `host`, `dendrogram`, `scaffold`; `dendrogram` when the map holds the dendrograms, which record no command line); `input` (the map, or the pairs or BAM files, comma-separated), `assembly`, `enzyme`, `depth` (`NA`: the map gave them); `normalization` (network); `algorithm`, `iterations`, `overlap_pct`, `res_param` (partition); `size_bp`, `rec_iter`, `rec_overlap_pct` (validation); `seed`, `rec_seed`, the `--seed` of the partition and of the validation (`NA`: none); `mge_threshold_bin` (`mge`); `host_min_share_pct`, `host_min_contigs` (`host`); `markers_predate_genomes` (`markers`): `true` when the marker genes of the contigs were found in another binning than that of the map (see [Marker genes of the contigs](#marker-genes-of-the-contigs)), `false` when in its own, `NA` when the map does not record it; `dendrogram_method` (the linkage), `dendrogram_distance` (`dendrogram`, as metacooler records them); `scaffold_contacts` (`pairs`: the pairs files of the run, `map`: the contacts of the map), `scaffold_junction_bp` (the length of the junction between two contigs of a scaffold), `instagraal_version` (`scaffold`). |
+| `run` | `steps`, the steps the map records, in order, comma-separated (`network`, `partition`, `validation`, `markers`, `mge`, `host`, `dendrogram`, `scaffolds`; `dendrogram` when the map holds the dendrograms, which record no command line); `input` (the map, or the pairs or BAM files, comma-separated), `assembly`, `enzyme`, `depth` (`NA`: the map gave them); `normalization` (network); `algorithm`, `iterations`, `overlap_pct`, `res_param` (partition); `size_bp`, `rec_iter`, `rec_overlap_pct` (validation); `seed`, `rec_seed`, the `--seed` of the partition and of the validation (`NA`: none); `mge_threshold_bin` (`mge`); `host_min_share_pct`, `host_min_contigs` (`host`); `markers_predate_genomes` (`markers`): `true` when the marker genes of the contigs were found in another binning than that of the map (see [Marker genes of the contigs](#marker-genes-of-the-contigs)), `false` when in its own, `NA` when the map does not record it; `dendrogram_method` (the linkage), `dendrogram_distance` (`dendrogram`, as metacooler records them); `scaffold_contacts` (`pairs`: the pairs files of the run, `map`: the contacts of the map), `scaffold_junction_bp` (the length of the junction between two contigs of a scaffold), `instagraal_version` (`scaffolds`). |
 | `contigs` | `contigs`, `contigs_bp` (the contigs of the map and their length); `contig_n50_bp`, `contig_l50`, `contig_n90_bp`, `contig_max_bp`, `contig_median_bp`; `gc_pct` (weighted by length); `coverage_median` (shotgun). Where the contigs went, as a number, length and share of the total length: in a final cluster (`in_final_clusters_contigs`, `_bp`, `_pct`), in a MAG (`in_mags_`...), in an MGE cluster (`in_mges_contigs`, `_bp`), in no genome (`unbinned_contigs`, `_bp`). |
 | `contacts` | The contacts of the reads by where they land, from metacooler's `qc` block: `contacts`; `qc_source` (`pairs`: counted on the reads, `pixels`: on the map); `qc_distance_threshold_bp`; within a contig, closer than that (`intra_contig_short`) or not (`intra_contig_long`); between two contigs of a genome (`inter_contig_intra_genome`); between two genomes (`inter_genome`); `trans_contig_ratio`, the share between two contigs (the "3D ratio"); `intra_genome_fraction`, the share within a genome. The network: `network_contigs`, `network_edges`, `normalization`. |
 | `clusters` | `core_clusters`, `overlapping_clusters`, `recursive_steps`, `recursive_clusters`, `final_clusters`, `final_clusters_bp`. The final clusters by quality class, each a number and a length (`_bp`): `hq_mags` (completeness ≥ 90%, contamination ≤ 5%), `mq_mags` (70%, 10%), `lq_mags` (50%, 10%), `contaminated_mags` (completeness ≥ 50%, contamination > 10%), `other_clusters` (completeness < 50%). `mags`: the genomes of the map but the MGE genomes. |
 | `mges` | `mge_clusters`, `mge_contigs`, `mge_bp` (the MGE clusters, their contigs and length); `mge_genomes` (`--reassign`); `mags_losing_contigs`, the final clusters that held contigs of an MGE genome; `mge_random_clusters` (`--random`). |
 | `hosts` | `min_share_pct`, `min_contigs` (the thresholds of `metator host`); `mge_clusters_with_host`, `mge_clusters_with_one_host`, `mge_clusters_with_several_hosts`, `mge_clusters_without_host`; `mags_hosting_mges`. |
 | `dendrograms` | The dendrograms of the map (see [Dendrograms](#dendrograms)): `genome_tree_leaves`, the genomes in the dendrogram of the genomes (`NA`: none); `contig_trees`, the genomes with a dendrogram of their contigs. |
-| `scaffolds` | The scaffolds of the MAGs that `metator scaffold` stored in the map (see [Scaffolds](#scaffolds)): `mags_scaffolded`, `mags_skipped`, `mags_failed` (the MAGs by their status); `scaffolded_contigs`, `scaffolded_bp` (the contigs of the scaffolded MAGs, and their length); `scaffolds`; `mags_with_joins` (the MAGs with fewer scaffolds than contigs); `circular_scaffolds`, `mags_with_circular_scaffolds`; `largest_scaffold_bp`. |
+| `scaffolds` | The scaffolds of the MAGs that `metator scaffolds` stored in the map (see [Scaffolds](#scaffolds)): `mags_scaffolded`, `mags_skipped`, `mags_failed` (the MAGs by their status); `scaffolded_contigs`, `scaffolded_bp` (the contigs of the scaffolded MAGs, and their length); `scaffolds`; `mags_with_joins` (the MAGs with fewer scaffolds than contigs); `circular_scaffolds`, `mags_with_circular_scaffolds`; `largest_scaffold_bp`. |
 | `commands` | The command line of each step, by step (none for `dendrogram`). |
 
 | Table | Columns |
 |---|---|
 | `rounds` | One row per clustering round of the map, in order: `round`, `step` (the command that stored it), `clusters`, `contigs`, `length_bp`. |
-| `mags` | One row per MAG, by quality class, then longest first: `name`, `quality` (`HQ`, `MQ`, `LQ`, `Contaminated`, `Other`), `length_bp`, `contigs`, `completeness_pct`, `contamination_pct` (weighted completeness, and weighted redundancy minus 1, in percent), `gc_pct`, `n50_bp`, `hic_abundance`, `sg_abundance`, `intra_genome_ratio` (the share of its contacts within it), `n_mges`, `mges` (comma-separated); its scaffolds (`metator scaffold`, `NA` before it): `scaffold_status` (`scaffolded`, `skipped`, `failed`), `scaffolds`, `scaffold_n50_bp`, `largest_scaffold_bp`, `circular_scaffolds` (`NA` but the status for a MAG not scaffolded). |
+| `mags` | One row per MAG, by quality class, then longest first: `name`, `quality` (`HQ`, `MQ`, `LQ`, `Contaminated`, `Other`), `length_bp`, `contigs`, `completeness_pct`, `contamination_pct` (weighted completeness, and weighted redundancy minus 1, in percent), `gc_pct`, `n50_bp`, `hic_abundance`, `sg_abundance`, `intra_genome_ratio` (the share of its contacts within it), `n_mges`, `mges` (comma-separated); its scaffolds (`metator scaffolds`, `NA` before it): `scaffold_status` (`scaffolded`, `skipped`, `failed`), `scaffolds`, `scaffold_n50_bp`, `largest_scaffold_bp`, `circular_scaffolds` (`NA` but the status for a MAG not scaffolded). |
 | `mge_clusters` | One row per MGE cluster: `name`, `contigs`, `length_bp`, `gc_pct`, `n_hosts`, `hosts`, `host_shares_pct` (the share of its signal with each host; lists comma-separated). |
 | `hosts` | One row per MGE cluster and host: `mge`, `mag`, `share_pct`. |
 
@@ -876,7 +876,7 @@ picks one.
 
 Each command writes its log, `<name>.metator_<date>.log` (date as
 `%Y%m%d%H%M%S`, e.g. `sample.metator_20261123225838.log`), in its output
-directory; `mge` writes it in the current directory, and `scaffold` writes
+directory; `mge` writes it in the current directory, and `scaffolds` writes
 none (it logs to the terminal). `<name>` is that of the
 [report](#the-report-of-a-run). The log starts with the version of metaTOR,
 the date and the command line, then follows what the run did.

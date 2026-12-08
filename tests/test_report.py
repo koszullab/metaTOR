@@ -321,8 +321,8 @@ def test_a_report_before_host(run, tmp_path, run_cli, logged):
 
 
 def test_the_report_of_a_map_with_scaffolds(run, tmp_path):
-    """The scaffolds of the MAGs that metator scaffold stored in the map (its
-    /scaffolds group, and its scaffold entry): the step scaffold last of the
+    """The scaffolds of the MAGs that metator scaffolds stored in the map (its
+    /scaffolds group, and its scaffolds entry): the step scaffolds last of the
     steps of the run, how the scaffolds were made, its command line; the
     section scaffolds, summed over the MAGs, by their status; their columns
     in the table of the MAGs, as metacooler reads them; and on the page, the
@@ -353,7 +353,7 @@ def test_the_report_of_a_map_with_scaffolds(run, tmp_path):
             lengths[mag][number] += int(length) + gap
     genomes = [(joined, mtsc.SCAFFOLDED, ""), (apart, mtsc.SCAFFOLDED, ""), (failed, mtsc.FAILED, "refine stopped")]
     genomes += [(mag, mtsc.SKIPPED, "no contig long enough") for mag in skipped]
-    entry = {"version": "test", "command": "metator scaffold sample.metacool -a assembly.fa", "parameters": {},
+    entry = {"version": "test", "command": "metator scaffolds sample.metacool -a assembly.fa", "parameters": {},
              "instagraal": "0.3.0", "contacts": "pairs", "enzyme": "DpnII", "junction": "NNNNNN", "binsize": mtsc.BINSIZE}  # fmt: skip
     scaffolds = mtmc.Scaffolds(
         pd.DataFrame(pieces, columns=["scaffold", "contig", "start", "end", "orientation", "gap"]),
@@ -368,10 +368,10 @@ def test_the_report_of_a_map_with_scaffolds(run, tmp_path):
     mc, layout, stored = mtd.read_run(str(metacool))
     report = mtr.collect(str(metacool), mc, layout, stored)
     sections, tables = report.sections, report.tables
-    assert sections["run"]["steps"] == "network,partition,validation,markers,mge,host,dendrogram,scaffold"
+    assert sections["run"]["steps"] == "network,partition,validation,markers,mge,host,dendrogram,scaffolds"
     assert [sections["run"][key] for key in ("scaffold_contacts", "scaffold_junction_bp", "instagraal_version")] == [
         "pairs", 6, "0.3.0"]  # fmt: skip
-    assert sections["commands"]["scaffold"] == entry["command"]
+    assert sections["commands"]["scaffolds"] == entry["command"]
     size = {mag: int((contigs["genome"] == mag).sum()) for mag in mags}
     length = {mag: int(contigs["length"][contigs["genome"] == mag].sum()) for mag in mags}
     assert sections["scaffolds"] == {
@@ -432,14 +432,14 @@ def test_the_report_of_a_map_with_scaffolds(run, tmp_path):
     mc, layout, stored = mtd.read_run(str(metacool))
     assert mtmc.SCAFFOLD_ENTRY in mc.metadata["metator"] and not mtmc.holds_scaffolds(mc)
     sections = mtr.collect(str(metacool), mc, layout, stored).sections
-    assert "scaffold" not in sections["run"]["steps"].split(",") and "scaffold_contacts" not in sections["run"]
-    assert "scaffolds" not in sections and "scaffold" not in sections["commands"]
+    assert "scaffolds" not in sections["run"]["steps"].split(",") and "scaffold_contacts" not in sections["run"]
+    assert "scaffolds" not in sections and "scaffolds" not in sections["commands"]
     # Nor once another tool stored its own, which are not the step's.
     first = str(contigs["name"][contigs["genome"] == apart].iloc[0])
     metacooler.write_scaffolds(str(metacool), pd.DataFrame({"scaffold": ["s1"], "contig": [first]}), parameters={"tool": "yahs"})
     mc, layout, stored = mtd.read_run(str(metacool))
     report = mtr.collect(str(metacool), mc, layout, stored)
-    assert "scaffold" not in report.sections["run"]["steps"].split(",") and "scaffolds" not in report.sections
+    assert "scaffolds" not in report.sections["run"]["steps"].split(",") and "scaffolds" not in report.sections
     assert report.tables["mags"][columns].isna().all(axis=None)
 
 

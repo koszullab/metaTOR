@@ -34,10 +34,10 @@ The dendrograms of the map (the step dendrogram of pipeline, metacooler
 dendrogram) are the trees that it holds, and how metacooler computed them:
 the step records no entry of its own, and metacooler drops the trees when an
 edit regroups the contigs, so their presence is what says that the step ran
-on the map as it is. The scaffolds of the MAGs (metator scaffold, the step
-scaffold of pipeline) are those that the map holds: its /scaffolds group, the
+on the map as it is. The scaffolds of the MAGs (metator scaffolds, the step
+scaffolds of pipeline) are those that the map holds: its /scaffolds group, the
 scaffolds of each MAG and its status, as metacooler reads them
-(MetaCooler.scaffolds), and the run, under its scaffold entry. metacooler
+(MetaCooler.scaffolds), and the run, under its scaffolds entry. metacooler
 drops the scaffolds of a MAG when an edit changes its contigs, and all of
 them when one changes the contacts they were found from (see
 metator.metacool.SCAFFOLD_DEPENDS_ON): the entry of a map without the group
@@ -111,7 +111,7 @@ QUALITY_COLOURS = {"HQ": "#1a9850", "MQ": "#91cf60", "LQ": "#fdae61", "Contamina
 #: the metator key of the metadata of the map, but dendrogram, which
 #: metacooler stores (DENDROGRAM_STEP): the map holds its trees, and how they
 #: were computed, or none.
-STEPS = ("network", "partition", "validation", "markers", "mge", "host", "dendrogram", "scaffold")
+STEPS = ("network", "partition", "validation", "markers", "mge", "host", "dendrogram", "scaffolds")
 DENDROGRAM_STEP = "dendrogram"
 
 #: The most contigs that the plot of the GC content and the coverage of the
@@ -307,7 +307,7 @@ def collect(metacool, mc, layout, stored):
     hosts = mth.stored_hosts(metacool, mc)
     if hosts is None:
         entries.pop(mtmc.HOST_ENTRY, None)
-    # So does a scaffold entry of scaffolds that the map does not hold: that
+    # So does a scaffolds entry of scaffolds that the map does not hold: that
     # of a map whose scaffolds an edit of metacooler dropped as it changed
     # what they were found from, or another tool replaced (see
     # metator.metacool.holds_scaffolds).
@@ -364,12 +364,12 @@ def collect(metacool, mc, layout, stored):
         # and the distance between two of them.
         run["dendrogram_method"] = dendrograms.get("method")
         run["dendrogram_distance"] = dendrograms.get("distance")
-    if "scaffold" in entries:
+    if mtmc.SCAFFOLD_ENTRY in entries:
         # How the scaffolds were made (see metator.scaffold.Scaffolded): the
         # contacts that refine was given (pairs, or map: those of the map),
         # the length of the junction between two contigs of a scaffold, and
         # instaGRAAL's version (NA: unknown).
-        settings = entries["scaffold"]
+        settings = entries[mtmc.SCAFFOLD_ENTRY]
         junction = settings.get("junction")
         run["scaffold_contacts"] = settings.get("contacts")
         run["scaffold_junction_bp"] = len(junction) if isinstance(junction, str) else None
@@ -512,7 +512,7 @@ def collect(metacool, mc, layout, stored):
                 "intra_genome_ratio": _number(row.get("qc_intra_genome_ratio")),
                 "n_mges": len(hosted.get(name, [])),
                 "mges": ",".join(hosted.get(name, [])) or None,
-                # Its scaffolds: none for a MAG that metator scaffold skipped,
+                # Its scaffolds: none for a MAG that metator scaffolds skipped,
                 # or that refine stopped on, but its status.
                 "scaffold_status": _text(scaffolds.get("status")),
                 "scaffolds": scaffolds.get("scaffolds"),
@@ -607,11 +607,11 @@ def _text(value):
 
 def _scaffolds_of_mags(mc):
     """The scaffolds of each genome of the map mc, by name, as metacooler reads
-    them (MetaCooler.scaffolds): its status of metator scaffold (status), and
+    them (MetaCooler.scaffolds): its status of metator scaffolds (status), and
     the number of its scaffolds, their N50, the largest and the circular ones
     (scaffolds, n50, largest, circular), as numbers; these none for a genome
     without scaffolds (one that the step skipped, or that refine stopped on).
-    Empty for a map without the scaffolds of metator scaffold (see
+    Empty for a map without the scaffolds of metator scaffolds (see
     metator.metacool.holds_scaffolds): another tool's are not the step's."""
     held = mc.scaffolds
     if held is None or not mtmc.holds_scaffolds(mc):
@@ -977,7 +977,7 @@ def figures(report):
 def _links(outdir, report, with_report=False):
     """The outputs of the run that its report.html links to, which are in its
     output directory, outdir, as metator export writes them: by MAG, its FASTA
-    files, its cool file, and its scaffolds (metator scaffold); the tables,
+    files, its cool file, and its scaffolds (metator scaffolds); the tables,
     the plots, the table of the scaffolds and their map, and the other two
     files of the report (with_report: written with the page, whether they are
     there yet or not)."""

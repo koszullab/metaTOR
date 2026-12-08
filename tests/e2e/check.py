@@ -38,7 +38,7 @@ import pandas as pd
 
 from metator.scaffold import MIN_CONTIG_LENGTH
 
-STEPS = ["network", "partition", "validation", "markers", "dendrogram", "scaffold", "export"]
+STEPS = ["network", "partition", "validation", "markers", "dendrogram", "scaffolds", "export"]
 
 
 def expected_steps(start, mges):
@@ -71,7 +71,7 @@ class Checks:
 
 
 def check_outputs(checks, outdir, prefix):
-    """The files and directories of a run with the step scaffold."""
+    """The files and directories of a run with the step scaffolds."""
     for name in [
         f"{prefix}.metacool",
         f"{prefix}.report.html",

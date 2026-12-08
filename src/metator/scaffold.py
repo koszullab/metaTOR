@@ -2,7 +2,7 @@
 
 """The scaffolds of the MAGs of a map, by instaGRAAL.
 
-The step scaffold of a run (``metator scaffold``, and ``metator pipeline``
+The step scaffolds of a run (``metator scaffolds``, and ``metator pipeline``
 whenever it can scaffold) orders and orients the contigs of each MAG of the
 map of its clusters into scaffolds, from their Hi-C contacts, as instaGRAAL's
 CPU mode does (``instagraal-endtoend --mode cpu``:
@@ -162,7 +162,7 @@ INSTALL = 'pip install "instagraal>=0.3.0"'
 
 
 class ScaffoldError(mtmc.MetacoolError):
-    """The step scaffold cannot run; the message says why."""
+    """The step scaffolds cannot run; the message says why."""
 
 
 def has_refine():
@@ -196,7 +196,7 @@ def check_refine():
     """Refuse a run without instaGRAAL's refine (see refine_missing): a
     ScaffoldError that says how to install it."""
     if (missing := refine_missing()) is not None:
-        raise ScaffoldError(f"The step scaffold needs instaGRAAL's refine, and {missing}: {INSTALL}.")
+        raise ScaffoldError(f"The step scaffolds needs instaGRAAL's refine, and {missing}: {INSTALL}.")
 
 
 def resolves_contigs(mc):
@@ -536,7 +536,7 @@ def junctions(pieces):
 
 @dataclass
 class Scaffolded:
-    """What the step scaffold made of the MAGs of a map (see scaffold).
+    """What the step scaffolds made of the MAGs of a map (see scaffold).
 
     Attributes
     ----------
@@ -979,7 +979,7 @@ def scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, junctio
             metadata={
                 **({"commands": [command]} if command else {}),
                 **kept,
-                "metator": {"scaffold": {"map": str(metacool), **settings}},
+                "metator": {mtmc.SCAFFOLD_ENTRY: {"map": str(metacool), **settings}},
             },
         )
     else:

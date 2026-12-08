@@ -1,4 +1,4 @@
-# Tests of the step scaffold (metator.scaffold, metator scaffold): the contacts
+# Tests of the step scaffolds (metator.scaffold, metator scaffolds): the contacts
 # of the MAGs that refine reads, from the map or from the pairs of the run, in
 # bins of 5 kb or in the restriction fragments of the enzymes of the library;
 # their scaffolds, as refine writes them, named after the MAGs; the MAGs it
@@ -415,7 +415,7 @@ def test_check_refine(version, installed, monkeypatch):
     monkeypatch.setattr("metator.scaffold.instagraal_version", lambda: version)
     with pytest.raises(mtsc.ScaffoldError) as refusal:
         mtsc.check_refine()
-    assert str(refusal.value) == f"The step scaffold needs instaGRAAL's refine, and {installed}: {mtsc.INSTALL}."
+    assert str(refusal.value) == f"The step scaffolds needs instaGRAAL's refine, and {installed}: {mtsc.INSTALL}."
     assert 'pip install "instagraal>=0.3.0"' in str(refusal.value)
     monkeypatch.setattr("metator.scaffold.has_refine", lambda: True)
     mtsc.check_refine()
@@ -1006,7 +1006,7 @@ def test_scaffold_map_from_pairs(community, turning_refine, tmp_path, logged):
         str(out),
         str(tmp_path / "tmp"),
         pairs=[str(community.pairs)],
-        command="metator scaffold contigs.metacool",
+        command="metator scaffolds contigs.metacool",
     )
     table = scaffolded.table
     path = out / f"contigs{mtsc.MAP_SUFFIX}"
@@ -1044,8 +1044,8 @@ def test_scaffold_map_from_pairs(community, turning_refine, tmp_path, logged):
     assert sorted(sequences.index[sequences["circular"] == 1]) == [
         f"{mag}_scaffold_{number}" for mag in ("genome_1", "genome_2") for number in (2, 3)
     ]
-    assert mc.metadata["commands"] == ["metator scaffold contigs.metacool"]
-    assert mc.metadata["metator"]["scaffold"] == {"map": str(community.contig_map), **scaffolded.settings}
+    assert mc.metadata["commands"] == ["metator scaffolds contigs.metacool"]
+    assert mc.metadata["metator"]["scaffolds"] == {"map": str(community.contig_map), **scaffolded.settings}
     # The map gives no enzymes of its library: nor does the map of the
     # scaffolds.
     assert mtmc.ENZYMES_KEY not in mc.metadata
@@ -1101,7 +1101,7 @@ def test_scaffold_map_from_the_map(community, turning_refine, tmp_path, logged):
         key = tuple(sorted([place(str(chrom1), middle1 + 1), place(str(chrom2), middle2 + 1)]))
         expected[key] = expected.get(key, 0) + int(count)
     assert _pixels(path) == expected
-    assert metacooler.MetaCooler(str(path)).metadata["metator"]["scaffold"]["contacts"] == "map"
+    assert metacooler.MetaCooler(str(path)).metadata["metator"]["scaffolds"]["contacts"] == "map"
     assert any(
         message.startswith(f"The map of the scaffolds: the contacts of the bins of {community.fine_map}")
         for _, message in logged()
@@ -1222,20 +1222,20 @@ def test_refine_joins_neighbours(source, community, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# metator scaffold
+# metator scaffolds
 # ---------------------------------------------------------------------------
 
 
 def _scaffolds(metacool):
     """The scaffolds that a map of the clusters holds, as metacooler reads them
-    (a metacooler.Scaffolds, None without), and the scaffold entry of its
+    (a metacooler.Scaffolds, None without), and the scaffolds entry of its
     metator metadata."""
     mc = metacooler.MetaCooler(str(metacool))
     return mc.scaffolds, mc.metadata.get("metator", {}).get(mtmc.SCAFFOLD_ENTRY)
 
 
 def test_metator_scaffold(community, refine, tmp_path, run_cli):
-    """metator scaffold MAP -a ASSEMBLY -o DIR writes the scaffolds of the MAGs
+    """metator scaffolds MAP -a ASSEMBLY -o DIR writes the scaffolds of the MAGs
     of the map in DIR/scaffolds, with their table and the map of the
     scaffolds, which records the command line, and no log file; its temporary
     directory is removed. It stores them in the map of the run, DIR/NAME.metacool,
@@ -1245,11 +1245,11 @@ def test_metator_scaffold(community, refine, tmp_path, run_cli):
     MAG; and the run, under its metator metadata. No column of the map."""
     out = tmp_path / "out"
     before = community.fine_map.read_bytes()
-    run_cli("scaffold", community.fine_map, "-a", community.assembly, "-o", out, "-T", tmp_path / "tmp")
+    run_cli("scaffolds", community.fine_map, "-a", community.assembly, "-o", out, "-T", tmp_path / "tmp")
     assert sorted(path.name for path in out.iterdir()) == ["fine.metacool", mtsc.SCAFFOLDS_DIR]
     table = pd.read_csv(out / mtsc.SCAFFOLDS_DIR / mtsc.SUMMARY_FILE, sep="\t", keep_default_na=False)
     assert table["status"].tolist() == [mtsc.SCAFFOLDED, mtsc.SCAFFOLDED, mtsc.SKIPPED]
-    command = f"metator scaffold {community.fine_map} -a {community.assembly} -o {out} -T {tmp_path / 'tmp'}"
+    command = f"metator scaffolds {community.fine_map} -a {community.assembly} -o {out} -T {tmp_path / 'tmp'}"
     mc = metacooler.MetaCooler(str(out / mtsc.SCAFFOLDS_DIR / f"fine{mtsc.MAP_SUFFIX}"))
     assert mc.metadata["commands"] == [command]
     assert [call["junction"] for call in refine] == [mtsc.JUNCTION] * 2
@@ -1281,7 +1281,7 @@ def test_metator_scaffold(community, refine, tmp_path, run_cli):
     assert genomes["n50"].tolist()[:2] == [int(value) for value in table["scaffold_N50"][:2]]
     assert genomes["largest"].tolist()[:2] == [int(value) for value in table["largest_scaffold"][:2]]
     assert genomes["n_circular"].tolist() == [0, 0, 0] and pd.isna(genomes["n50"].iloc[2])
-    # Found from the contacts, by metator scaffold, which an edit that drops
+    # Found from the contacts, by metator scaffolds, which an edit that drops
     # them names.
     assert held.depends_on == ["genome_id", *mtmc.SCAFFOLD_DEPENDS_ON]
     assert held.parameters == {"tool": mtmc.SCAFFOLD_TOOL, "version": __version__}
@@ -1312,7 +1312,7 @@ def test_metator_scaffold_with_pairs(community, refine, tmp_path, run_cli):
     lines = community.pairs.read_text().splitlines(keepends=True)
     (tmp_path / "pairs" / "L1.pairs").write_text("".join(lines))
     out = tmp_path / "out"
-    run_cli("scaffold", community.contig_map, "-a", community.assembly, "--pairs", tmp_path / "pairs" / "L*.pairs",
+    run_cli("scaffolds", community.contig_map, "-a", community.assembly, "--pairs", tmp_path / "pairs" / "L*.pairs",
             "-e", "DpnII,HinfI", "-j", "N" * 100, "-o", out, "-T", tmp_path / "tmp", "-N")  # fmt: skip
     assert [call["junction"] for call in refine] == ["N" * 100] * 2
     assert [call["contacts"] for call in refine] == [
@@ -1332,7 +1332,7 @@ ENZYMES = {"enzymes": ["DpnII", "HinfI"]}
 
 @pytest.mark.parametrize("given", [None, "HinfI"], ids=["the enzymes of the map", "-e"])
 def test_metator_scaffold_with_pairs_takes_the_enzymes_of_its_map(given, community, refine, tmp_path, run_cli, logged):
-    """metator scaffold MAP --pairs PAIRS without -e, from a map whose metadata
+    """metator scaffolds MAP --pairs PAIRS without -e, from a map whose metadata
     gives the enzymes of the library, as hicstuff stores them: the contacts of
     the pairs are counted in their restriction fragments, as with -e, and the
     map of the scaffolds and the map of the run record them; the log says
@@ -1341,14 +1341,14 @@ def test_metator_scaffold_with_pairs_takes_the_enzymes_of_its_map(given, communi
     metacool = _map(tmp_path / "contigs.metacool", community.metagenome, community.pairs, metadata=ENZYMES)
     out = tmp_path / "out"
     options = ["-e", given] if given else []
-    run_cli("scaffold", metacool, "-a", community.assembly, "--pairs", community.pairs, *options, "-o", out,
+    run_cli("scaffolds", metacool, "-a", community.assembly, "--pairs", community.pairs, *options, "-o", out,
             "-T", tmp_path / "tmp")  # fmt: skip
     enzymes = given or "DpnII,HinfI"
     assert [call["mag"] for call in refine] == ["genome_1", "genome_2"]
     for call in refine:
         assert call["bins"].values.tolist() == _fragments(call["records"], enzymes, tmp_path).values.tolist()
     scaffolds = metacooler.MetaCooler(str(out / mtsc.SCAFFOLDS_DIR / f"contigs{mtsc.MAP_SUFFIX}"))
-    assert scaffolds.metadata["metator"]["scaffold"]["enzyme"] == enzymes
+    assert scaffolds.metadata["metator"]["scaffolds"]["enzyme"] == enzymes
     assert scaffolds.metadata["enzymes"] == ["DpnII", "HinfI"]
     _, entry = _scaffolds(out / "contigs.metacool")
     assert (entry["contacts"], entry["enzyme"], entry["parameters"]["enzyme"]) == ("pairs", enzymes, enzymes)
@@ -1365,7 +1365,7 @@ def test_metator_scaffold_without_pairs_leaves_the_enzymes_of_its_map(enzymes, c
     metacool = _map(tmp_path / "fine.metacool", community.metagenome, community.pairs, binsize=1_000,
                     metadata={"enzymes": enzymes})  # fmt: skip
     out = tmp_path / "out"
-    run_cli("scaffold", metacool, "-a", community.assembly, "-o", out, "-T", tmp_path / "tmp")
+    run_cli("scaffolds", metacool, "-a", community.assembly, "-o", out, "-T", tmp_path / "tmp")
     assert [call["mag"] for call in refine] == ["genome_1", "genome_2"]
     _, entry = _scaffolds(out / "fine.metacool")
     assert (entry["contacts"], entry["enzyme"], entry["parameters"]["enzyme"]) == ("map", None, None)
@@ -1383,9 +1383,9 @@ def test_metator_scaffold_replaces_its_scaffolds_with_force(community, refine, t
     earlier.parent.mkdir(parents=True)
     earlier.write_text(">old\nA\n")
     with pytest.raises(ValueError):
-        run_cli("scaffold", community.fine_map, "-a", community.assembly, "-o", out, "-T", tmp_path / "tmp")
+        run_cli("scaffolds", community.fine_map, "-a", community.assembly, "-o", out, "-T", tmp_path / "tmp")
     assert earlier.exists() and not refine
-    run_cli("scaffold", community.fine_map, "-a", community.assembly, "-o", out, "-T", tmp_path / "tmp", "-F")
+    run_cli("scaffolds", community.fine_map, "-a", community.assembly, "-o", out, "-T", tmp_path / "tmp", "-F")
     assert not earlier.exists() and (out / mtsc.SCAFFOLDS_DIR / mtsc.SUMMARY_FILE).exists()
 
 
@@ -1396,17 +1396,17 @@ def test_metator_scaffold_in_place(community, refine, tmp_path, run_cli, logged)
     scaffolds, and the entry of the run."""
     metacool = tmp_path / "fine.metacool"
     metacool.write_bytes(community.fine_map.read_bytes())
-    run_cli("scaffold", metacool, "-a", community.assembly, "--inplace", "-o", tmp_path / "out", "-T", tmp_path / "tmp")
+    run_cli("scaffolds", metacool, "-a", community.assembly, "--inplace", "-o", tmp_path / "out", "-T", tmp_path / "tmp")
     assert sorted(path.name for path in (tmp_path / "out").iterdir()) == [mtsc.SCAFFOLDS_DIR]
     held, entry = _scaffolds(metacool)
     scaffolded = _map_order(metacool, "genome_1") + _map_order(metacool, "genome_2")
     assert sorted(held.contigs["contig"]) == sorted(scaffolded)
     assert entry["parameters"]["inplace"] is True
     assert not [message for level, message in logged() if level == "WARNING"]
-    run_cli("scaffold", metacool, "-a", community.assembly, "-o", tmp_path, "-T", tmp_path / "tmp")
+    run_cli("scaffolds", metacool, "-a", community.assembly, "-o", tmp_path, "-T", tmp_path / "tmp")
     assert (
         "WARNING",
-        f"{metacool} holds the scaffolds of its MAGs (metator scaffold), which this run replaces, in place: give the "
+        f"{metacool} holds the scaffolds of its MAGs (metator scaffolds), which this run replaces, in place: give the "
         f"run another output directory with -o to write the map of this run to another file, and leave {metacool} as "
         "it is.",
     ) in logged()
@@ -1419,8 +1419,8 @@ def test_metator_scaffold_in_place(community, refine, tmp_path, run_cli, logged)
 
 def test_the_scaffolds_of_another_tool(community, refine, tmp_path, run_cli, logged):
     """Scaffolds that another tool stored in the map (metacooler scaffolds add,
-    from an AGP file, say) are not those of metator scaffold: the map holds
-    none of these (holds_scaffolds), and a run of metator scaffold in place
+    from an AGP file, say) are not those of metator scaffolds: the map holds
+    none of these (holds_scaffolds), and a run of metator scaffolds in place
     warns, before any work, that it replaces them, naming the tool (or
     "another tool", for scaffolds that name none), and replaces them."""
     metacool = tmp_path / "fine.metacool"
@@ -1431,7 +1431,7 @@ def test_the_scaffolds_of_another_tool(community, refine, tmp_path, run_cli, log
     metacooler.write_scaffolds(str(metacool), pd.DataFrame({"scaffold": ["s1"], "contig": [contig]}), parameters={"tool": "yahs"})
     mc = metacooler.MetaCooler(str(metacool))
     assert mtmc.scaffolds_tool(mc) == "yahs" and not mtmc.holds_scaffolds(mc)
-    run_cli("scaffold", metacool, "-a", community.assembly, "-o", tmp_path, "-T", tmp_path / "tmp")
+    run_cli("scaffolds", metacool, "-a", community.assembly, "-o", tmp_path, "-T", tmp_path / "tmp")
     assert (
         "WARNING",
         f"{metacool} holds the scaffolds of its MAGs (yahs), which this run replaces, in place: give the run another "
@@ -1452,12 +1452,12 @@ def test_the_runs_that_regroup_the_contigs_keep_the_scaffolds_of_the_mags_they_k
     """The scaffolds of a MAG are of its contigs as they were: a run that
     regroups the contigs (a validation, here) keeps those of each MAG whose
     contigs it keeps together, and metacooler drops the others, and warns once
-    the map is written, naming them and metator scaffold to find them again;
-    not when the run finds them again (scaffolds_follow). The scaffold entry
+    the map is written, naming them and metator scaffolds to find them again;
+    not when the run finds them again (scaffolds_follow). The scaffolds entry
     goes with the last of them."""
     metacool = tmp_path / "fine.metacool"
     metacool.write_bytes(community.fine_map.read_bytes())
-    run_cli("scaffold", metacool, "-a", community.assembly, "--inplace", "-o", tmp_path / "out", "-T", tmp_path / "tmp")
+    run_cli("scaffolds", metacool, "-a", community.assembly, "--inplace", "-o", tmp_path / "out", "-T", tmp_path / "tmp")
     held, entry = _scaffolds(metacool)
     names, of = mtmc.map_assignment(metacooler.MetaCooler(str(metacool)))
     same = {name: genome for name, genome in zip(names, of, strict=True) if genome != mtmc.UNBINNED_GENOME}
@@ -1501,11 +1501,11 @@ def test_the_runs_that_regroup_the_contigs_keep_the_scaffolds_of_the_mags_they_k
 def test_an_edit_of_metacooler_drops_the_scaffolds_of_the_mags_it_changes(community, refine, tmp_path, run_cli, caplog):
     """metacooler reassign, which moves a contig into another genome, drops the
     scaffolds of the two MAGs whose contigs it changes, and names them, and
-    metator scaffold to find them again. It keeps the rest: the status of
-    genome_3, which metator scaffold skipped, and the scaffold entry."""
+    metator scaffolds to find them again. It keeps the rest: the status of
+    genome_3, which metator scaffolds skipped, and the scaffolds entry."""
     metacool = tmp_path / "fine.metacool"
     metacool.write_bytes(community.fine_map.read_bytes())
-    run_cli("scaffold", metacool, "-a", community.assembly, "--inplace", "-o", tmp_path / "out", "-T", tmp_path / "tmp")
+    run_cli("scaffolds", metacool, "-a", community.assembly, "--inplace", "-o", tmp_path / "out", "-T", tmp_path / "tmp")
     held, entry = _scaffolds(metacool)
     names, of = mtmc.map_assignment(metacooler.MetaCooler(str(metacool)))
     moved = dict(zip(names, of, strict=True))
@@ -1524,12 +1524,12 @@ def test_an_edit_of_metacooler_drops_the_scaffolds_of_the_mags_it_changes(commun
 
 
 def test_a_map_of_no_mag_holds_the_entry_of_its_scaffolds(community, refine, tmp_path, run_cli, caplog):
-    """metator scaffold on a map of no MAG stores scaffolds of none and its
+    """metator scaffolds on a map of no MAG stores scaffolds of none and its
     entry: the map holds its scaffolds, none, while it has no MAG. Once an
     edit of metacooler makes one, metacooler drops them, and the entry is that
     of the map as it was."""
     metacool = _map(tmp_path / "m.metacool", community.metagenome, community.pairs, binsize=1_000, genomes=False)
-    run_cli("scaffold", metacool, "-a", community.assembly, "--inplace", "-o", tmp_path / "out", "-T", tmp_path / "tmp")
+    run_cli("scaffolds", metacool, "-a", community.assembly, "--inplace", "-o", tmp_path / "out", "-T", tmp_path / "tmp")
     held, entry = _scaffolds(metacool)
     assert held.pieces.empty and held.genomes.empty and entry is not None and not refine
     assert mtmc.holds_scaffolds(metacooler.MetaCooler(str(metacool)))
@@ -1546,16 +1546,16 @@ def test_a_map_of_no_mag_holds_the_entry_of_its_scaffolds(community, refine, tmp
 
 
 def test_write_map_stores_the_scaffolds_alone(community, refine, tmp_path, run_cli):
-    """write_map stores the scaffolds of metator scaffold alone; those of a run
+    """write_map stores the scaffolds of metator scaffolds alone; those of a run
     that scaffolds no MAG, none, in place of the scaffolds of an earlier
     run."""
     nothing = mtsc.Scaffolded(pd.DataFrame(columns=["MAG", "status", "reason"]), LAYOUT.iloc[:0], [], {"junction": "N"})
     empty = mtsc.map_scaffolds(nothing, {"version": __version__})
     metacool = tmp_path / "fine.metacool"
     metacool.write_bytes(community.fine_map.read_bytes())
-    with pytest.raises(ValueError, match="write_map stores the scaffolds of the MAGs of metator scaffold alone"):
+    with pytest.raises(ValueError, match="write_map stores the scaffolds of the MAGs of metator scaffolds alone"):
         mtmc.write_map(str(metacool), str(metacool), scaffolds=empty, markers=mtmc.Markers(pd.DataFrame(), {}), force=True)
-    run_cli("scaffold", metacool, "-a", community.assembly, "--inplace", "-o", tmp_path / "out", "-T", tmp_path / "tmp")
+    run_cli("scaffolds", metacool, "-a", community.assembly, "--inplace", "-o", tmp_path / "out", "-T", tmp_path / "tmp")
     mtmc.write_map(str(metacool), str(metacool), scaffolds=empty, force=True)
     held, entry = _scaffolds(metacool)
     assert held.pieces.empty and held.genomes.empty and entry == {"version": __version__}
@@ -1575,17 +1575,17 @@ def test_metator_scaffold_refused_before_any_work(case, community, refine, tmp_p
         arguments = [community.pairs]
         message = (
             f"{community.pairs} is not a .metacool contact map: give the map of the clusters of the run as the first "
-            "argument of scaffold, and its pairs files with --pairs."
+            "argument of scaffolds, and its pairs files with --pairs."
         )
     elif case == "a map as --pairs":
         arguments = [community.contig_map, "--pairs", community.fine_map]
         message = f"--pairs takes the pairs files of the run, and {community.fine_map} is a map: give its pairs files"
     else:
         monkeypatch.setattr("metator.scaffold.has_refine", lambda: False)
-        message = "The step scaffold needs instaGRAAL's refine"
+        message = "The step scaffolds needs instaGRAAL's refine"
     out = tmp_path / "out"
     with pytest.raises(mtmc.MetacoolError):
-        run_cli("scaffold", *arguments, "-a", community.assembly, "-o", out, "-T", tmp_path / "tmp")
+        run_cli("scaffolds", *arguments, "-a", community.assembly, "-o", out, "-T", tmp_path / "tmp")
     assert not refine and not out.exists() and not (tmp_path / "tmp").exists()
     errors = [text for level, text in logged() if level == "ERROR"]
     assert len(errors) == 1 and errors[0].startswith(message)
@@ -1609,7 +1609,7 @@ def test_metator_scaffold_refuses_an_enzyme_without_pairs_or_unknown(case, commu
             "them, separated by commas, such as DpnII or DpnII,HinfI."
         )
     result = run_cli(
-        "scaffold", *arguments, "-a", community.assembly, "-o", tmp_path / "out", "-T", tmp_path / "tmp", exit_code=2
+        "scaffolds", *arguments, "-a", community.assembly, "-o", tmp_path / "out", "-T", tmp_path / "tmp", exit_code=2
     )
     assert squeezed(f"Invalid value for '-e' / '--enzyme': {message}") in squeezed(result.output)
     assert not refine and not (tmp_path / "out").exists() and not (tmp_path / "tmp").exists()
@@ -1620,16 +1620,16 @@ def test_metator_scaffold_refuses_a_junction_that_is_not_a_sequence(junctions, c
     """A junction of anything but letters, written in the FASTA files of the
     scaffolds, is a usage error; an empty one joins the contigs end to end."""
     result = run_cli(
-        "scaffold", community.fine_map, "-a", community.assembly, "-j", junctions, "-o", tmp_path / "out", exit_code=2
+        "scaffolds", community.fine_map, "-a", community.assembly, "-j", junctions, "-o", tmp_path / "out", exit_code=2
     )
     assert "Invalid value for '-j' / '--junctions'" in result.output and "is not a sequence: give letters only" in result.output
     assert not (tmp_path / "out").exists()
-    run_cli("scaffold", community.fine_map, "-a", community.assembly, "-j", "", "-o", tmp_path / "out", "-T", tmp_path / "tmp")
+    run_cli("scaffolds", community.fine_map, "-a", community.assembly, "-j", "", "-o", tmp_path / "out", "-T", tmp_path / "tmp")
     assert [call["junction"] for call in refine] == ["", ""]
 
 
 # ---------------------------------------------------------------------------
-# metator pipeline, its step scaffold
+# metator pipeline, its step scaffolds
 # ---------------------------------------------------------------------------
 
 
@@ -1641,7 +1641,7 @@ def test_pipeline_with_scaffold_from_pairs_or_bam_files(
 ):
     """pipeline from the pairs files or the BAM files of a run (one library
     here), which can scaffold, by default (from pairs here) as with --scaffold
-    (from BAM files): its step scaffold, before export, gives refine the
+    (from BAM files): its step scaffolds, before export, gives refine the
     contacts of each MAG of the map of its clusters from the pairs of the run
     (those that it writes from the BAM files, in its temporary directory), in
     the restriction fragments of its contigs with the enzymes of the run (-e),
@@ -1679,7 +1679,7 @@ def test_pipeline_with_scaffold_from_pairs_or_bam_files(
         assert call["contacts"] == int(within.sum())
     (log,) = logs(out, "pipeline")
     steps = re.findall(r" :: INFO :: \[([0-9])/([0-9])\] ([a-z]+): ", log.read_text())
-    assert [name for *_, name in steps] == ["map", "network", "partition", "validation", "dendrogram", "scaffold", "export"]
+    assert [name for *_, name in steps] == ["map", "network", "partition", "validation", "dendrogram", "scaffolds", "export"]
     assert not (tmp_path / "tmp").exists()
     # The map of the scaffolds: the genomes of the map, every pair of the run,
     # and the dendrograms, as the map has them.
@@ -1688,7 +1688,7 @@ def test_pipeline_with_scaffold_from_pairs_or_bam_files(
     assert scaffolds.genomes["name"].astype(str).tolist() == clusters.genomes["name"].astype(str).tolist()
     assert scaffolds.info["sum"] == clusters.info["sum"] == len(metagenome.pairs)
     assert {tree.level for tree in scaffolds.dendrograms} == {"genome", "contig"}
-    assert scaffolds.metadata["metator"]["scaffold"]["enzyme"] == enzyme
+    assert scaffolds.metadata["metator"]["scaffolds"]["enzyme"] == enzyme
     # The map of the clusters stores the scaffolds, last of the run: where each
     # contig of a scaffolded MAG is in them, the status of each MAG, and the
     # run.
@@ -1701,11 +1701,11 @@ def test_pipeline_with_scaffold_from_pairs_or_bam_files(
     assert held.genomes["status"].tolist() == table["status"].tolist()
     assert (entry["contacts"], entry["enzyme"], entry["command"]) == ("pairs", enzyme, entry["command"])
     assert entry["command"].startswith("metator pipeline ") and entry["parameters"]["scaffold"] is bool(given)
-    # Its report, written last: the step scaffold, last of the steps of the
+    # Its report, written last: the step scaffolds, last of the steps of the
     # map, and the scaffolds of the MAGs, as their table counts them.
     sections, _ = mtr.read_txt(out / mtr.report_files("sample")[0])
-    assert sections["run"]["steps"].split(",")[-1] == "scaffold" and sections["run"]["scaffold_contacts"] == "pairs"
-    assert sections["commands"]["scaffold"] == entry["command"]
+    assert sections["run"]["steps"].split(",")[-1] == "scaffolds" and sections["run"]["scaffold_contacts"] == "pairs"
+    assert sections["commands"]["scaffolds"] == entry["command"]
     done = table[table["status"] == mtsc.SCAFFOLDED]
     counted = {"mags_scaffolded": len(done), "scaffolded_contigs": done["contigs"].sum(),
                "scaffolds": pd.to_numeric(done["scaffolds"]).sum(), "circular_scaffolds": pd.to_numeric(done["circular"]).sum()}  # fmt: skip

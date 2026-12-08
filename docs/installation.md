@@ -28,8 +28,8 @@ pip installs metaTOR's Python dependencies, among them
 [pyrodigal](https://pypi.org/project/pyrodigal/),
 [pyhmmer](https://pypi.org/project/pyhmmer/) and
 [instaGRAAL](https://github.com/koszullab/instaGRAAL), whose refine
-scaffolds the MAGs ([`metator scaffold`](cli.md#scaffold), and the step
-`scaffold` of `metator pipeline`). Install it in its own environment, so
+scaffolds the MAGs ([`metator scaffolds`](cli.md#scaffolds), and the step
+`scaffolds` of `metator pipeline`). Install it in its own environment, so
 that it does not change the versions other tools rely on.
 
 To make the contact map from the reads, install

@@ -832,7 +832,10 @@
      }
     ]
    },
-   "scaffold": {
+   "scaffolds": {
+    "aliases": [
+     "scaffold"
+    ],
     "positional": [
      {
       "name": "map",

@@ -957,7 +957,7 @@ def make_map(inputs, contig_data, outfile, assembly=None, min_quality=30, thread
         (DpnII,HinfI), as --enzyme takes them: the metadata of the map lists
         their names, in their order, under the key that hicstuff stores them
         in (metator.metacool.ENZYMES_KEY), so that a run from the map, and
-        metator scaffold --pairs, take them without --enzyme (see
+        metator scaffolds --pairs, take them without --enzyme (see
         metator.metacool.map_enzymes). None (or empty): no such key.
 
     Raises

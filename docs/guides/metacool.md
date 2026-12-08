@@ -28,7 +28,7 @@ the genomes.
 | Bins table | The weights of the normalization, `metator_<normalization>` (`--normalization`, `empirical_hit` by default; none for `None`), stored as `cooler` stores balancing weights |
 | Clustering rounds | Every cluster of every round: see [Clustering rounds](#clustering-rounds) |
 | Link sets | Once `metator host` ran, `mge_hosts`: every MGE cluster of the round `mge` and MAG in contact, the rows of `mge_hosts.txt` (see [The hosts in the map](../formats.md#the-hosts-in-the-map)) |
-| Scaffolds | Once `metator scaffold` ran, the scaffolds of each MAG, in the `/scaffolds` group: the pieces of the contigs of each scaffold, in order and oriented, and the status of each MAG. metacooler reads where each contig of a MAG is in them (`MetaCooler.scaffolds.contigs`: its scaffold, its `rank`, the order a viewer draws the contigs of a genome in, and its orientation) and the scaffolds of each MAG, their N50 and its status (see [Scaffolds in the map of the clusters](../formats.md#in-the-map-of-the-clusters)) |
+| Scaffolds | Once `metator scaffolds` ran, the scaffolds of each MAG, in the `/scaffolds` group: the pieces of the contigs of each scaffold, in order and oriented, and the status of each MAG. metacooler reads where each contig of a MAG is in them (`MetaCooler.scaffolds.contigs`: its scaffold, its `rank`, the order a viewer draws the contigs of a genome in, and its orientation) and the scaffolds of each MAG, their N50 and its status (see [Scaffolds in the map of the clusters](../formats.md#in-the-map-of-the-clusters)) |
 | Metadata | Under the `metator` key, one entry per step (see below), and the assembly name and command history of the input map |
 
 **The normalization.** The normalized contact of two bins is their raw count
@@ -54,7 +54,7 @@ or `pipeline`), and what it read of the map (`read`).
 - `markers`: miComplete's version and thresholds, how the genes were found,
   and the markers and weights of both marker sets (see
   [Marker genes of the contigs](../formats.md#marker-genes-of-the-contigs)).
-- `scaffold`: how instaGRAAL scaffolded the MAGs, and the binning that
+- `scaffolds`: how instaGRAAL scaffolded the MAGs, and the binning that
   the scaffolds are of (see
   [Scaffolds in the map of the clusters](../formats.md#in-the-map-of-the-clusters)).
 
@@ -211,7 +211,7 @@ metator markers binning/sample.metacool -a assembly.fa -o binning
 metacooler dendrogram binning/sample.metacool
 
 # 6. The scaffolds of the MAGs, in place, from the bins of the map.
-metator scaffold binning/sample.metacool -a assembly.fa -o binning
+metator scaffolds binning/sample.metacool -a assembly.fa -o binning
 ```
 
 | Step | What it stores in the map |
@@ -222,7 +222,7 @@ metator scaffold binning/sample.metacool -a assembly.fa -o binning
 | `markers MAP` | The marker genes of each contig, found in its final cluster: the columns `markers_Bact105` and `markers_Arch131` and the `markers` metadata entry, with the binning they were found in, which every later run keeps but `markers` and `pipeline`, which find them again (one that regroups the contigs says that they predate its genomes) |
 | `mge MAP --reassign`, then `host MAP` | The MGE clusters, as genomes, and their hosts, as `pipeline MAP --mges` does (see [mge on the map](#mge-on-the-map)) |
 | `metacooler dendrogram MAP` | The dendrograms of the genomes and of the contigs of each genome, replacing those the map held, as the step `dendrogram` of `pipeline MAP` stores them; metacooler drops them when an edit changes the pixels or the genomes of the contigs (see [Dendrograms](../formats.md#dendrograms)) |
-| `scaffold MAP` | The scaffolds of each MAG, in the `/scaffolds` group, and the `scaffold` metadata entry, replacing those of an earlier run. A later run that regroups the contigs, as an edit of metacooler, keeps those of each MAG whose contigs stay together; metacooler drops the others, with a warning, and all of them when an edit changes the contacts (see [Scaffolds](../formats.md#in-the-map-of-the-clusters)) |
+| `scaffolds MAP` | The scaffolds of each MAG, in the `/scaffolds` group, and the `scaffolds` metadata entry, replacing those of an earlier run. A later run that regroups the contigs, as an edit of metacooler, keeps those of each MAG whose contigs stay together; metacooler drops the others, with a warning, and all of them when an edit changes the contacts (see [Scaffolds](../formats.md#in-the-map-of-the-clusters)) |
 
 - **Seeds.** Louvain and Leiden draw other random numbers at each run, so
   steps run separately differ from `pipeline` as two `pipeline` runs do.

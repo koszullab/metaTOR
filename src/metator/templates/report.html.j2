@@ -165,7 +165,7 @@
 {% set scaffolds = report.scaffolds %}
 <section id="scaffolds" class="cx-report__section">
   <h2>Scaffolds</h2>
-  <p class="cx-report__lead">The contigs of each MAG ordered and oriented into scaffolds by instaGRAAL's refine (metator scaffold), from the contacts within the MAG.</p>
+  <p class="cx-report__lead">The contigs of each MAG ordered and oriented into scaffolds by instaGRAAL's refine (metator scaffolds), from the contacts within the MAG.</p>
   {{ kit.facts([
     ("MAGs scaffolded", kit.number(scaffolds.mags_scaffolded)),
     ("Skipped / failed", kit.number(scaffolds.mags_skipped) ~ " / " ~ kit.number(scaffolds.mags_failed)),

@@ -84,7 +84,8 @@ tools](other-tools.md) says what replaces each removed command. Below,
   directory.
 - **Removed commands and features** (replacements in [Other
   tools](other-tools.md)): `metator qc`, `contactmap`, `metacool` and `pairs`;
-  1.x's `scaffold`, which a new `scaffold` replaces (see Added);
+  1.x's `scaffold`, which a new `scaffolds` replaces (see Added; `scaffold`
+  still runs it);
   `pipeline -v`, `-J/--junctions` and `--no-metacool`;
   `-C/--cluster-matrix` and its matrices; `network -s/--self-contacts`; the
   plots `network_heatmap.png`, `MAGs_GC_distribution.png`,
@@ -140,7 +141,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   a run that stops in it, or before it, says to run `metacooler dendrogram`
   to complete the map. See [Dendrograms](formats.md#dendrograms).
   ([#112](https://github.com/koszullab/metaTOR/pull/112))
-- **`metator scaffold MAP -a ASSEMBLY [--pairs PAIRS [-e ENZYME]]` and
+- **`metator scaffolds MAP -a ASSEMBLY [--pairs PAIRS [-e ENZYME]]` and
   `pipeline`** order and orient the contigs of each MAG of the map
   of the clusters into scaffolds, from their Hi-C contacts, with instaGRAAL's
   refine, as instaGRAAL's CPU mode runs it (`instagraal-endtoend --mode cpu`,
@@ -167,7 +168,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   clusters, in its `/scaffolds` group, with metacooler: the pieces of the
   contigs of each scaffold, in order and oriented, the junctions, the
   circular scaffolds, and the status of each MAG; and the run, under
-  `metator` → `scaffold`. The map keeps its order and its tables. metacooler
+  `metator` → `scaffolds`. The map keeps its order and its tables. metacooler
   reads them back (`MetaCooler.scaffolds`: each contig's scaffold, its rank
   among the contigs of its MAG in the order of their scaffolds, which a
   viewer orders the contigs of each genome by, and its orientation there;
@@ -178,14 +179,16 @@ tools](other-tools.md) says what replaces each removed command. Below,
   later run that regroups the contigs (`validation`, `mge`), as `metacooler
   reassign`, keeps those of each MAG whose contigs stay together, and
   metacooler drops the others, with a warning that names them and `metator
-  scaffold`; `metacooler merge`, whose summed contacts are other contacts,
+  scaffolds`; `metacooler merge`, whose summed contacts are other contacts,
   drops them all. `pipeline` runs it by default, before `export`
-  (`[6/7] scaffold`), and stores them in the map of its clusters: a run that
+  (`[6/7] scaffolds`), and stores them in the map of its clusters: a run that
   cannot scaffold, from a map of one bin per contig or without instaGRAAL's
-  refine, has no step `scaffold`, and its log says why; `--scaffold` refuses
+  refine, has no step `scaffolds`, and its log says why; `--scaffold` refuses
   such a run before any work, and `--no-scaffold` leaves the step out.
-  metaTOR depends on instaGRAAL 0.3.0, the first release with refine, which
-  `pip install metator` installs. See [Scaffolds](formats.md#scaffolds).
+  `metator scaffold`, the name of 1.x's command, is an alias of
+  `metator scaffolds`. metaTOR depends on instaGRAAL 0.3.0, the first
+  release with refine, which `pip install metator` installs. See
+  [Scaffolds](formats.md#scaffolds).
   ([#112](https://github.com/koszullab/metaTOR/pull/112), [#113](https://github.com/koszullab/metaTOR/pull/113),
   [#117](https://github.com/koszullab/metaTOR/pull/117))
 - **`metator markers MAP -a ASSEMBLY`** finds miComplete's marker genes on
@@ -241,12 +244,12 @@ tools](other-tools.md) says what replaces each removed command. Below,
   `pipeline` write it too. New dependencies: `jinja2`, `pyyaml`. See [The
   report of a run](formats.md#the-report-of-a-run).
 - **The report has the dendrograms and the scaffolds** that the steps
-  `dendrogram` and `scaffold` of `pipeline` (or `metacooler dendrogram` and
-  `metator scaffold`) stored in the map, which it left out. `dendrogram`
+  `dendrogram` and `scaffolds` of `pipeline` (or `metacooler dendrogram` and
+  `metator scaffolds`) stored in the map, which it left out. `dendrogram`
   among the `steps` of the run when the map holds the dendrograms, with
   `dendrogram_method` and `dendrogram_distance`, and a section `dendrograms`
   (the genomes in the dendrogram of the genomes, and those with one of their
-  contigs). `scaffold` among the `steps`, with `scaffold_contacts`,
+  contigs). `scaffolds` among the `steps`, with `scaffold_contacts`,
   `scaffold_junction_bp` and `instagraal_version`, and its command line; a
   section `scaffolds` (the MAGs scaffolded, skipped and failed, their contigs
   and scaffolds, those that join contigs, the circular scaffolds, the
@@ -334,7 +337,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   clusters, 0.5.1 keeps a map updated in place from growing (see Fixed), and
   0.6.0 computes the dendrograms that `pipeline` stores (see Added). A gzip
   assembly is decompressed once per run. `host` stores its hosts as a link
-  set of the map, and `scaffold` its scaffolds as a group of the map
+  set of the map, and `scaffolds` its scaffolds as a group of the map
   (`/scaffolds`), which no release of metacooler has yet: metaTOR takes
   metacooler from the branch that adds them until the release that brings
   them, which then becomes the floor. ([#117](https://github.com/koszullab/metaTOR/pull/117))

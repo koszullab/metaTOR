@@ -221,7 +221,7 @@ DROPPED_SCAFFOLDS = ("Dropped the scaffolds", "The scaffolds of the genomes of %
 def _quiet_dropped_scaffolds():
     """Leave out of the log the warnings of metacooler that the scaffolds of
     the MAGs of a map are dropped (DROPPED_SCAFFOLDS) while a run writes a map
-    whose scaffolds it finds again (pipeline, in its step scaffold): the run
+    whose scaffolds it finds again (pipeline, in its step scaffolds): the run
     loses none."""
     mc_logger = logging.getLogger("metacooler")
 
@@ -914,22 +914,22 @@ MARKER_COLUMNS = ("markers_Bact105", "markers_Arch131")
 # (trained_genomes).
 ASSIGNMENT_DIGEST = "assignment_digest"
 
-# What metator scaffold stores in a map (see write_map and metator.scaffold):
+# What metator scaffolds stores in a map (see write_map and metator.scaffold):
 # the scaffolds of its MAGs, in the /scaffolds group of the map, with
 # metacooler (metacooler.write_scaffolds; see the format of metacooler,
 # /scaffolds): the parts of the contigs of each scaffold, in order, each
 # oriented, the junction between two contigs, the circular scaffolds, and the
 # status of each MAG (scaffolded, skipped or failed, and why: see
-# metator.scaffold.SCAFFOLDED); and the run, under the scaffold entry of its
+# metator.scaffold.SCAFFOLDED); and the run, under the scaffolds entry of its
 # metator metadata. metacooler computes the rest as it reads them
 # (MetaCooler.scaffolds): where each contig is in the scaffolds of its MAG, its
 # rank among the contigs of its MAG, from 1, in the order of their scaffolds,
 # which a viewer orders the contigs of each genome by, and the scaffolds of
 # each MAG, their N50, the largest and the circular ones. The map keeps its
-# order. metator scaffold, and the step scaffold of pipeline,
+# order. metator scaffolds, and the step scaffolds of pipeline,
 # replace them; every other run keeps them, those that regroup the contigs
 # too, but for the MAGs whose contigs they change (see SCAFFOLD_DEPENDS_ON).
-SCAFFOLD_ENTRY = "scaffold"
+SCAFFOLD_ENTRY = "scaffolds"
 
 # The scaffolds are derived data of the map, each MAG's of its contigs: an edit
 # of metacooler that regroups the contigs (and a run of metaTOR, which regroups
@@ -937,11 +937,11 @@ SCAFFOLD_ENTRY = "scaffold"
 # are, once it is done, those of one genome, and drops those of the others,
 # with a warning naming them and the tool that finds them again; one that
 # changes the contacts they were found from (pixels: a merge of maps) drops
-# them all. It leaves the scaffold entry of the metator metadata, which then
+# them all. It leaves the scaffolds entry of the metator metadata, which then
 # records a run whose scaffolds the map no longer holds (see holds_scaffolds),
 # but write_map drops it with the last of them.
 SCAFFOLD_DEPENDS_ON = ("pixels",)
-SCAFFOLD_TOOL = "metator scaffold"
+SCAFFOLD_TOOL = "metator scaffolds"
 
 
 def holds_partition(mc):
@@ -1083,7 +1083,7 @@ def _markers_found_in(mc):
 def scaffolds_tool(mc):
     """The tool that found the scaffolds that the map mc holds, as its
     /scaffolds group records it (SCAFFOLD_TOOL for those of metator
-    scaffold; another, for scaffolds that metacooler scaffolds add stored
+    scaffolds; another, for scaffolds that metacooler scaffolds add stored
     from an AGP file, say), "another tool" when it records none; None for a
     map without them."""
     held = mc.scaffolds
@@ -1094,9 +1094,9 @@ def scaffolds_tool(mc):
 
 
 def holds_scaffolds(mc):
-    """Whether the map mc holds the scaffolds of its MAGs that metator scaffold
+    """Whether the map mc holds the scaffolds of its MAGs that metator scaffolds
     found: its /scaffolds group, of SCAFFOLD_TOOL (see scaffolds_tool), none
-    of a run that scaffolds no MAG, but the status of each. Not the scaffold
+    of a run that scaffolds no MAG, but the status of each. Not the scaffolds
     entry of its metator metadata alone: an edit of metacooler that drops the
     scaffolds, or another tool that replaces them, leaves it (see
     SCAFFOLD_DEPENDS_ON), and it then records the run of the map as it was."""
@@ -1225,7 +1225,7 @@ def _store_markers(path, markers):
 
 @dataclass
 class Scaffolds:
-    """The scaffolds of the MAGs of a map, as metator scaffold stores them (see
+    """The scaffolds of the MAGs of a map, as metator scaffolds stores them (see
     write_map and metator.scaffold.map_scaffolds).
 
     Attributes
@@ -1244,7 +1244,7 @@ class Scaffolds:
         skipped or failed, see metator.scaffold.SCAFFOLDED) and why it was not
         scaffolded (reason, empty for a scaffolded MAG).
     entry : dict
-        What the map records of the run, under the scaffold entry of its
+        What the map records of the run, under the scaffolds entry of its
         metator metadata (see metator.cli.scaffold_entry)."""
 
     pieces: pd.DataFrame
@@ -1259,7 +1259,7 @@ def _store_scaffolds(path, scaffolds):
     of those of an earlier run: in its /scaffolds group, with
     metacooler.write_scaffolds, found from the contacts (SCAFFOLD_DEPENDS_ON)
     by SCAFFOLD_TOOL, the version of metaTOR that the entry records; and the
-    run under the scaffold entry of its metator metadata, whose other entries
+    run under the scaffolds entry of its metator metadata, whose other entries
     are kept."""
     import metacooler
 
@@ -1610,11 +1610,11 @@ def write_map(
     once the map is written, as they predate its new genomes (see
     markers_predate), unless markers_follow.
 
-    The scaffolds of the MAGs that metator scaffold stored in the map (see
+    The scaffolds of the MAGs that metator scaffolds stored in the map (see
     SCAFFOLD_ENTRY) are each MAG's of its contigs: a run that regroups the
     contigs (validation, mge) keeps those of each MAG whose contigs it keeps,
     and metacooler drops the others, with a warning that names them, unless
-    scaffolds_follow; the scaffold entry goes with the last of them.
+    scaffolds_follow; the scaffolds entry goes with the last of them.
 
     Parameters
     ----------
@@ -1653,7 +1653,7 @@ def write_map(
         alone (see _store_markers). Every other write keeps those that the
         map holds (see MARKERS_ENTRY).
     scaffolds : Scaffolds, optional
-        The scaffolds of the MAGs of the map (metator scaffold), stored alone
+        The scaffolds of the MAGs of the map (metator scaffolds), stored alone
         (see _store_scaffolds), in place of those that the map holds. Every
         other write keeps those that the map holds (see SCAFFOLD_ENTRY).
     force : bool
@@ -1686,7 +1686,7 @@ def write_map(
         left out (see _quiet_dropped_dendrograms).
     scaffolds_follow : bool
         Whether the run stores the scaffolds of the MAGs of the map once it is
-        written (pipeline, in its step scaffold): metacooler's warnings that
+        written (pipeline, in its step scaffolds): metacooler's warnings that
         the write drops those that the map holds, as it regroups the contigs,
         are left out (see _quiet_dropped_scaffolds).
 
@@ -1717,7 +1717,7 @@ def write_map(
     if markers is not None and any(store is not None for store in (network, partition, rounds, clusters, mge)):
         raise ValueError("write_map stores the marker genes of the contigs of metator markers alone: give markers alone.")
     if scaffolds is not None and any(store is not None for store in (network, partition, rounds, clusters, mge, hosts, markers)):
-        raise ValueError("write_map stores the scaffolds of the MAGs of metator scaffold alone: give scaffolds alone.")
+        raise ValueError("write_map stores the scaffolds of the MAGs of metator scaffolds alone: give scaffolds alone.")
     # What the hosts that the map holds describe, which the run replaces (see
     # HOST_ENTRY): none when it keeps them.
     replaced = (
