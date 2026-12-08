@@ -424,10 +424,12 @@ tools](other-tools.md) says what replaces each removed command. Below,
   earlier run, which they do not write, and refuse them without `-F`, before
   any work: they were left, and the report linked hosts that its map did not
   hold.
+  ([#118](https://github.com/koszullab/metaTOR/pull/118))
 - `pipeline` without `--mges` refuses the MGE files of an earlier version in
   its output directory (`mges_binned.fa`, `mge_hosts.txt`…) before any work,
   as it does with `--mges`: it refused them at its step `export`, once its
   clusters were made.
+  ([#118](https://github.com/koszullab/metaTOR/pull/118))
 
 ## [1.4.0] - 2026-11-17
 
