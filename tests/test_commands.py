@@ -256,10 +256,13 @@ def test_pipeline(a_map, tmp_path, run_cli):
     assert sections["clusters"]["final_clusters"] == str(len(mags)) and sorted(tables["mags"]["name"]) == mags
     assert (out / html).is_file() and (out / mqc).is_file()
     # The contig columns but depth, which a run without a depth file does not
-    # measure, then the marker genes of the contigs.
-    contigs = metacooler.MetaCooler(str(metacool)).contigs
-    assert [column for column in contigs.columns if not column.startswith("qc_")] == [
-        "name", "length", "genome_id", "gc", "n_restriction_sites", "markers_Bact105", "markers_Arch131"]  # fmt: skip
+    # measure; the marker genes of the contigs are in the group /markers of
+    # the map, both sets of them, which make the quality of its genomes.
+    mc = metacooler.MetaCooler(str(metacool))
+    assert [column for column in mc.contigs.columns if not column.startswith("qc_")] == [
+        "name", "length", "genome_id", "gc", "n_restriction_sites"]  # fmt: skip
+    assert mc.markers is not None and list(dict.fromkeys(mc.markers.sets["set"])) == ["Bact105", "Arch131"]
+    assert {"marker_set", "completeness", "redundancy"} <= set(mc.genome_stats().columns)
 
 
 def test_network_from_a_metacool(a_map, tmp_path, run_cli):

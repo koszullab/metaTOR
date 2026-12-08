@@ -64,8 +64,11 @@ dependencies = [
     # (0.4.0 and 0.5.0 kept every run's history in it, about 2 KB a run),
     # and 0.6.0, whose compute_dendrograms the pipeline's step dendrogram
     # calls. metator host also needs the link sets of a map (write_links,
-    # drop_links, MetaCooler.links), and metator scaffolds the /scaffolds
-    # group (write_scaffolds, MetaCooler.scaffolds), which no release has
+    # drop_links, MetaCooler.links), metator scaffolds the /scaffolds group
+    # (write_scaffolds, MetaCooler.scaffolds), and the validation and metator
+    # markers the /markers group, from which metator dump, export and report
+    # compute the quality of the genomes and clusters (write_markers,
+    # MetaCooler.markers, genome_stats, cluster_stats), which no release has
     # yet: the floor becomes the release that brings them
     # ([tool.uv.sources] below until then). The bioconda recipe of metaTOR, which the docs recommend, must
     # require metacooler>=0.6.0 too, pysam, pyrodigal and pyhmmer, and drop
@@ -153,12 +156,13 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "src/metator/version.py" }]
 
 [tool.uv.sources]
 # metator host stores the hosts of the MGE clusters as a link set of the map
-# (metacooler.write_links, MetaCooler.links), and metator scaffolds stores
-# the scaffolds of the MAGs in the /scaffolds group of the map
-# (metacooler.write_scaffolds, MetaCooler.scaffolds), which no release of
-# metacooler has yet: the branch that adds them, until
-# the release that brings them, when it becomes the floor of metacooler above
-# and this entry goes.
+# (metacooler.write_links, MetaCooler.links), metator scaffolds stores the
+# scaffolds of the MAGs in the /scaffolds group of the map
+# (metacooler.write_scaffolds, MetaCooler.scaffolds), and the validation the
+# marker genes of the contigs in its /markers group (metacooler.write_markers,
+# MetaCooler.genome_stats), which no release of metacooler has yet: the branch
+# that adds them, until the release that brings them, when it becomes the
+# floor of metacooler above and this entry goes.
 metacooler = { git = "https://github.com/js2264/metacooler", branch = "js/wizardly-galileo-njlga9" }
 
 [tool.ruff]

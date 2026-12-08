@@ -28,20 +28,18 @@ PAIRS_HEADER = "## pairs format v1.0\n#columns: readID chr1 pos1 chr2 pos2 stran
 
 
 def reassign(
-    metacool, contig_data, outfile, bin_summary=None, force=False, rounds=None, planned=None, metadata=None,
-    normalization="None", **stores,
+    metacool, contig_data, outfile, force=False, rounds=None, planned=None, metadata=None, normalization="None", **stores
 ):  # fmt: skip
     """The map of the clusters of a run, from the input map metacool, written at
     outfile as metator validation writes it (see metator.metacool.write_map):
     the final clusters of a contig data file (its Name and Final_cluster
-    columns, ND, - or empty for none), the summary of the clusters
-    (bin_summary: none, the cluster names alone), the clustering rounds of the
-    run (rounds), its entry validation (the version of metaTOR, and metadata),
-    and what stores adds (the partition entry of a pipeline run), with the
-    network of the contigs, as pipeline stores it: the columns of the contig
-    data that metaTOR measured (those of CONTIG_COLUMNS with numbers), and the
-    weights of the normalization (none for "None", the default); normalization
-    None: no network."""
+    columns, ND, - or empty for none), the genomes by name, the clustering
+    rounds of the run (rounds), its entry validation (the version of metaTOR,
+    and metadata), and what stores adds (the partition entry of a pipeline
+    run), with the network of the contigs, as pipeline stores it: the columns
+    of the contig data that metaTOR measured (those of CONTIG_COLUMNS with
+    numbers), and the weights of the normalization (none for "None", the
+    default); normalization None: no network."""
     table = pd.read_csv(contig_data, sep="\t", dtype={"Name": str, "Final_cluster": str}, keep_default_na=False)
     if normalization is not None:
         stores["network"] = mtmc.Network(table, normalization)
@@ -49,7 +47,6 @@ def reassign(
     binned = ~final.isin(mtmc.UNBINNED)
     clusters = mtmc.FinalClusters(
         dict(zip(table["Name"][binned], final[binned], strict=True)),
-        None if bin_summary is None else str(bin_summary),
         rounds,
         {"version": __version__, **(metadata or {})},
     )
@@ -123,7 +120,9 @@ def assert_contig_columns(path, contig_data, columns=CONTIG_COLUMNS):
 
 
 def write_bin_summary(metagenome, path):
-    """A cluster_summary.txt file, written as validation writes it."""
+    """A cluster_summary.txt file, written as validation writes it, which
+    metaTOR 1.4.0 stored in the genomes table of the map of the clusters (see
+    map_of_1x)."""
     final_bin = _bin_names(metagenome)
     summary = {}
     for i, genome in enumerate(metagenome.genomes):
@@ -145,7 +144,8 @@ def write_bin_summary(metagenome, path):
 
 @pytest.fixture
 def binning(metagenome, metagenome_files, tmp_path):
-    """Pairs, contig data and bin summary of a binning of the mock community."""
+    """Pairs, contig data and bin summary of a binning of the mock community (the
+    bin summary, which the map of the clusters of metaTOR 1.4.0 held)."""
     return {
         "pairs": metagenome_files["pairs"],
         "contig_data": write_contig_data(metagenome, tmp_path / "contig_data_final.txt"),
@@ -235,7 +235,7 @@ def test_write_map_takes_the_rounds_of_a_validation_from_its_clusters(tmp_path):
     the map is read: the rounds and the genomes of a validation are those of its
     clusters. reassign without the round mge is refused too: it makes genomes
     of the clusters of that round."""
-    clusters = mtmc.FinalClusters({}, None, None, {})
+    clusters = mtmc.FinalClusters({}, None, {})
     paths = str(tmp_path / "absent.metacool"), str(tmp_path / "out.metacool")
     for extra in [{"rounds": ()}, {"round_names": ["core"]}, {"mge": (None, {"name": "mge"})}]:
         with pytest.raises(ValueError, match=r"^write_map takes the clustering rounds and the genomes of a validation"):
@@ -243,16 +243,6 @@ def test_write_map_takes_the_rounds_of_a_validation_from_its_clusters(tmp_path):
     for extra in [{}, {"mge": (None, {"name": "mge_random"})}]:
         with pytest.raises(ValueError, match=r"^reassign makes genomes of the clusters of the round mge: give them as mge"):
             mtmc.write_map(*paths, reassign=True, **extra)
-
-
-@pytest.mark.parametrize("value", ["one\ttwo", "one\ntwo"], ids=["a tab", "a line break"])
-def test_a_genomes_table_refuses_a_value_of_two_fields(value, tmp_path):
-    """A value of the genomes table of a map with a tab or a line break, which no
-    field of a table of text holds, is refused, rather than written as two
-    fields (see metator.metacool._write_genomes_table)."""
-    table = pd.DataFrame({"note": [value]}, index=["genome_1"])
-    with pytest.raises(mtmc.MetacoolError, match=r"holds a tab or a line break, which a table of genomes cannot hold"):
-        mtmc._write_genomes_table(table, tmp_path / "genomes.txt")
 
 
 def test_non_ascii_names_shown():
@@ -296,26 +286,6 @@ def test_no_bin_names_are_those_of_metacooler():
     for name in mtmc.METACOOLER_UNBINNED:
         with pytest.raises(mtmc.MetacoolError, match="Rename the 2 cluster"):
             mtmc.check_bin_names(["metator_00001_00000", name.upper(), f" {name} "])
-
-
-def test_misaligned_bin_summary(metagenome, binning, tmp_path):
-    """A bin summary whose header has more fields than its rows (the names of
-    miComplete's columns split at their spaces, as an old cluster_summary.txt
-    had them: 18 and 15): metacooler cannot tell which column each value
-    belongs to."""
-    metacool = unbinned_map(tmp_path / "contigs.metacool", metagenome, binning["pairs"])
-    columns = ["Length", "GC-content", "Present Markers", "Completeness", "Redundancy", "Weighted completeness",
-               "Weighted redundancy", "Contigs", "N50", "L50", "N90", "L90", "CDs", "HiC_abundance"]  # fmt: skip
-    clusters = sorted(set(_bin_names(metagenome).values()) - {"ND"})
-    header = "\t" + "\t".join(" ".join(columns).split(" ")) + "\n"
-    summary = tmp_path / "cluster_summary.txt"
-    summary.write_text(header + "".join(name + "\t1" * len(columns) + "\n" for name in clusters))
-    out = tmp_path / "map.metacool"
-    with pytest.raises(mtmc.MetacoolError, match=r"^Genomes table is misaligned: .*cluster_summary\.txt\n") as error:
-        reassign(str(metacool), str(binning["contig_data"]), str(out), bin_summary=str(summary))
-    assert "header names 18 column(s), but no data row has more than 15" in str(error.value)
-    assert isinstance(error.value.__cause__, ValueError)
-    assert not out.exists()
 
 
 def test_outfile_in_a_file(metagenome, binning, tmp_path):
@@ -445,7 +415,7 @@ def test_map_of_the_bins_from_a_map(metagenome, binning, tmp_path):
     metacool = unbinned_map(tmp_path / "contigs.metacool", metagenome, binning["pairs"])
     before = metacool.read_bytes()
     expected = tmp_path / "pairs.metacool"
-    tables = {"bin_summary": str(binning["bin_summary"]), "metadata": {"command": "metator pipeline"}}
+    tables = {"metadata": {"command": "metator pipeline"}}
     pairs_map(binning["pairs"], binning["contig_data"], expected, **tables)
     out = tmp_path / "out" / "bins.metacool"
     reassign(str(metacool), str(binning["contig_data"]), str(out), normalization="None", **tables)
@@ -484,7 +454,7 @@ def test_map_of_the_bins_from_a_map_of_metacooler_0_2_0(metagenome, binning, tmp
         for column in QC_CONTIG_COLUMNS:
             del handle["contigs"][column]
     out = tmp_path / "bins.metacool"
-    reassign(str(metacool), str(binning["contig_data"]), str(out), bin_summary=str(binning["bin_summary"]))
+    reassign(str(metacool), str(binning["contig_data"]), str(out))
 
     metacooler.validate(str(out), full=True)
     qc = cooler.Cooler(str(out)).info["metadata"]["qc"]
@@ -500,7 +470,7 @@ def test_map_of_the_bins_from_a_1kb_map(metagenome, binning, tmp_path):
     pair."""
     metacool = unbinned_map(tmp_path / "contigs.metacool", metagenome, binning["pairs"], binsize=1000)
     out = tmp_path / "bins.metacool"
-    reassign(str(metacool), str(binning["contig_data"]), str(out), bin_summary=str(binning["bin_summary"]))
+    reassign(str(metacool), str(binning["contig_data"]), str(out))
 
     metacooler.validate(str(out), full=True)
     bins, source = cooler.Cooler(str(out)).bins()[:], cooler.Cooler(str(metacool)).bins()[:]
@@ -522,8 +492,19 @@ def test_map_of_the_bins_from_a_1kb_map(metagenome, binning, tmp_path):
 
 
 def mtmc_map(binning, tmp_path):
-    """The map of the pairs of the binning (see pairs_map)."""
+    """The map of the pairs of the binning (see pairs_map), its genomes by name,
+    as a run writes the map of its clusters."""
     path = tmp_path / "pairs.metacool"
+    if not path.exists():
+        pairs_map(binning["pairs"], binning["contig_data"], path)
+    return path
+
+
+def map_of_1x(binning, tmp_path):
+    """The map of the pairs of the binning as metaTOR 1.4.0 wrote it (see
+    pairs_map): its genomes table holds the values of the bin summary of the
+    run, which describe its genomes."""
+    path = tmp_path / "pairs_1x.metacool"
     if not path.exists():
         pairs_map(binning["pairs"], binning["contig_data"], path, bin_summary=binning["bin_summary"])
     return path
@@ -552,10 +533,10 @@ def test_map_of_the_bins_from_a_cut_map(binned, metagenome, binning, tmp_path, l
     assert bool(lacking) == (binned == "assembly")
     if lacking:
         with pytest.raises(mtmc.MetacoolError, match=rf"^{len(lacking)} contig\(s\) of the final clusters are not contigs"):
-            reassign(str(metacool), str(contig_data), str(out), bin_summary=str(binning["bin_summary"]))
+            reassign(str(metacool), str(contig_data), str(out))
         assert not out.exists()
         return
-    reassign(str(metacool), str(contig_data), str(out), bin_summary=str(binning["bin_summary"]), normalization="None")
+    reassign(str(metacool), str(contig_data), str(out), normalization="None")
 
     metacooler.validate(str(out), full=True)
     assert assignment(out) == {name: found for name, found in final_bins(metagenome).items() if name in kept}
@@ -579,7 +560,7 @@ def test_map_of_the_bins_from_an_mmetacool_entry(metagenome, binning, tmp_path):
     metacooler.create_mmetacool(collection, {"lib1": metacool})
     uri = f"{collection}::entries/lib1"
     for source, out in [(str(metacool), tmp_path / "from_map.metacool"), (uri, tmp_path / "from_entry.metacool")]:
-        reassign(source, str(binning["contig_data"]), str(out), bin_summary=str(binning["bin_summary"]))
+        reassign(source, str(binning["contig_data"]), str(out))
         metacooler.validate(str(out), full=True)
     assert_same_map(tmp_path / "from_entry.metacool", tmp_path / "from_map.metacool")
     metadata = cooler.Cooler(str(tmp_path / "from_entry.metacool")).info["metadata"]
@@ -590,7 +571,7 @@ def test_map_of_the_bins_from_a_map_without_qc(metagenome, binning, tmp_path):
     """From a map that has no QC block: the map of the bins has none either."""
     metacool = unbinned_map(tmp_path / "contigs.metacool", metagenome, binning["pairs"], qc=False)
     out = tmp_path / "bins.metacool"
-    reassign(str(metacool), str(binning["contig_data"]), str(out), bin_summary=str(binning["bin_summary"]))
+    reassign(str(metacool), str(binning["contig_data"]), str(out))
     metacooler.validate(str(out), full=True)
     assert "qc" not in cooler.Cooler(str(out)).info["metadata"]
     assert not [column for column in metacooler.MetaCooler(str(out)).genomes.columns if column.startswith("qc_")]
@@ -601,16 +582,17 @@ def test_map_of_the_bins_from_a_map_without_qc(metagenome, binning, tmp_path):
 def test_map_of_no_bin_from_a_map(source, metagenome, binning, tmp_path, logged):
     """A run with no final bin: every contig of the map in __unbinned__, its only
     genome, with no column of a bin summary, even when the input map is that of
-    an earlier binning, whose bin summary columns would be stale (and no
-    warning of metacooler that __unbinned__ keeps them)."""
+    an earlier binning, whose bin summary columns would be stale (as metaTOR
+    1.4.0 wrote it; and no warning of metacooler that __unbinned__ keeps
+    them)."""
     if source == "unbinned":
         metacool = unbinned_map(tmp_path / "contigs.metacool", metagenome, binning["pairs"])
     else:
-        metacool = mtmc_map(binning, tmp_path)
+        metacool = map_of_1x(binning, tmp_path)
         assert "Completeness" in metacooler.MetaCooler(str(metacool)).genomes.columns
     contig_data = write_contig_data(metagenome, tmp_path / "no_bin.txt", dict.fromkeys(_bin_names(metagenome), "ND"))
     out = tmp_path / "bins.metacool"
-    reassign(str(metacool), str(contig_data), str(out), bin_summary=str(binning["bin_summary"]), normalization="None")
+    reassign(str(metacool), str(contig_data), str(out), normalization="None")
 
     metacooler.validate(str(out), full=True)
     mc = metacooler.MetaCooler(str(out))
@@ -624,12 +606,13 @@ def test_map_of_no_bin_from_a_map(source, metagenome, binning, tmp_path, logged)
     assert [message for level, message in logged() if level == "WARNING"] == []
 
 
-def test_map_of_the_bins_without_a_bin_summary(metagenome, binning, tmp_path, logged):
-    """From the map of an earlier binning, another binning without a bin summary:
-    no column of the earlier bin summary in the genomes table, and no warning
-    of metacooler that a bin keeps them, which metaTOR's command, with no
-    genomes table to give, could not act on."""
-    earlier = mtmc_map(binning, tmp_path)
+def test_map_of_the_bins_drops_the_values_of_the_earlier_genomes(metagenome, binning, tmp_path, logged):
+    """From the map of an earlier binning, whose genomes table holds the values of
+    its bin summary (as metaTOR 1.4.0 wrote it), another binning: the genomes
+    by name, no column of the earlier bin summary, and no warning of
+    metacooler that a bin keeps them, which metaTOR's command could not act
+    on."""
+    earlier = map_of_1x(binning, tmp_path)
     final_bin = _bin_names(metagenome)
     merged = {final_bin[genome.contigs[0].name] for genome in metagenome.genomes[:2]}
     final_bin = {name: ("metator_00099_00000" if bin_name in merged else bin_name) for name, bin_name in final_bin.items()}
@@ -672,7 +655,7 @@ def test_map_of_the_bins_drops_the_columns_of_an_earlier_run(earlier, metagenome
     stale = {"Unnamed: 0", "ID", "Size", "Restriction_site", f"Overlapping_{bins}_ID", f"Recursive_{bins}_contigs"}
     assert stale <= set(metacooler.MetaCooler(str(earlier_map)).contigs.columns)
     out = tmp_path / "clusters.metacool"
-    reassign(str(earlier_map), contig_data, str(out), bin_summary=str(binning["bin_summary"]))
+    reassign(str(earlier_map), contig_data, str(out))
 
     metacooler.validate(str(out), full=True)
     assert assignment(out) == final_bins(metagenome)
@@ -701,7 +684,7 @@ def test_map_of_the_bins_from_the_map_of_an_earlier_run(earlier_bins, metagenome
         contig_data = write_contig_data(metagenome, tmp_path / "earlier.txt", final_bin)
         pairs_map(binning["pairs"], contig_data, earlier)
     out = tmp_path / "bins.metacool"
-    reassign(str(earlier), str(binning["contig_data"]), str(out), bin_summary=str(binning["bin_summary"]), normalization="None")
+    reassign(str(earlier), str(binning["contig_data"]), str(out), normalization="None")
 
     metacooler.validate(str(out), full=True)
     expected = mtmc_map(binning, tmp_path)
@@ -738,7 +721,7 @@ def test_map_of_the_bins_replaces_the_input_map(how, metagenome, binning, tmp_pa
         metacool = f"{metacool}::/"
     in_place = how != "outfile a link"
     assert mtmc.is_input_map(str(metacool), str(outfile)) == in_place
-    reassign(str(metacool), str(binning["contig_data"]), str(outfile), bin_summary=str(binning["bin_summary"]), force=True)
+    reassign(str(metacool), str(binning["contig_data"]), str(outfile), force=True)
 
     assert not outfile.is_symlink()
     metacooler.validate(str(outfile), full=True)
@@ -870,7 +853,7 @@ def test_input_map_kept_when_the_map_of_the_bins_fails(
         monkeypatch.setattr("metacooler.io.reassign.validate", _fail_in_validate)
         message = "pixels out of order"
     with pytest.raises(mtmc.MetacoolError, match=f"^{re.escape(message)}$") as raised:
-        reassign(str(metacool), str(binning["contig_data"]), str(outfile), bin_summary=str(binning["bin_summary"]), force=True)
+        reassign(str(metacool), str(binning["contig_data"]), str(outfile), force=True)
     assert str(raised.value.__cause__) == message
     assert outfile.read_bytes() == before
     assert sorted(path.name for path in out.iterdir()) == ["metator.metacool"]
@@ -933,7 +916,7 @@ def _map_and_its_clusters(metagenome, binning, tmp_path):
     clusters, whose bins are grouped by cluster: another order."""
     unbinned = unbinned_map(tmp_path / "contigs.metacool", metagenome, binning["pairs"])
     clusters = tmp_path / "clusters.metacool"
-    reassign(str(unbinned), str(binning["contig_data"]), str(clusters), bin_summary=str(binning["bin_summary"]))
+    reassign(str(unbinned), str(binning["contig_data"]), str(clusters))
     return unbinned, clusters
 
 
@@ -997,7 +980,7 @@ def test_a_stop_as_cooler_writes_leaves_no_file(metagenome, binning, tmp_path, m
         path.write_text("another run's")
     monkeypatch.setattr(metacooler, "reassign", _stopped_as_cooler_writes)
     with pytest.raises(KeyboardInterrupt):
-        reassign(str(outfile), str(binning["contig_data"]), str(outfile), bin_summary=str(binning["bin_summary"]), force=True)
+        reassign(str(outfile), str(binning["contig_data"]), str(outfile), force=True)
     assert outfile.read_bytes() == before
     assert sorted(path.name for path in out.iterdir()) == sorted(["metator.metacool", *(path.name for path in others)])
 
@@ -1018,7 +1001,7 @@ def test_partial_file_removed_on_an_unexpected_error(metagenome, binning, tmp_pa
     # The full validation of the staged map, before metacooler renames it.
     monkeypatch.setattr("metacooler.schema.validate", _fail_unexpectedly)
     with pytest.raises(RuntimeError, match=r"^unexpected failure$"):
-        reassign(str(outfile), str(binning["contig_data"]), str(outfile), bin_summary=str(binning["bin_summary"]), force=True)
+        reassign(str(outfile), str(binning["contig_data"]), str(outfile), force=True)
     assert outfile.read_bytes() == before
     # The staged copy, in a private directory next to the map, is removed.
     assert sorted(path.name for path in out.iterdir()) == ["metator.metacool"]
@@ -1153,10 +1136,9 @@ def test_map_of_the_bins_from_the_map_of_the_contigs(final, metagenome, metageno
         order = metacooler.MetaCooler(str(outfile)).contigs.name
         final_bin = {name: f"metator_0000{1 + (i >= 20)}_00000" for i, name in enumerate(order)}
     contig_data_file = final_contig_data(contig_data, metagenome.pairs, final_bin, out / "contig_data_final.txt")
-    tables = {"bin_summary": str(write_bin_summary(metagenome, out / "cluster_summary.txt")), **run}
-    reassign(str(outfile), str(contig_data_file), str(outfile), force=True, **tables)
+    reassign(str(outfile), str(contig_data_file), str(outfile), force=True, **run)
     expected = tmp_path / "pairs.metacool"
-    pairs_map(pairs, contig_data_file, expected, assembly_name="synthetic", **tables)
+    pairs_map(pairs, contig_data_file, expected, assembly_name="synthetic", **run)
 
     metacooler.validate(str(outfile), full=True)
     clr, ref = cooler.Cooler(str(outfile)), cooler.Cooler(str(expected))
@@ -1185,7 +1167,7 @@ def test_map_of_the_bins_from_the_map_of_the_contigs(final, metagenome, metageno
         ([], [f"contigs.{column}" for column in columns]),
         ([f"contigs.{column}" for column in columns], []),
     ]
-    assert sorted(path.name for path in out.iterdir()) == ["cluster_summary.txt", "contig_data_final.txt", "metator.metacool"]
+    assert sorted(path.name for path in out.iterdir()) == ["contig_data_final.txt", "metator.metacool"]
 
 
 @pytest.mark.parametrize("mode", [0o600, 0o640])
@@ -1194,7 +1176,7 @@ def test_a_map_updated_in_place_keeps_its_mode(metagenome, binning, tmp_path, mo
     map stays private (it got the mode of a new file)."""
     metacool = unbinned_map(tmp_path / "contigs.metacool", metagenome, binning["pairs"])
     metacool.chmod(mode)
-    reassign(str(metacool), str(binning["contig_data"]), str(metacool), bin_summary=str(binning["bin_summary"]), force=True)
+    reassign(str(metacool), str(binning["contig_data"]), str(metacool), force=True)
     assert metacool.stat().st_mode & 0o777 == mode
 
 
@@ -1205,7 +1187,7 @@ def test_a_map_updated_again_and_again_does_not_grow(metagenome, binning, tmp_pa
     metacool = unbinned_map(tmp_path / "contigs.metacool", metagenome, binning["pairs"])
     sizes = []
     for _ in range(6):
-        reassign(str(metacool), str(binning["contig_data"]), str(metacool), bin_summary=str(binning["bin_summary"]), force=True)
+        reassign(str(metacool), str(binning["contig_data"]), str(metacool), force=True)
         sizes.append(metacool.stat().st_size)
     assert max(sizes[1:]) - sizes[1] < 8_000, sizes
     metacooler.validate(str(metacool), full=True)
@@ -1252,9 +1234,7 @@ def test_a_new_map_has_the_mode_of_a_new_file(metagenome, binning, tmp_path, wri
     previous = os.umask(umask)
     try:
         if writer == "reassign_metacool":
-            reassign(
-                str(metacool), str(binning["contig_data"]), str(outfile), bin_summary=str(binning["bin_summary"]), force=True
-            )
+            reassign(str(metacool), str(binning["contig_data"]), str(outfile), force=True)
         else:
             write_rounds(str(metacool), str(outfile), _one_round(metacool))
     finally:
@@ -1750,11 +1730,11 @@ def test_write_map_says_nothing_of_the_dendrograms_that_its_run_computes_again(b
         return [message for level, message in logged() if level == "WARNING" and "dendrograms" in message]
 
     assert mtmc.store_dendrograms(str(path))
-    clusters = mtmc.FinalClusters({name: "metator_00001_00000" for name in contigs[:10]}, None, None, {})
+    clusters = mtmc.FinalClusters({name: "metator_00001_00000" for name in contigs[:10]}, None, {})
     mtmc.write_map(str(path), str(path), clusters=clusters, force=True, dendrograms_follow=True)
     assert metacooler.MetaCooler(str(path)).dendrograms == [] and dropped() == []
     assert mtmc.store_dendrograms(str(path))
-    clusters = mtmc.FinalClusters({name: "metator_00002_00000" for name in contigs[:12]}, None, None, {})
+    clusters = mtmc.FinalClusters({name: "metator_00002_00000" for name in contigs[:12]}, None, {})
     mtmc.write_map(str(path), str(path), clusters=clusters, force=True)
     assert metacooler.MetaCooler(str(path)).dendrograms == []
     assert [message.split(":")[0] for message in dropped()] == ["Dropped the dendrograms"]

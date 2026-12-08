@@ -82,22 +82,21 @@ The log follows the steps of the run (excerpt):
 INFO :: ## MetaTOR: v1.4.0 log file
 INFO :: ## cmd: metator pipeline sample.metacool --assembly assembly.fa --enzyme DpnII --depth depth.txt --size 20000 --threads 4 --outdir binning --no-clean-up
 ...
-INFO :: [1/7] network: the contigs of sample.metacool and their contacts
-INFO :: [2/7] partition: the clusters of the network
+INFO :: [1/6] network: the contigs of sample.metacool and their contacts
+INFO :: [2/6] partition: the clusters of the network
 INFO :: 420 core clusters, merged into 231 overlapping clusters.
-INFO :: [3/7] validation: miComplete checks the clusters, and the contaminated ones are partitioned again
+INFO :: [3/6] validation: miComplete checks the clusters, the contaminated ones are partitioned again, and the marker genes of the contigs are found in the final clusters
 INFO :: 24 of the 231 overlapping clusters reach 20000 bp, 0.72 Mb in all: miComplete checks them.
 ...
 INFO :: Other clusters: 24	Total Size: 720373
-INFO :: [4/7] markers: the marker genes of the contigs, as miComplete finds them in their clusters
 ...
-INFO :: [5/7] dendrogram: the genomes and the contigs of each genome, clustered hierarchically
-INFO :: [6/7] scaffolds: the contigs of each MAG ordered and oriented into scaffolds by instaGRAAL
+INFO :: [4/6] dendrogram: the genomes and the contigs of each genome, clustered hierarchically
+INFO :: [5/6] scaffolds: the contigs of each MAG ordered and oriented into scaffolds by instaGRAAL
 ...
 WARNING :: 1 MAG(s) failed, refine stopped: Not enough contacts inside contigs to measure how contacts decay with distance: metator_00001_00000.
 INFO :: 23 MAG(s) skipped, no contig of 15,000 bp or more, which refine joins: metator_00004_00000, metator_00005_00000, metator_00006_00000, metator_00007_00000, metator_00008_00000, ... (+18 more).
 ...
-INFO :: [7/7] export: the outputs of the run, from its map
+INFO :: [6/6] export: the outputs of the run, from its map
 ...
 INFO :: The report of the run, from its map: binning/sample.report.txt, binning/sample.report.html, binning/sample.report_mqc.yaml
 INFO :: Final contact map written after 0h 0m 10s: binning/sample.metacool

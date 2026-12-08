@@ -64,11 +64,11 @@ in `binning/`:
 
 | Command | What it does |
 |---|---|
-| `pipeline` | Runs `network`, `partition`, `validation` and `markers`; with `--mges`, then `mge` and `host`; then the dendrograms, and `scaffolds` whenever it can. |
+| `pipeline` | Runs `network`, `partition` and `validation`; with `--mges`, then `mge` and `host`; then the dendrograms, and `scaffolds` whenever it can. |
 | `network` | Builds the network of the contigs and stores it in the map. |
 | `partition` | Partitions the network many times with Louvain or Leiden. |
-| `validation` | Checks the clusters with miComplete, and partitions the contaminated ones again. |
-| `markers` | Stores the marker genes of each contig, as miComplete finds them, in the map. |
+| `validation` | Checks the clusters with miComplete, partitions the contaminated ones again, and stores the marker genes of each contig, found in the final clusters, in the map. |
+| `markers` | Stores the marker genes of each contig, as miComplete finds them in its genome, in the map. |
 | `mge` | Clusters the contigs of mobile genetic elements. |
 | `host` | Finds the MAGs that host the MGE clusters. |
 | `scaffolds` | Orders and orients the contigs of each MAG into scaffolds, with instaGRAAL, and stores them in the map. |

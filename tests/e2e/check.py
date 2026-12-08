@@ -18,6 +18,8 @@ seeds of the community and of the run are fixed:
 - each genome has --min-completeness (90 %) or more of its bp in one MAG;
 - with --mges, each MGE is one MGE cluster of its contigs alone, hosted by the
   MAG of its host genome;
+- the map holds the marker genes of its contigs (its /markers group), which
+  the validation stores;
 - every MAG with a contig that refine joins (metator.scaffold's
   MIN_CONTIG_LENGTH, 15 kb, or more) is scaffolded, as both the map's
   scaffolds and scaffolds/scaffolds.txt say;
@@ -38,15 +40,15 @@ import pandas as pd
 
 from metator.scaffold import MIN_CONTIG_LENGTH
 
-STEPS = ["network", "partition", "validation", "markers", "dendrogram", "scaffolds", "export"]
+STEPS = ["network", "partition", "validation", "dendrogram", "scaffolds", "export"]
 
 
 def expected_steps(start, mges):
     """The steps of metator pipeline, in order: from pairs or BAM files it
-    builds the map first, and --mges adds mge and host after markers."""
+    builds the map first, and --mges adds mge and host after validation."""
     steps = list(STEPS)
     if mges:
-        steps[4:4] = ["mge", "host"]
+        steps[3:3] = ["mge", "host"]
     return ["map", *steps] if start == "pairs" else steps
 
 
@@ -153,10 +155,16 @@ def main(argv=None):
     contigs = mc.contigs.set_index("name")
     contigs["cluster"] = contigs["genome_id"].map(mc.genomes["name"])
     contigs = contigs.join(truth)  # Genome, Kind, Host, Start, End, Reverse... of each contig
-    # The MGE clusters: True in the column mge (a string), which a run without --mges has not.
-    is_mge = genomes.get("mge", pd.Series("False", index=genomes.index)).astype(str) == "True"
+    # The MGE clusters: the genomes named after a cluster of the round mge,
+    # which mge --reassign makes of them; a run without --mges has no round mge.
+    rounds = [str(entry.get("name")) for entry in mc.cluster_rounds]
+    mge_clusters = set(mc.cluster_members("mge")["cluster"].astype(str)) if "mge" in rounds else set()
+    is_mge = pd.Series([name in mge_clusters for name in genomes.index], index=genomes.index, dtype=bool)
     mags = [name for name in genomes.index if name != "__unbinned__" and not is_mge[name]]
     print(f"{len(mags)} MAG(s), {int(is_mge.sum())} MGE cluster(s)")
+    # The marker genes of the contigs, which the validation stores in the map
+    # (none found on the random sequences of the community, but the group).
+    checks.require(mc.markers is not None, "the map holds no marker genes of its contigs: it has no /markers group")
 
     # The MAGs: the genome each comes from, and where each genome went.
     origin = contigs["Genome" if args.mges else "Host"]

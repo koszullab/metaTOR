@@ -620,7 +620,6 @@ def run_map(
     force,
     others=(),
     rounds=None,
-    keeps_markers=False,
 ):
     """The map of a network or pipeline run (command), checked before any work,
     as (map, outfile, planned, enzyme): the map that the run starts from, the
@@ -641,9 +640,7 @@ def run_map(
     pipeline --mges), which the map that it writes is refused to be, as its
     inputs; rounds: the clustering rounds that the run replaces in the map
     that it updates in place, which it warns of (see
-    warn_of_what_is_replaced); keeps_markers: whether the run keeps the
-    marker genes of the contigs that the map holds (pipeline --no-markers),
-    which it does not warn of then."""
+    warn_of_what_is_replaced)."""
     if inputs.kind == mti.MAP:
         input_map = inputs.map
         run_input(input_map)
@@ -654,7 +651,7 @@ def run_map(
         enzyme = run_enzymes(enzyme, input_map)
         check_normalization(normalization, enzyme, depth, input_map)
         resolved_parameters(map=input_map)
-        planned = hold_map(held, command, input_map, outfile, in_place, rounds, inplace, keeps_markers)
+        planned = hold_map(held, command, input_map, outfile, in_place, rounds, inplace)
         return input_map, outfile, planned, enzyme
     outfile = made_map_path(inputs, name, outdir, inplace, force)
     refuse_an_input_as_the_map(outfile, False, [assembly, depth, *inputs.files, *others])
@@ -776,9 +773,9 @@ REPLACED_IN_PLACE = {
 REPLACES_HOSTS = ("host", "partition", "validation", "pipeline")
 
 # The runs that replace the marker genes of the contigs that a map holds:
-# markers, and pipeline, whose step markers finds them in its clusters. The
-# other runs keep them (see metator.metacool.MARKERS_ENTRY).
-REPLACES_MARKERS = ("markers", "pipeline")
+# markers, and validation and pipeline, which find them in their final
+# clusters. The other runs keep them (see metator.metacool.ASSIGNMENT_DIGEST).
+REPLACES_MARKERS = ("markers", "validation", "pipeline")
 
 # The runs that replace the scaffolds of the MAGs that a map holds: scaffolds,
 # and pipeline, whose step scaffolds finds them in its clusters. validation and
@@ -788,7 +785,7 @@ REPLACES_MARKERS = ("markers", "pipeline")
 REPLACES_SCAFFOLDS = ("scaffolds", "pipeline")
 
 
-def warn_of_what_is_replaced(command, metacool, rounds=None, inplace=False, keeps_markers=False):
+def warn_of_what_is_replaced(command, metacool, rounds=None, inplace=False):
     """Warn, before any work, that a run (command) that updates the map metacool
     in place (with --inplace: inplace, or as the map of its output directory)
     replaces what the map holds already: its clusters (the genomes other than
@@ -801,11 +798,10 @@ def warn_of_what_is_replaced(command, metacool, rounds=None, inplace=False, keep
     Neither can be found again in the updated map, and neither can the hosts
     of its MGE clusters that metator host stored in it, which the run replaces
     too (see REPLACES_HOSTS), nor the marker genes of its contigs that metator
-    markers stored in it, which markers and pipeline replace (see
-    REPLACES_MARKERS), but pipeline --no-markers, which keeps them
-    (keeps_markers), nor the scaffolds of its MAGs that metator scaffolds, or
-    another tool, stored in it, which scaffolds and pipeline replace (see
-    REPLACES_SCAFFOLDS)."""
+    markers, the validation, or another tool, stored in it, which markers,
+    validation and pipeline replace (see REPLACES_MARKERS), nor the scaffolds
+    of its MAGs that metator scaffolds, or another tool, stored in it, which
+    scaffolds and pipeline replace (see REPLACES_SCAFFOLDS)."""
     clusters, steps, names = REPLACED_IN_PLACE[command]
     replaces_hosts = command in REPLACES_HOSTS or (command == "mge" and mtcl.MGE in (rounds or ()))
     names = names if rounds is None else tuple(rounds)
@@ -817,7 +813,7 @@ def warn_of_what_is_replaced(command, metacool, rounds=None, inplace=False, keep
                 str(entry["name"]) for entry in mc.cluster_rounds if entry.get("step") in steps or entry.get("name") in names
             ]
             hosts = replaces_hosts and mtmc.holds_hosts(mc)
-            markers = command in REPLACES_MARKERS and not keeps_markers and mtmc.holds_markers(mc)
+            markers = mtmc.markers_tool(mc) if command in REPLACES_MARKERS else None
             scaffolds = mtmc.scaffolds_tool(mc) if command in REPLACES_SCAFFOLDS else None
     except mtmc.MetacoolError as error:
         logger.error(str(error))
@@ -830,7 +826,7 @@ def warn_of_what_is_replaced(command, metacool, rounds=None, inplace=False, keep
     if hosts:
         held.append("the hosts of its MGE clusters (metator host)")
     if markers:
-        held.append("the marker genes of its contigs (metator markers)")
+        held.append(f"the marker genes of its contigs ({markers})")
     if scaffolds:
         held.append(f"the scaffolds of its MAGs ({scaffolds})")
     if held:
@@ -1045,11 +1041,11 @@ def log_end(started, what, where=None):
 
 def log_stage(number, name, what, stages=4):
     """The first line of the log of a step of a pipeline run, one of its stages:
-    network, partition, validation, markers, dendrogram and export; one more
-    first from pairs or BAM files (the map), two more after markers with
-    --mges (mge, host; mge only with --no-host), and scaffolds before export
-    when the run has it: which step, its name, and what it does, so that the
-    log of the run reads step by step."""
+    network, partition, validation, dendrogram and export; one more first from
+    pairs or BAM files (the map), two more after the validation with --mges
+    (mge, host; mge only with --no-host), and scaffolds before export when the
+    run has it: which step, its name, and what it does, so that the log of
+    the run reads step by step."""
     logger.info(f"[{number}/{stages}] {name}: {what}")
 
 
@@ -1132,19 +1128,19 @@ def hold_lock(held, path, in_place, inplace=False):
         raise mtmc.MetacoolError(message) from error
 
 
-def hold_map(held, command, input_map, outfile, in_place, rounds=None, inplace=False, keeps_markers=False):
+def hold_map(held, command, input_map, outfile, in_place, rounds=None, inplace=False):
     """Hold the lock of the map that a run (command) writes, outfile, until the
     end of the run (see hold_lock), then open its input map: the map as the run
     reads it, under that lock when the run updates it in place (in_place; by
     --inplace: inplace), which the map of the run is refused to be written
     from if it changed since (see metator.metacool.write_map's planned). A
     run that updates it in place warns first of what it replaces there (see
-    warn_of_what_is_replaced; rounds, keeps_markers)."""
+    warn_of_what_is_replaced; rounds)."""
     hold_lock(held, outfile, in_place, inplace)
     planned = open_input_map(input_map)
     if in_place:
         refuse_a_read_only_map(outfile, inplace)
-        warn_of_what_is_replaced(command, input_map, rounds, inplace, keeps_markers)
+        warn_of_what_is_replaced(command, input_map, rounds, inplace)
     return planned
 
 
@@ -1384,7 +1380,7 @@ def run_validation(
     assembly = mtv.plain_assembly(assembly, tmp_dir)
     overlapping_fasta_dir = join(tmp_dir, "overlapping_clusters")
     written = mtv.write_overlapping_fasta(metacool, assembly, partition, table, size, overlapping_fasta_dir, tmp_dir)
-    contigs_data, summary = mtv.recursive_decontamination(
+    contigs_data = mtv.recursive_decontamination(
         algorithm,
         assembly,
         partition_file,
@@ -1413,9 +1409,8 @@ def run_validation(
     check_final_clusters(assignment, final_fasta_dir)
     return mtmc.FinalClusters(
         assignment=assignment,
-        summary=join(tmp_dir, mio.SUMMARY_FULL_FILE),
         rounds=mtcl.read_rounds(tmp_dir),
-        entry=validation_entry(normalization, table, summary),
+        entry=validation_entry(normalization, table),
     )
 
 
@@ -1444,25 +1439,19 @@ def check_final_clusters(assignment, final_fasta_dir):
     raise ValueError(reason)
 
 
-def validation_entry(normalization, table, summary):
+def validation_entry(normalization, table):
     """What a map records of the validation of its clusters, under the validation
     key of its metator metadata (see metator.metacool.write_map): the version
-    of metaTOR, the command line and the parameters of the run, what it read of
-    the map (read: the columns of the network of its contigs, from the contig
-    data table, the weights of its normalization, and the rounds of its
-    partition), and how the summary of its clusters, cluster_summary.txt, is
-    written (summary, a metator.io.SummaryLayout), which its values in the
-    genomes table of the map write again: its rows (summary_rows, the names of
-    the clusters in order), its columns (summary_columns, in order) and their
-    formats (summary_formats)."""
+    of metaTOR, the command line and the parameters of the run, and what it
+    read of the map (read: the columns of the network of its contigs, from the
+    contig data table, the weights of its normalization, and the rounds of its
+    partition). The summary of its clusters is computed from the map (see
+    metator.dump.cluster_summary), not recorded."""
     return {
         "version": __version__,
         **run_metadata(),
         "normalization": normalization,
         "read": map_read(table, normalization, mtmc.PARTITION_ROUNDS),
-        "summary_columns": list(summary.columns),
-        "summary_rows": list(summary.rows),
-        "summary_formats": dict(summary.formats),
     }
 
 
@@ -1530,7 +1519,7 @@ FORCE_RUN_HELP = (
 NO_CLEAN_UP_TABLES_HELP = (
     "Do not remove the temporary directory of the run, which the log names: it keeps miComplete's results, the FASTA "
     "files of the clusters it checked and the tables of the validation (contig_data_final.txt, cluster_summary.txt "
-    "and cluster_summary_full.txt, its values at full precision, which the map stores, binning.txt, clusters.txt, "
+    "and cluster_summary_full.txt, miComplete's values at full precision, binning.txt, clusters.txt, "
     "cluster_members.txt)."
 )
 SIZE_HELP = (
@@ -2164,9 +2153,13 @@ def validation(
     cluster, the MGE contigs that it holds included), and their plots (plots:
     the completeness and contamination of each, bins_distribution.pdf, and
     the size of each quality class, bins_size_distribution.pdf), and stores
-    the clusters in the map: the tables of the validation stay in its temporary
-    directory, which -N keeps, and [cyan]metator dump MAP[/] writes them
-    from the map.
+    the clusters in the map, each final cluster a genome of the map, with
+    the marker genes of the contigs, found in the final clusters as
+    [cyan]metator markers[/] finds them (from the assembly, which must give
+    every contig of the map), from which metacooler computes the quality of
+    any cluster or genome: the tables of the validation stay in its
+    temporary directory, which -N keeps, and [cyan]metator dump MAP[/]
+    writes them from the map, their summary computed from it.
 
     Only clusters with a weighted completeness of at least 33% and a
     contamination, (weighted redundancy - 1) / weighted completeness, of at
@@ -2177,10 +2170,12 @@ def validation(
     [cyan]metator validation MAP ...[/] runs on the map of the contigs of a
     run step by step ([cyan]metator network MAP[/], partition MAP,
     validation), whose network it partitions again: at its end, it writes
-    the map of the clusters of the run, its contigs grouped by final cluster
-    with the summary of the clusters and all its clustering rounds, as
-    [cyan]metator pipeline MAP[/] does, to the output directory (in place of
-    MAP when it is there already, or with --inplace).
+    the map of the clusters of the run, its contigs grouped by final cluster,
+    with all its clustering rounds and the marker genes of its contigs, found
+    in the final clusters as miComplete finds those of a bin (the map
+    computes the summary of the clusters from them), as [cyan]metator
+    pipeline MAP[/] does, to the output directory (in place of MAP when it is
+    there already, or with --inplace).
     """
     # Launch miComplete to evaluate the completion and the contamination. If
     # asked rerun Louvain to try to reduce the contamination, rerun miComplete
@@ -2241,14 +2236,18 @@ def validation(
 
         # The map of the clusters, written last, as pipeline MAP writes it:
         # the network that the map stores, which it keeps, comes after the
-        # columns and the weights that the regroup writes (see
+        # columns and the weights that the regroup writes, and the marker
+        # genes of the contigs, found in the final clusters as the session
+        # wrote them, from the sequences of the contigs, read first (see
         # metator.metacool.write_map).
+        sequences = read_sequences(map, planned, assembly)
         write_map(
             map,
             metacool_file,
             planned,
             clusters=final,
             network=mtmc.Network(stored.table, stored.normalization, entry=None, tmp_dir=tmp_dir),
+            markers=marker_finder(map, sequences, threads),
         )
 
     log_end(started, "Final contact map written", metacool_file)
@@ -2259,7 +2258,7 @@ def validation(
 # ---------------------------------------------------------------------------
 
 
-@cli.command(short_help="Run network, partition, validation and markers, then mge and host with --mges, in one command line.")
+@cli.command(short_help="Run network, partition and validation, then mge and host with --mges, in one command line.")
 @input_argument(
     help=input_help(
         "named <prefix>.metacool after --prefix, or after the FASTA file of the assembly (<assembly>.metacool)",
@@ -2295,16 +2294,11 @@ def validation(
     panel="Validation",
     help="Hamming distance threshold to use to merge clusters for the recursive step (percentage).",
 )
-@_option(
-    "--no-markers",
-    is_flag=True,
-    panel="Markers",
-    help="Leave out the step markers, which finds the marker genes of the contigs as metator markers does: the map of "
-    "the clusters gets none, whose two columns of its contigs table cost time and memory each time the map is read "
-    "(about 0.3 s and 150 MB for 20,566 contigs, in proportion to their number; metator export reads the map once per "
-    "MAG). A map that holds the markers of an earlier run keeps them, as every other run keeps them. metator markers "
-    "MAP -a ASSEMBLY stores them later.",
-)
+# --no-markers of the development builds, which left out their step markers:
+# the validation now finds the marker genes of the contigs in its clusters, as
+# it writes the map of the clusters, which the summary of the clusters is
+# computed from. The run warns that it changes nothing.
+@_option("--no-markers", is_flag=True, hidden=True, help="Kept for earlier command lines: changes nothing.")
 @_option(
     "--mges",
     metavar="FILE",
@@ -2391,16 +2385,14 @@ def validation(
 )
 @force_option(FORCE_PIPELINE_HELP)
 @tmpdir_option(
-    help=TMPDIR_TABLES_HELP + f" The table of the marker genes of the contigs too ({mtmc.MARKERS_FILE}), and, from BAM "
-    "files, their pairs (about 25 bytes per pair, plus the names of its two contigs), which the run makes its map from."
+    help=TMPDIR_TABLES_HELP + " From BAM files, their pairs too (about 25 bytes per pair, plus the names of its two "
+    "contigs), which the run makes its map from."
 )
 @threads_option(
     help="Number of parallel threads allocated for the partition, the validation and the marker genes, and for reading "
     "the BAM files and binning the pairs that the run makes its map from."
 )
-@no_clean_up_option(
-    help=NO_CLEAN_UP_TABLES_HELP + f" It keeps the table of the marker genes of the contigs too ({mtmc.MARKERS_FILE})."
-)
+@no_clean_up_option(help=NO_CLEAN_UP_TABLES_HELP)
 @inplace_option(help=RUN_INPLACE_HELP)
 @seed_option(
     "Seed of the random numbers of Louvain or Leiden, set once before the partition and again before the recursive "
@@ -2472,13 +2464,11 @@ def pipeline(
     at the end of the validation: the FASTA files of the final clusters, with
     the MGE contigs that they hold, go to fasta/mags_with-mges, and their
     plots to plots (as PDF files); the tables of the validation stay in its
-    temporary directory, which -N keeps. Then, as [cyan]metator markers MAP
-    -a ASSEMBLY[/] does, it finds the marker genes of miComplete on each
-    contig, in the final clusters as miComplete finds them, and stores them
-    in the map of the clusters, which it updates in place; --no-markers
-    leaves this step out, and the map costs less to read (see metator
-    markers). Without --mges, the run has no steps mge and host, and says
-    so.
+    temporary directory, which -N keeps. As the validation does, the run
+    finds the marker genes of miComplete on each contig, in the final
+    clusters as miComplete finds them, as [cyan]metator markers MAP -a
+    ASSEMBLY[/] does, and stores them in the map of the clusters with them.
+    Without --mges, the run has no steps mge and host, and says so.
 
     With --mges, the list of the MGE contigs, the run goes on with two more
     steps on the map of its clusters, which it updates in place, as
@@ -2597,8 +2587,13 @@ def pipeline(
             force,
             others=[mges],
             rounds=[mtcl.MGE] if mges is not None else None,
-            keeps_markers=no_markers,
         )
+        if no_markers:
+            logger.warning(
+                "--no-markers is kept for earlier command lines, and changes nothing: the run has no step markers, as "
+                "its validation finds the marker genes of the contigs in the final clusters, and stores them in the map "
+                "of the clusters, which the summary of the clusters is computed from."
+            )
         # The step scaffolds, decided now, before any work (see
         # check_scaffold): by default, the run has it whenever it can
         # scaffold, and says why it cannot where the step would be; with
@@ -2653,19 +2648,18 @@ def pipeline(
         check_assembly(assembly)
         # From pairs or BAM files, a step more, first: the map of the contigs,
         # made in the output directory from the contig data measured on the
-        # assembly, which the run then updates in place; markers after the
-        # validation, but with --no-markers; with --mges, two more after it:
-        # mge and host, but with --no-host (mge only); dendrogram, but with
+        # assembly, which the run then updates in place; with --mges, two more
+        # after the validation: mge and host, but with --no-host (mge only);
+        # dendrogram, but with
         # --no-dendrograms; scaffolds, when the run has it (see above); and
         # export, last. With --mges, the MGE contigs are checked against the
         # contigs of the assembly, which the map has, before the run makes
         # it.
         step = 0 if inputs.kind == mti.MAP else 1
-        markers_step = 0 if no_markers else 1
         mge_steps = 0 if mges_list is None else 1 if no_host else 2
         dendrogram_step = 0 if no_dendrograms else 1
         scaffold_step = 1 if scaffold else 0
-        stages = step + 3 + markers_step + mge_steps + dendrogram_step + scaffold_step + 1
+        stages = step + 3 + mge_steps + dendrogram_step + scaffold_step + 1
         contig_data = None
         if planned is None:
             log_stage(1, "map", f"the contact map of the contigs, from {inputs.describe()}", stages)
@@ -2692,12 +2686,14 @@ def pipeline(
 
         # Validate the partition, as metator validation does, from the
         # assembly decompressed once for the run when it is compressed: the
-        # FASTA files of the clusters are written from it, and those of the
-        # MGE clusters in the step mge.
+        # FASTA files of the clusters are written from it, the sequences of
+        # the contigs that their marker genes are found on read from it, and
+        # the FASTA files of the MGE clusters in the step mge.
         log_stage(
             step + 3,
             "validation",
-            "miComplete checks the clusters, and the contaminated ones are partitioned again",
+            "miComplete checks the clusters, the contaminated ones are partitioned again, and the marker genes of the "
+            "contigs are found in the final clusters",
             stages,
         )
         plain = mtv.plain_assembly(assembly, tmp_dir)
@@ -2723,10 +2719,15 @@ def pipeline(
         )
 
         # The map of the clusters, written once: what the three steps store,
-        # as they store it one by one (see metator.metacool.write_map). With
-        # --mges, the steps mge and host store the round mge and the hosts of
-        # the MGE clusters in it again (with --no-host, the round mge only:
-        # the map no longer holds the hosts that it held, which the run says).
+        # as they store it one by one (see metator.metacool.write_map), the
+        # marker genes of the contigs found in the final clusters as the
+        # session wrote them, as metator validation finds them. With --mges,
+        # the steps mge and host store the round mge and the hosts of the MGE
+        # clusters in it again (with --no-host, the round mge only: the map no
+        # longer holds the hosts that it held, which the run says); the step
+        # mge, which regroups the contigs, says that the markers predate its
+        # genomes.
+        sequences = read_sequences(map, planned, plain)
         write_map(
             map,
             metacool_file,
@@ -2740,12 +2741,9 @@ def pipeline(
                 network.table,
             ),
             clusters=final,
+            markers=marker_finder(map, sequences, threads),
             mge_follows=mges_list is not None,
             hosts_follow=mges_list is not None and not no_host,
-            # The step markers finds the marker genes of the contigs again;
-            # with --no-markers, the map keeps those that it held, which the
-            # step mge, the last to regroup the contigs, says predate them.
-            markers_follow=not no_markers or mges_list is not None,
             # The step dendrogram computes the dendrograms of the map again,
             # which metacooler drops as the clusters regroup the contigs.
             dendrograms_follow=not no_dendrograms,
@@ -2753,27 +2751,6 @@ def pipeline(
             # the map drops as the clusters regroup the contigs.
             scaffolds_follow=scaffold,
         )
-
-        # The marker genes of the contigs, as metator markers finds them, in
-        # the final clusters: stored in the map of the clusters, in place.
-        if no_markers:
-            logger.info(
-                "--no-markers: the run has no step markers, which finds the marker genes of the contigs: metator "
-                f"markers {metacool_file} -a ASSEMBLY stores them in the map of the clusters."
-            )
-        else:
-            run_markers_step(
-                metacool_file,
-                plain,
-                threads,
-                tmp_dir,
-                step + 4,
-                stages,
-                mges=mges_list is not None,
-                host=not no_host,
-                dendrograms=not no_dendrograms,
-                scaffold=scaffold,
-            )
 
         if mges_list is None:
             logger.info(
@@ -2791,9 +2768,8 @@ def pipeline(
                 mge_min_contigs,
                 outdir,
                 tmp_dir,
-                step + 3 + markers_step,
+                step + 3,
                 stages,
-                markers=not no_markers,
                 host=not no_host,
                 dendrograms=not no_dendrograms,
                 scaffold=scaffold,
@@ -2899,37 +2875,6 @@ def _outputs_of_the_run(scaffold=False):
     return f"{SCAFFOLD_COMMAND} and metator export" if scaffold else "metator export"
 
 
-def run_markers_step(
-    metacool, assembly, threads, tmp_dir, step=4, stages=5, mges=False, host=True, dendrograms=False, scaffold=False
-):
-    """The step markers of a pipeline run, its step step, after the validation,
-    on the map of its clusters, metacool, which it updates in place: the
-    marker genes of its contigs, found in its final clusters, from the
-    assembly (plain: see metator.validation.plain_assembly), threads at a time,
-    as metator markers finds them (see run_markers; tmp_dir: the temporary
-    directory of the run). A run that stops in it says what the map holds
-    then, which metator markers completes, then, with --mges (mges), metator
-    mge --reassign and metator host (but with --no-host: host False), and
-    metacooler dendrogram but with --no-dendrograms (dendrograms), then
-    metator export, the last step of the run (see run_export), and metator
-    scaffolds too when the run has its step scaffolds (scaffold)."""
-    log_stage(step, "markers", "the marker genes of the contigs, as miComplete finds them in their clusters", stages)
-    try:
-        # The map as the validation wrote it, opened by run_markers.
-        run_markers(metacool, metacool, None, assembly, threads, tmp_dir)
-    except BaseException:
-        finish = _one_after_the_other(
-            ["metator markers"]
-            + (["metator mge --reassign", *(["metator host"] if host else [])] if mges else [])
-            + ([DENDROGRAM_COMMAND] if dendrograms else [])
-        )
-        logger.info(
-            f"The run stopped in its step {step}, markers: {metacool} holds the clusters of the run; run {finish} on it to "
-            f"complete the map, then {_outputs_of_the_run(scaffold)} to write the outputs of the run from it."
-        )
-        raise
-
-
 def run_mge_steps(
     metacool,
     assembly,
@@ -2940,17 +2885,16 @@ def run_mge_steps(
     min_contigs,
     outdir,
     tmp_dir,
-    step=4,
-    stages=7,
-    markers=True,
+    step=3,
+    stages=6,
     host=True,
     dendrograms=False,
     scaffold=False,
 ):
     """The steps mge and host of a pipeline run with --mges, after its step
-    step (markers; the validation with --no-markers: markers False), on the
-    map of its clusters, metacool, which they update in place, each as the
-    run reads it once the step before wrote it: mge clusters the MGE contigs
+    step (the validation), on the map of its clusters, metacool, which they
+    update in place, each as the run reads it once the step before wrote it
+    (stages: the number of steps of the run): mge clusters the MGE contigs
     (mges_list, the contigs of the list mges) of the map, as metator mge
     --reassign does (see run_mge: each MGE cluster a genome of the map, its
     contigs out of the final clusters that held them), and host, but with
@@ -2983,15 +2927,13 @@ def run_mge_steps(
             log_stage(step, name, "the MAGs that host the MGE clusters, from the network of the map", stages)
             run_host(metacool, metacool, open_input_map(metacool), min_share, min_contigs, outdir)
     except BaseException:
-        # What the map holds then: the clusters of the run, the marker genes of
-        # its contigs (but with --no-markers), and the MGE clusters once the
-        # step mge stored them.
+        # What the map holds then: the clusters of the run, with the marker
+        # genes of its contigs, and the MGE clusters once the step mge stored
+        # them.
         held = {
-            ("mge", True): "the clusters of the run and the marker genes of its contigs",
-            ("mge", False): "the clusters of the run",
-            ("host", True): "the clusters of the run, the marker genes of its contigs and their MGE clusters",
-            ("host", False): "the clusters of the run and their MGE clusters",
-        }[name, markers]
+            "mge": "the clusters of the run and the marker genes of its contigs",
+            "host": "the clusters of the run, the marker genes of its contigs and their MGE clusters",
+        }[name]
         finish = _one_after_the_other(
             (["metator mge --reassign"] if name == "mge" else [])
             + (["metator host"] if host else [])
@@ -3218,10 +3160,9 @@ def write_map_outputs(metacool, assembly, outdir, tmp_dir):
     "--reassign",
     is_flag=True,
     panel="Clustering",
-    help="Make each MGE cluster a genome of the map, named after it, with its GC content, hits and clustering score: "
-    "its contigs leave the genomes that held them (the final clusters, MAGs, or none), which keep the values of their "
-    "validation. The column mge of the genomes table says which genomes are MGE genomes (True). Refused with "
-    "--random.",
+    help="Make each MGE cluster a genome of the map, named after it: its contigs leave the genomes that held them (the "
+    "final clusters, MAGs, or none), whose values the map computes from the contigs that they keep. The MGE genomes "
+    "are those named after a cluster of the round mge. Refused with --random.",
 )
 @seed_option(
     "Seed of the random clustering of --random: from the same map, the same seed gives the same random clustering. "
@@ -3264,8 +3205,9 @@ def mge(
     between them: those that the map holds between two contigs, and those
     within each contig between reads more than 1 kb apart, which the
     contact statistics of the map count (its QC block, made from the pairs
-    at 1001 bp). The GC content and hits of each contig are those that
-    metator network stored in the map.
+    at 1001 bp). The GC content of each contig is the one that metator
+    network stored in the map, and its hits are counted on the contacts of
+    the map.
 
     Writes the FASTA files of the MGE clusters in fasta/mges (fasta/mges_random
     with --random), two for each MGE cluster, named after it: MGE.fa, its
@@ -3273,16 +3215,17 @@ def mge(
 
     The MGE clusters are stored in the map, MAP: as the round mge of its
     clustering rounds (its /clusters group), with their contigs and their
-    length, GC content, hits and clustering score, in place of an earlier
-    round mge, after the other rounds, which are kept (--random stores the
-    round mge_random, and leaves the round mge as it was). Its genomes and
-    contigs tables are left as they were, but with --reassign: each MGE
-    cluster is a genome of the map then, named after it, with its GC content,
-    hits and clustering score, and its contigs leave the genomes that held
-    them (MAGs, or none), which keep the values of their validation; the
-    column mge of the genomes table says which genomes are MGE genomes. A run
-    that replaces the round mge undoes the MGE genomes of an earlier run
-    first: their contigs go back to their final clusters, or to none. The
+    clustering score (binning_score), in place of an earlier round mge, after
+    the other rounds, which are kept (--random stores the round mge_random,
+    and leaves the round mge as it was); the map computes their length, GC
+    content and hits from their contigs (metator dump writes them). Its
+    genomes and contigs tables are left as they were, but with --reassign:
+    each MGE cluster is a genome of the map then, named after it, and its
+    contigs leave the genomes that held them (MAGs, or none), whose values the
+    map computes from the contigs that they keep (metacooler blanks the
+    results stored on a genome whose contigs change). A run that replaces the
+    round mge undoes the MGE genomes of an earlier run first: their contigs
+    go back to their final clusters, or to none. The
     run writes the map to the output directory, under the name of MAP, which
     it leaves as it was (--inplace updates MAP in place, and so does a run in
     the directory of MAP), and locks it while it writes it. A run that
@@ -3632,12 +3575,12 @@ def host_entry(stored):
 )
 @outdir_option(help="The output directory, of the map of the run and of its log. Default: current directory.")
 @force_option("Replace the map of an earlier run in the output directory.")
-@tmpdir_option(
-    help=f"Temporary directory, where the run writes, in a directory of its own, the table of the markers that it "
-    f"stores in the map ({mtmc.MARKERS_FILE})."
-)
+# -T and -N of the development builds, whose run wrote the table of the
+# markers in its temporary directory: the run now writes none, as it stores
+# them in the map with metacooler.
+@_option("-T", "--tmpdir", default="./tmp", metavar="DIR", hidden=True, help="Kept for earlier command lines: unused.")
 @threads_option(help="Number of parallel threads: the genomes, and groups of the other contigs, are searched side by side.")
-@no_clean_up_option(help=f"Keep the temporary directory of the run, which the log names, and its {mtmc.MARKERS_FILE}.")
+@_option("-N", "--no-clean-up", is_flag=True, hidden=True, help="Kept for earlier command lines: unused.")
 @inplace_option(help=INPLACE_HELP)
 def markers(
     map,  # the argument MAP
@@ -3685,25 +3628,26 @@ def markers(
     whatever it is, the MGE genomes of [cyan]metator mge --reassign[/]
     too.
 
-    The run stores the markers of each contig in the contigs table of the map,
-    one column per set (markers_Bact105, markers_Arch131: text, the markers
-    sorted by name, comma-separated, each with its number of proteins when not
-    one, as Ribosomal_L22,SecY*2; *0 for a marker that miComplete sees on the
-    contig but whose every hit it drops, which counts in its weighted
-    completeness only; an empty text for none), and the run, how its genes were
-    found, with the markers and the weights of each set, under the markers entry
-    of the metator metadata of the map, in place of those of an earlier run.
-    [cyan]metator pipeline[/] runs this step after the validation, on the map
-    of its clusters, and so replaces them too. Every other run keeps them,
-    those that regroup the contigs too (validation, mge --reassign): they are
-    facts about the contigs, found in the genomes as the run read them, which
-    the map records (assignment_digest, the digest of the genome of each
-    contig, and trained_genomes): a run that regroups the contigs into other
-    genomes says that the markers predate them, and so does [cyan]metator
-    report[/]. The run writes the map to the output directory, under the
-    name of MAP, which it leaves as it was (--inplace updates MAP in place,
-    and so does a run in the directory of MAP), and locks it while it writes
-    it.
+    The run stores them in the /markers group of the map, with metacooler,
+    in place of those of an earlier run or of another tool: the markers and
+    the weights of each set, the markers found on each contig, each with the
+    number of its proteins that miComplete keeps, the number of genes of
+    each contig and the genome that they were found in, and how the run
+    found them. metacooler computes the quality of each genome, of each
+    cluster of the clustering rounds and of any group of contigs from them
+    as it reads the map ([cyan]metacooler dump -t genomes[/], -t clusters;
+    -t markers gives the markers of each contig). [cyan]metator
+    validation[/] and [cyan]pipeline[/] find them so in their final
+    clusters, and replace them too. Every other run keeps them, those that
+    regroup the contigs too (mge --reassign): they are facts about the
+    contigs, found in the genomes as the run read them, which the map
+    records (assignment_digest, the digest of the genome of each contig): a
+    run that regroups the contigs into other genomes says that the markers
+    predate them, and so does [cyan]metator report[/]; metacooler gives the
+    quality of a genome whose contigs changed as an estimate (markers_exact
+    false). The run writes the map to the output directory, under the name
+    of MAP, which it leaves as it was (--inplace updates MAP in place, and so
+    does a run in the directory of MAP), and locks it while it writes it.
     """
     outdir = outdir or "."
     make_outdir(outdir)
@@ -3712,15 +3656,14 @@ def markers(
     log_file = log_file_name(outdir, mtr.sample_name(map))
     started = generate_log_header(log_file, outdir=outdir)
 
-    # Private temporary directory inside --tmpdir, and the lock of the map
-    # the run writes, held until its end.
-    with private_tmp_dir(tmpdir, clean_up=not no_clean_up) as tmp_dir, ExitStack() as held:
+    # The lock of the map the run writes, held until its end.
+    with ExitStack() as held:
         # The map that the run stores the markers in, checked and locked, and
         # the assembly, which gives the sequences of its contigs; then the
         # markers, found and stored (see run_markers).
         metacool_file, planned = step_map("markers", map, outdir, inplace, force, held, inputs=[assembly])
         check_assembly(assembly)
-        run_markers(map, metacool_file, planned, assembly, threads, tmp_dir, evalue, bias, domain_cutoff)
+        run_markers(map, metacool_file, planned, assembly, threads, evalue, bias, domain_cutoff)
 
     log_end(started, "Contact map with the marker genes of its contigs written", metacool_file)
 
@@ -3731,71 +3674,115 @@ def run_markers(
     planned,
     assembly,
     threads,
-    tmp_dir,
     evalue=mtmk.EVALUE,
     bias=mtmk.BIAS,
     domain_cutoff=mtmk.DOMAIN_CUTOFF,
 ):
-    """Find the marker genes of the contigs of a map, as metator markers does,
-    and the step markers of pipeline on the map of its clusters.
+    """Find the marker genes of the contigs of a map, as metator markers does.
 
     The sequences of the contigs of the map metacool, as the run read it
-    (planned; None: opened now, as the step markers of pipeline reads the map
-    that its validation wrote), come from the assembly, which must give every
-    contig of the map, with its length (see metator.markers.read_contigs); their markers are
-    found in the genomes of the map (see metator.markers.contig_markers),
-    threads at a time, with miComplete's thresholds (evalue, bias,
-    domain_cutoff): what the map or the assembly cannot give is refused
-    before anything is written. The markers are stored in the map of the run,
-    outfile, written from metacool: in its contigs table, in place of those of
-    an earlier run, and the run under the markers entry of its metator
-    metadata (see metator.metacool.write_map); their table goes to tmp_dir,
-    the temporary directory of the run (contig_markers.txt)."""
-    if planned is None:
-        planned = open_input_map(metacool)
-    try:
-        with mtmc._metacooler_logging():
-            sequences = mtmk.read_contigs(metacool, planned, assembly)
-            found = mtmk.contig_markers(metacool, planned, sequences, threads, evalue, bias, domain_cutoff)
-    except mtmc.MetacoolError as error:
-        logger.error(str(error))
-        raise
-    entry = markers_entry(found, evalue, bias, domain_cutoff)
+    (planned), come from the assembly, which must give every contig of the
+    map, with its length (see read_sequences); their markers are found in the
+    genomes of the map (see metator.markers.contig_markers), threads at a
+    time, with miComplete's thresholds (evalue, bias, domain_cutoff): what the
+    map or the assembly cannot give is refused before anything is written. The
+    markers are stored in the map of the run, outfile, written from metacool:
+    its /markers group, in place of those of an earlier run (see
+    metator.metacool.write_map)."""
+    sequences = read_sequences(metacool, planned, assembly)
+    found = find_markers(metacool, planned, sequences, threads, evalue, bias, domain_cutoff)
     write_map(
         metacool,
         outfile,
         planned,
         "the map with the marker genes of its contigs",
-        markers=mtmc.Markers(found.table, entry, tmp_dir),
+        markers=stored_markers(found, evalue, bias, domain_cutoff),
     )
 
 
-def markers_entry(found, evalue, bias, domain_cutoff):
-    """What a map records of the markers run that stores the marker genes of its
-    contigs in it, under the markers entry of its metator metadata (see
-    metator.metacool.write_map): the version of metaTOR, the command line and
-    the parameters of the run; miComplete's version and thresholds
-    (thresholds: evalue, bias, domain_cutoff); how the genes were found
-    (genes: the versions of pyrodigal and pyhmmer, the rules of its single
-    genome and metagenome modes in words, see metator.markers.GENE_RULES, the
-    genomes trained on, by name, the length a genome needs for it, the
-    number of contigs in metagenome mode and the number of proteins that
-    their E-values are counted over, z; see found, a
-    metator.markers.ContigMarkers); each marker set (sets: its column in the
-    contigs table, its markers in the order of its HMMs and their weights, see
-    metator.markers.entry_sets); the set that metaTOR keeps for a bin (kept:
-    the set of the higher weighted completeness, ties to Bact105); what the
-    run read of the map (read: its genomes, by name); and the binning that the
-    genes were found in, the digest of the genome of each contig (see
-    metator.metacool.assignment_digest), which a run that regroups the contigs
-    and metator report check the binning of the map against (see
-    metator.metacool.markers_predate)."""
+def read_sequences(metacool, planned, assembly):
+    """The sequences of the contigs of the map metacool, as the run read it
+    (planned), from the assembly (see metator.markers.read_contigs): what the
+    map or the assembly cannot give is logged as an error, then raised (a
+    MetacoolError)."""
+    try:
+        with mtmc._metacooler_logging():
+            return mtmk.read_contigs(metacool, planned, assembly)
+    except mtmc.MetacoolError as error:
+        logger.error(str(error))
+        raise
+
+
+def find_markers(metacool, mc, sequences, threads, evalue=mtmk.EVALUE, bias=mtmk.BIAS, domain_cutoff=mtmk.DOMAIN_CUTOFF):
+    """The marker genes of the contigs of a map (mc, opened; metacool, its name
+    in the messages), found in its genomes from their sequences (see
+    metator.markers.contig_markers): what the map cannot give is logged as an
+    error, then raised (a MetacoolError)."""
+    try:
+        with mtmc._metacooler_logging():
+            return mtmk.contig_markers(metacool, mc, sequences, threads, evalue, bias, domain_cutoff)
+    except mtmc.MetacoolError as error:
+        logger.error(str(error))
+        raise
+
+
+def marker_finder(metacool, sequences, threads):
+    """How a validation, or the validation of a pipeline run, finds the marker
+    genes of the contigs of the map of its clusters, as metator markers finds
+    them, with miComplete's thresholds: a callable that write_map calls with
+    the path of the map as its session wrote it, the final clusters its
+    genomes, and that returns them (see stored_markers). The sequences of the
+    contigs (see read_sequences) are read before the map is written: an
+    assembly that lacks a contig of the map is refused before it is.
+    metacool: the input map, which the messages name."""
+
+    def find(path):
+        found = find_markers(metacool, mtmc.open_map(path), sequences, threads)
+        return stored_markers(found, mtmk.EVALUE, mtmk.BIAS, mtmk.DOMAIN_CUTOFF)
+
+    return find
+
+
+def stored_markers(found, evalue, bias, domain_cutoff):
+    """The marker genes of the contigs of a map (found, a
+    metator.markers.ContigMarkers), as the map stores them (a
+    metator.metacool.Markers): the markers found on each contig, the genes of
+    each, the marker sets of the installed miComplete (see
+    metator.markers.marker_sets) and how the run found them (see
+    markers_parameters)."""
+    return mtmc.Markers(found.hits, found.genes, mtmk.marker_sets(), markers_parameters(found, evalue, bias, domain_cutoff))
+
+
+def markers_parameters(found, evalue, bias, domain_cutoff):
+    """How a run found the marker genes of the contigs of its map, as the
+    parameters of the /markers group of the map record it (see
+    metator.metacool.write_map): the tool that finds them
+    (metator.markers.MARKERS_TOOL, which metacooler's warnings name), the
+    version of metaTOR, the command line and the parameters of the run (that
+    of metator markers, or of the validation that found them in its final
+    clusters); miComplete's version and thresholds (thresholds: evalue, bias,
+    domain_cutoff); how the genes were found (genes: the versions of
+    pyrodigal and pyhmmer, the rules of its single genome and metagenome
+    modes in words, see metator.markers.GENE_RULES, the genomes trained on, by
+    name, in the order of their called_in numbers, the length a genome needs
+    for it, the number of contigs in metagenome mode and the number of
+    proteins that their E-values are counted over, z; see found, a
+    metator.markers.ContigMarkers); what the run read of the map (read: its
+    genomes, by name); and the binning that the genes were found in, the
+    digest of the genome of each contig (see
+    metator.metacool.assignment_digest), which a run that regroups the
+    contigs and metator report check the binning of the map against (see
+    metator.metacool.markers_predate). The markers of each set and their
+    weights are the sets of the group, and the set kept for a group,
+    metacooler's: the higher weighted completeness, ties to the first set,
+    Bact105."""
     import importlib.metadata
 
     import pyhmmer
     import pyrodigal
 
     return {
+        "tool": mtmk.MARKERS_TOOL,
         "version": __version__,
         **run_metadata(),
         "micomplete": importlib.metadata.version("micomplete"),
@@ -3809,8 +3796,6 @@ def markers_entry(found, evalue, bias, domain_cutoff):
             "metagenome_contigs": found.meta,
             "metagenome_z": found.z,
         },
-        "sets": mtmk.entry_sets(),
-        "kept": {"by": "weighted_completeness", "ties": mtmk.MARKER_SETS[0]},
         "read": {"genomes": ["name"]},
         mtmc.ASSIGNMENT_DIGEST: found.assignment,
     }
@@ -4147,7 +4132,8 @@ def dump(
     - contig_data_final.txt: one row per contig of the map, in its order,
       with its contig data, its core, overlapping and recursive clusters, and
       its final cluster (no ID column);
-    - cluster_summary.txt: the summary of the final clusters;
+    - cluster_summary.txt: the summary of the genomes, which the map computes
+      from their contigs: the final clusters, then its other genomes;
     - binning.txt: each contig of a final cluster, and its cluster;
     - clusters.txt and cluster_members.txt: every clustering round of the
       map, the MGE clusters of metator mge included, and their contigs;
@@ -4308,7 +4294,7 @@ def run_export(metacool, assembly, outdir, tmp_dir, force):
     # (the size threshold of the plots, the assembly), the hosts of its MGE
     # clusters, as the host run stored them, and the report of the run.
     try:
-        mc, layout, stored = mtd.read_run(metacool, EXPORT_AGAIN)
+        mc, stored = mtd.read_run(metacool, EXPORT_AGAIN)
         with mtmc._metacooler_logging(), mtmc.read_errors(metacool, EXPORT_AGAIN):
             groups = {
                 mto.MAGS_WITH_MGES_DIR: mto.round_groups(mc, mtcl.FINAL),
@@ -4316,9 +4302,9 @@ def run_export(metacool, assembly, outdir, tmp_dir, force):
                 mto.MGES_RANDOM_DIR: mto.mge_groups(mc, mtcl.MGE_RANDOM),
             }
             parameters = mc.metadata["metator"]["validation"].get("parameters", {})
-            contigs, summary = mto.plot_inputs(mc, layout.rows)
+            contigs, summary = mto.plot_inputs(mc, stored.table)
             hosts = mth.stored_hosts(metacool, mc)
-            report = mtr.collect(metacool, mc, layout, stored)
+            report = mtr.collect(metacool, mc, stored)
     except mtmc.MetacoolError as error:
         logger.error(str(error))
         raise
@@ -4424,9 +4410,8 @@ def export(
     - tables: the tables of [cyan]metator dump[/], and mge_hosts.txt, the
       hosts of the MGE clusters, found again from the network of the map with
       the thresholds that the host run recorded;
-    - plots: the plots of the final clusters, from the summary that the map
-      holds (the values of miComplete, as the validation drew them), and
-      mge_hosts.pdf;
+    - plots: the plots of the final clusters, from the summary of the genomes
+      that the map computes (that of cluster_summary.txt), and mge_hosts.pdf;
     - <name>.report.txt, <name>.report.html, <name>.report_mqc.yaml (<name>:
       MAP without .metacool): the report of the run, as
       [cyan]metator report[/] writes it, last.
@@ -4502,8 +4487,9 @@ def report(
     predate its genomes: found by [cyan]metator markers[/] in another
     binning, which a run changed since), the contigs and where they went, the
     contacts of the reads, the clustering rounds, the final clusters by
-    quality class (from the values of miComplete, as the log of the run
-    counts them), the MAGs, the MGE clusters and their hosts. It writes,
+    quality class (from the quality that the map computes of each from the
+    marker genes of its contigs, as miComplete computes that of a bin), the
+    MAGs, the MGE clusters and their hosts. It writes,
     named after the map (<name>: MAP without .metacool):
 
     - <name>.report.txt: a text file, in sections, a key and its value per line,
@@ -4538,9 +4524,9 @@ def report(
     run_input(map)
     reports = refuse_earlier_report(outdir, mtr.sample_name(map), force)
     try:
-        mc, layout, stored = mtd.read_run(map, REPORT_AGAIN)
+        mc, stored = mtd.read_run(map, REPORT_AGAIN)
         with mtmc._metacooler_logging(), mtmc.read_errors(map, REPORT_AGAIN):
-            collected = mtr.collect(map, mc, layout, stored)
+            collected = mtr.collect(map, mc, stored)
     except mtmc.MetacoolError as error:
         logger.error(str(error))
         raise

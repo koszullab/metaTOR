@@ -1462,7 +1462,7 @@ def test_the_runs_that_regroup_the_contigs_keep_the_scaffolds_of_the_mags_they_k
     names, of = mtmc.map_assignment(metacooler.MetaCooler(str(metacool)))
     same = {name: genome for name, genome in zip(names, of, strict=True) if genome != mtmc.UNBINNED_GENOME}
     # Into the same genomes: all kept, without a word.
-    mtmc.write_map(str(metacool), str(metacool), clusters=mtmc.FinalClusters(same, None, None, {}), force=True)
+    mtmc.write_map(str(metacool), str(metacool), clusters=mtmc.FinalClusters(same, None, {}), force=True)
     kept, kept_entry = _scaffolds(metacool)
     pd.testing.assert_frame_equal(kept.pieces, held.pieces)
     pd.testing.assert_frame_equal(kept.genomes, held.genomes)
@@ -1471,7 +1471,7 @@ def test_the_runs_that_regroup_the_contigs_keep_the_scaffolds_of_the_mags_they_k
     # genome_1 without one of its contigs: the scaffolds of genome_2 and the
     # status of genome_3 kept, and the entry; those of genome_1 dropped.
     left = _map_order(metacool, "genome_1")[0]
-    partial = mtmc.FinalClusters({name: genome for name, genome in same.items() if name != left}, None, None, {})
+    partial = mtmc.FinalClusters({name: genome for name, genome in same.items() if name != left}, None, {})
     written = tmp_path / "partial.metacool"
     mtmc.write_map(str(metacool), str(written), clusters=partial, force=True)
     part, part_entry = _scaffolds(written)
@@ -1484,7 +1484,7 @@ def test_the_runs_that_regroup_the_contigs_keep_the_scaffolds_of_the_mags_they_k
     assert [message for level, message in logged() if level == "WARNING"] == [dropped.format(1, "genome_1")]
     # Into other genomes: all dropped, and the entry, from the map that the run
     # writes.
-    other = mtmc.FinalClusters({names[0]: "metator_00001_00000"}, None, None, {})
+    other = mtmc.FinalClusters({names[0]: "metator_00001_00000"}, None, {})
     written = tmp_path / "other.metacool"
     mtmc.write_map(str(metacool), str(written), clusters=other, force=True)
     mc = metacooler.MetaCooler(str(written))
@@ -1554,7 +1554,7 @@ def test_write_map_stores_the_scaffolds_alone(community, refine, tmp_path, run_c
     metacool = tmp_path / "fine.metacool"
     metacool.write_bytes(community.fine_map.read_bytes())
     with pytest.raises(ValueError, match="write_map stores the scaffolds of the MAGs of metator scaffolds alone"):
-        mtmc.write_map(str(metacool), str(metacool), scaffolds=empty, markers=mtmc.Markers(pd.DataFrame(), {}), force=True)
+        mtmc.write_map(str(metacool), str(metacool), scaffolds=empty, markers=mtmc.Markers(*[pd.DataFrame()] * 3, {}), force=True)
     run_cli("scaffolds", metacool, "-a", community.assembly, "--inplace", "-o", tmp_path / "out", "-T", tmp_path / "tmp")
     mtmc.write_map(str(metacool), str(metacool), scaffolds=empty, force=True)
     held, entry = _scaffolds(metacool)

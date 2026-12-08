@@ -64,7 +64,7 @@ reason and how to fix it (see [`mge`](../cli.md#mge)).
 | Output | What it holds |
 |---|---|
 | `fasta/mges/` | Two FASTA files per MGE cluster (`MetaTOR_MGE_00001`...): `<name>.fa`, its contigs, and `<name>.stitched.fa`, one record with the contigs joined by 200 `N`. Longest contig first |
-| The round `mge` of the map | One cluster per MGE cluster: its contigs, length, GC content, hits and clustering score (`BinningScore`) |
+| The round `mge` of the map | One cluster per MGE cluster: its contigs and its clustering score (`binning_score`). The map computes its length and number of contigs, and `metator dump` its GC content and hits, from its contigs |
 | `sample.metator_<date>.log` | The log, in the current directory (`sample` for `sample.metacool`) |
 
 The clustering score of an MGE cluster is the lowest score at which its
@@ -72,9 +72,9 @@ contigs merged (empty for a single contig). The stitched file holds one
 sequence, for the tools that check the quality of an MGE genome and expect
 one sequence per genome.
 
-`mge` writes no summary table: the round `mge` holds it, and
-[`metator dump`](../cli.md#dump) writes it out. `-F` replaces the
-`fasta/mges/` of an earlier run.
+`mge` writes no summary table: [`metator dump`](../cli.md#dump) writes the
+round `mge` out, with what the map computes of each cluster. `-F` replaces
+the `fasta/mges/` of an earlier run.
 
 ## In the contact map of the run
 
@@ -109,21 +109,24 @@ mc.metadata["metator"]["mge"]  # the run
 ## MGE genomes
 
 With `--reassign`, each MGE cluster also becomes a genome of the map, named
-after it, with its `GC`, `Hit` and `BinningScore` in the genomes table. Its
-contigs leave the genomes that held them (MAGs or `__unbinned__`).
+after it (`MetaTOR_MGE_00001`...). Its contigs leave the genomes that held
+them (MAGs or `__unbinned__`).
 
-- The MAGs keep their other contigs and their validation values, which still
-  describe them with the contigs they lost. The log names each MAG that loses
-  contigs, and how many. The marker genes that `metator markers` stored on
-  their contigs, found in the MAGs with those contigs, give an estimate of
-  their numbers without them: the log says once that the markers predate the
-  new genomes, and `metator markers` run again finds them in the MAGs as they
-  are (see
+- The genomes table holds no value of metaTOR: the map computes those of
+  each genome from the contigs it holds, so a MAG that loses contigs is
+  measured without them. The log names each MAG that loses contigs, and how
+  many. Its quality comes from the marker genes that the validation found
+  on its contigs, in the MAG with those contigs: an estimate of its numbers
+  without them. The log says once that the markers predate the new genomes,
+  and `metator markers` finds them again in the MAGs as they are (see
   [Marker genes of the contigs](../formats.md#marker-genes-of-the-contigs)).
+- metacooler blanks the results that other tools stored for the genomes
+  whose contigs change (taxonomy, and other columns), rather than leave
+  them out of date.
 - A MAG made only of MGE contigs is no longer a genome, with a warning; the
   round `final` keeps it.
-- The column `mge` of the genomes table is `True` for MGE genomes and `False`
-  for MAGs (as text).
+- The MGE genomes are those named after a cluster of the round `mge`
+  (`metator.metacool.mge_genomes`).
 
 ```bash
 metator mge binning/sample.metacool -a assembly.fa -m mges.txt -o binning --reassign
@@ -138,15 +141,15 @@ MGE genomes next to the MAGs.
 import metacooler
 
 mc = metacooler.MetaCooler("binning/sample.metacool")
-mc.genomes[mc.genomes["mge"] == "True"]  # the MGE genomes, with GC, Hit and BinningScore
+mges = set(mc.cluster_members("mge")["cluster"])
+mc.genomes[mc.genomes["name"].isin(mges)]  # the MGE genomes, their length and contigs
 ```
 
 A run that replaces the round `mge` (any run but `--random`) first undoes
 the MGE genomes of the map: their contigs go back to their MAG or to
 `__unbinned__`. So a second run with `--reassign` replaces the MGE genomes,
-and a run without it restores the MAGs (a MAG that had lost all its contigs
-comes back without values, with a warning: run `validation` again to measure
-them).
+and a run without it restores the MAGs, measured from their contigs again
+(a MAG that had lost all its contigs comes back too).
 
 ## The hosts
 

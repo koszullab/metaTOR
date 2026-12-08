@@ -31,15 +31,14 @@ flowchart TD
     map[/"A .metacool contact map of the contigs · the first argument"/]
     network("Build the network of contigs")
     partition("Partition the network, many times")
-    validation("Validate the clusters, partition the contaminated ones again")
-    markers("Find the marker genes of each contig, as miComplete finds them")
+    validation("Validate the clusters, partition the contaminated ones again, find the marker genes of each contig")
     clusters[/"Final clusters, cluster summary, contact map of the clusters"/]
     reads --> hicstuff --> map --> network
-    network --> partition --> validation --> markers --> clusters
+    network --> partition --> validation --> clusters
 ```
 
 Each step is also a command: `metator network`, `metator partition`,
-`metator validation`, `metator markers` (see
+`metator validation` (see
 [Running the pipeline](guides/pipeline.md#running-the-steps-one-by-one)).
 
 ## Contig data and hits
@@ -47,8 +46,9 @@ Each step is also a command: `metator network`, `metator partition`,
 metaTOR first measures each contig: size, GC content, restriction fragments
 (with `--enzyme`), shotgun coverage (with `--depth`), and **hits**, the
 number of contact ends on it (a contact within the contig counts twice). This
-**contig data** goes to the contigs table of the map; later steps add each
-contig's clusters.
+**contig data** goes to the contigs table of the map, but the hits, which
+each step counts on the contacts of the map; later steps add each contig's
+clusters.
 
 ## The network
 
@@ -110,11 +110,14 @@ redundancy − 1):
 ## Marker genes of the contigs
 
 miComplete's numbers come from the marker genes of a cluster, and each lies
-on one of its contigs. `metator markers` (a step of `pipeline`) finds them
-contig by contig, as miComplete finds them in the cluster, and stores them in
-the map: summed over the contigs of a cluster, they give its completeness and
-redundancy again, with no gene to find, those of miComplete exactly (the
-genes found as `markers` found them, trained on its contigs in map order). A
+on one of its contigs. The validation finds them contig by contig, in the
+final clusters, as miComplete finds them in a cluster, and stores them in
+the map (`metator markers` finds them again in the genomes of a map): summed
+over the contigs of a cluster, they give its completeness and redundancy
+again, with no gene to find, those of miComplete exactly (the genes found as
+the validation found them, trained on its contigs in map order). The map
+computes the quality of its genomes and clusters so, each time it is read:
+`cluster_summary.txt`, the report and the plots follow its genomes. A
 curation that moves contigs between MAGs, merges two, or recruits contigs in
 no cluster sees an estimate of the numbers of the new MAGs at once, from the
 genes found in the clusters of the map: miComplete, which finds the genes of

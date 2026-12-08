@@ -41,17 +41,39 @@ tools](other-tools.md) says what replaces each removed command. Below,
     `overlapping`); no `contig_data_partition.txt` or `overlapping_bin/`.
     Removed: `-a/--assembly`, `-c/--contigs`, `-n/--network`, `-s/--size`.
   - `validation MAP` reads the partition from the map (refused if made on
-    another network), stores the final clusters as its genomes, and writes
-    `fasta/mags_with-mges/` and `plots/`. `--size` picks the overlapping
-    clusters miComplete checks. Removed: `-c/--contigs`, `-f/--fasta`,
-    `-n/--network`.
+    another network), stores the final clusters as its genomes and the
+    marker genes of their contigs (see `metator markers` in Added), and
+    writes `fasta/mags_with-mges/` and `plots/`. `--size` picks the
+    overlapping clusters miComplete checks. Removed: `-c/--contigs`,
+    `-f/--fasta`, `-n/--network`.
   - The tables (`contig_data_final.txt`, `cluster_summary.txt`,
     `binning.txt`, `clusters.txt`, `cluster_members.txt`, miComplete's) and
     `recursive_clusters/` go to the temporary directory (`-N` keeps it);
-    `metator dump` writes them from the map.
+    `metator dump` writes them from the map (see below).
   - `pipeline MAP` writes the map of the clusters once, at its end, as
     `<outdir>/<name>.metacool` (1.4.0: `<outdir>/metator.metacool`): the map
     that the steps give when run one by one in one output directory.
+- **The map stores what it cannot compute, and computes the rest.** Its
+  genomes table holds the name of each genome, and no value of metaTOR:
+  `metator dump`, `export` and `report` compute the summary of its genomes
+  (`cluster_summary.txt`) from the map as it is, their length, number of
+  contigs, GC content and abundances from their contigs, and miComplete's
+  numbers from the marker genes of their contigs, as metacooler computes
+  them (`MetaCooler.genome_stats`). The tables, the plots and the report so
+  follow the genomes of the map, after `mge --reassign` or a curation, and
+  never go out of date. The GC content of a genome is the mean of that of
+  its contigs, weighed by their lengths: within 0.01 of miComplete's, which
+  the validation's own `cluster_summary.txt` keeps. Its clustering rounds
+  store the contigs of each cluster, the step of each final cluster
+  (`recursion_step`) and the score of each MGE cluster (`binning_score`):
+  `metator dump` adds what the map computes of each cluster to
+  `clusters.txt` (its GC content, hits and metacooler's statistics). The
+  MGE genomes of `mge --reassign` are those named after a cluster of the
+  round `mge`. The development builds of 2.0 stored miComplete's numbers in
+  the genomes table and the rounds, `GC`, `Hit` and `BinningScore` in the
+  round `mge` and the genomes, and an `mge` column: `validation` and
+  `pipeline` write the genomes table anew, and `mge` drops the column.
+  ([#117](https://github.com/koszullab/metaTOR/pull/117))
 - **Where the map goes.** A run writes its map to its output directory under
   the name of `MAP`, leaving `MAP` as it was; `--inplace`, or an output
   directory that holds `MAP`, updates `MAP` itself. A run that stops leaves
@@ -135,12 +157,12 @@ tools](other-tools.md) says what replaces each removed command. Below,
   pysam is a dependency again; `network -t` reads the files. See [The inputs
   of a run](cli.md#inputs).
 - **`pipeline --mges FILE`** runs `mge --reassign` and `host` after the
-  step `markers` (`[5/8] mge`, `[6/8] host`, then `[7/8] dendrogram` and
-  `[8/8] export`), with `--mge-threshold-bin`, `--mge-min-share` and
+  validation (`[4/7] mge`, `[5/7] host`, then `[6/7] dendrogram` and
+  `[7/7] export`), with `--mge-threshold-bin`, `--mge-min-share` and
   `--mge-min-contigs`.
 - **`pipeline` stores the dendrograms of the map of its clusters**, in a step
   of its own once no step regroups the contigs again, before `export`
-  (`[5/6] dendrogram`): as `metacooler dendrogram` computes them, the genomes
+  (`[4/5] dendrogram`): as `metacooler dendrogram` computes them, the genomes
   clustered hierarchically from the contacts between them, and the contigs of
   each genome from the contacts within it, their distance `-log10` of the
   contacts over the geometric mean of the hits (the `empirical_hit`
@@ -188,7 +210,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   metacooler drops the others, with a warning that names them and `metator
   scaffolds`; `metacooler merge`, whose summed contacts are other contacts,
   drops them all. `pipeline` runs it by default, before `export`
-  (`[6/7] scaffolds`), and stores them in the map of its clusters: a run that
+  (`[5/6] scaffolds`), and stores them in the map of its clusters: a run that
   cannot scaffold, from a map of one bin per contig or without instaGRAAL's
   refine, has no step `scaffolds`, and its log says why; `--scaffold` refuses
   such a run before any work, and `--no-scaffold` leaves the step out.
@@ -198,32 +220,35 @@ tools](other-tools.md) says what replaces each removed command. Below,
   [Scaffolds](formats.md#scaffolds).
   ([#112](https://github.com/koszullab/metaTOR/pull/112), [#113](https://github.com/koszullab/metaTOR/pull/113),
   [#117](https://github.com/koszullab/metaTOR/pull/117))
-- **`metator markers MAP -a ASSEMBLY`** finds miComplete's marker genes on
-  each contig, as miComplete finds them in its genome (pyrodigal trained on
-  the contigs of the genome in map order, pyhmmer with miComplete's
+- **The marker genes of the contigs in the map.** The validation (of
+  `validation` and `pipeline`) finds miComplete's marker genes on each
+  contig, as miComplete finds them in its final cluster (pyrodigal trained
+  on the contigs of the cluster in map order, pyhmmer with miComplete's
   `--evalue`, `--bias` and `--domain-cutoff`; metagenome mode for the contigs
-  of `__unbinned__` and of genomes under 20 kb), and stores them in the map:
-  the contigs columns `markers_Bact105` and `markers_Arch131` (text,
-  `Ribosomal_L22,SecY*2`; `*0` for a marker miComplete sees but drops, which
-  counts in the weighted completeness only) and the `markers` metadata entry,
-  with how the genes were found and the markers and weights of both sets.
-  Summed over the contigs of a genome as `markers` found its genes (trained
-  on its contigs, in map order), they give miComplete's completeness,
-  redundancy, weighted completeness and weighted redundancy exactly
-  (`metator.markers.stored_quality`, with the marker sets that the map
-  records, not those of the installed miComplete); over any other group of
-  contigs (a curation's merge or move), an estimate, which miComplete's own
-  run on the group can differ from (23 of 28 curated groups of a mock
-  community exact; the merge of the MAGs of two organisms, a redundancy of
-  1.6667 against miComplete's 1.1827).
-  `pipeline` runs it after the validation (`[4/6] markers`), but with
-  `--no-markers`, which leaves the markers, and the cost of reading them, out
-  of the map; every other run keeps them. The entry records the binning that the genes were found in
-  (`assignment_digest`, and the genomes trained on, `trained_genomes`): a
-  run that keeps the markers while it regroups the contigs into other
-  genomes (`validation`, `mge --reassign`) says once that they predate its
-  new genomes, and `report` says so too (`markers_predate_genomes` in its
-  section `run`). See [Marker genes of the contigs](formats.md#marker-genes-of-the-contigs).
+  of `__unbinned__` and of genomes under 20 kb), and stores them in the map,
+  with metacooler: its `/markers` group, the copies of each marker found on
+  each contig (0 for a marker miComplete sees but drops, which counts in the
+  weighted completeness only), the genes of each contig, the markers and
+  weights of both sets, and how they were found (its `parameters`: the
+  thresholds, the genomes trained on, the command line and the binning
+  that they were found in). metacooler computes the quality of any genome
+  or cluster from them (`MetaCooler.genome_stats`, `cluster_stats`): summed
+  over the contigs of a cluster as the validation found its genes, they
+  give miComplete's completeness, redundancy, weighted completeness and
+  weighted redundancy exactly, with the marker sets that the map records,
+  not those of the installed miComplete; over any other group of contigs (a
+  curation's merge or move), an estimate, which miComplete's own run on the
+  group can differ from (23 of 28 curated groups of a mock community exact;
+  the merge of the MAGs of two organisms, a redundancy of 1.6667 against
+  miComplete's 1.1827). **`metator markers MAP -a ASSEMBLY`** finds them
+  again in the genomes of a map, as they are: after `mge --reassign` or a
+  curation, which keep them and say once that they predate their new
+  genomes (`report` says so too: `markers_predate_genomes` in its section
+  `run`). `pipeline --no-markers` is taken for earlier command lines, and
+  changes nothing, with a warning; `markers -T` and `-N`, which it no longer
+  uses, are taken too. See
+  [Marker genes of the contigs](formats.md#marker-genes-of-the-contigs).
+  ([#117](https://github.com/koszullab/metaTOR/pull/117))
 - **`metator host MAP`** finds the MAGs that host the MGE clusters stored by
   `mge`: at least `--min-share` (10%) of the MGE cluster's signal with the
   MAGs, and `--min-contigs` (5) contigs in contact. It writes
@@ -271,7 +296,10 @@ tools](other-tools.md) says what replaces each removed command. Below,
   `fasta/mges/`, `fasta/mges_random/`, `cool/` (a balanced cool file per
   MAG, with its MGE clusters), `tables/` and `plots/`.
 - **`mge --reassign`** makes each MGE cluster a genome of the map;
-  `binning.txt` then lists the MAGs and the MGE genomes.
+  `binning.txt` then lists the MAGs and the MGE genomes. The map computes
+  the values of each genome from its contigs, so a MAG that loses contigs
+  is measured without them, and metacooler blanks the results of other
+  tools for the genomes whose contigs change. ([#117](https://github.com/koszullab/metaTOR/pull/117))
 - **`--seed`** on `partition`, `validation`, `pipeline` and `mge`: the same
   map and seed give the same clusters.
 - **`--inplace`** on `network`, `partition`, `validation`, `pipeline` and
@@ -280,20 +308,22 @@ tools](other-tools.md) says what replaces each removed command. Below,
 - **The map stores** every clustering round (`core`, `overlapping`,
   `recursive_<k>`, `final`, `mge`, `mge_random`) with its contigs, the
   network normalization as bin weights that `cooler` and `metacooler
-  --balance` read, the cluster summary at full precision, and one metadata
-  entry per step (version, command line, parameters, what it read).
-- Without `--enzyme` and `--depth`, a run reads the map's `Restriction_site`
-  and `Shotgun_coverage` columns.
+  --balance` read, the marker genes of the contigs, and one metadata entry
+  per step (version, command line, parameters, what it read).
+- Without `--enzyme` and `--depth`, a run reads the map's
+  `n_restriction_sites` and `depth` columns (`Restriction_site` and
+  `Shotgun_coverage` in a map of 1.4.0).
 - `partition` and `validation` refuse a map whose network changed since
   `network` stored it (e.g. after `metacooler merge`).
-- Python API: `metator.dump`; `metator.clusters`; `metator.host`
+- Python API: `metator.dump` (`genome_summary`, `cluster_summary`,
+  `cluster_values`...); `metator.clusters`; `metator.host`
   (`find_hosts`, `stored_hosts`, `Hosts`...); `metator.markers`
-  (`contig_markers`, `group_markers`, `marker_quality`, `quality_of`,
-  `stored_quality`, `map_sets`, `encode_markers`, `decode_markers`...);
+  (`contig_markers`, `group_markers`, `marker_sets`, `ContigMarkers`...);
   `metator.metacool.write_map`, `map_rounds`, `read_partition`,
   `holds_hosts`, `hosts_network`, `HOST_LINKS`, `holds_markers`,
-  `markers_entry`, `markers_predate`, `assignment_digest`, `map_assignment`,
-  `holds_scaffolds`, `Scaffolds`;
+  `markers_tool`, `markers_entry`, `markers_predate`, `Markers`,
+  `assignment_digest`, `map_assignment`, `mge_genomes`, `holds_scaffolds`,
+  `Scaffolds`;
   `metator.network.map_network`, `stored_network`, `contig_contacts`,
   `contig_hits`, `normalization_weights`, `relabel_network`;
   `metator.mge.check_mge_map`, `map_matrix`, `write_mges_fasta`;
@@ -328,7 +358,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   [The enzymes of the library](formats.md#the-enzymes-of-the-library).
   ([#116](https://github.com/koszullab/metaTOR/pull/116))
 - **`pipeline --no-host`** leaves out the step `host` of a run with `--mges`
-  (`[5/7] mge`, then `[6/7] dendrogram` and `[7/7] export`): the map of the
+  (`[4/6] mge`, then `[5/6] dendrogram` and `[6/6] export`): the map of the
   clusters holds the MGE clusters of the step `mge` without hosts, the run
   writes neither `tables/mge_hosts.txt` nor `plots/mge_hosts.pdf`, and its log
   says that `metator host` finds them later. From a map that holds hosts, the
@@ -344,8 +374,10 @@ tools](other-tools.md) says what replaces each removed command. Below,
   clusters, 0.5.1 keeps a map updated in place from growing (see Fixed), and
   0.6.0 computes the dendrograms that `pipeline` stores (see Added). A gzip
   assembly is decompressed once per run. `host` stores its hosts as a link
-  set of the map, and `scaffolds` its scaffolds as a group of the map
-  (`/scaffolds`), which no release of metacooler has yet: metaTOR takes
+  set of the map, `scaffolds` its scaffolds as a group of the map
+  (`/scaffolds`), and the validation the marker genes of the contigs as
+  another (`/markers`), from which metacooler computes the quality of the
+  genomes, which no release of metacooler has yet: metaTOR takes
   metacooler from the branch that adds them until the release that brings
   them, which then becomes the floor. ([#117](https://github.com/koszullab/metaTOR/pull/117))
 - Numbers read back from the tables are exact, under pandas 2 and 3.

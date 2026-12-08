@@ -493,7 +493,7 @@ def test_runs_that_replace_what_the_hosts_describe_drop_them(writer, why, host_r
     elif writer == "partition":
         mtmc.write_map(str(metacool), str(metacool), rounds=mtcl.Rounds().tables(), round_names=[mtcl.OVERLAPPING], force=True)
     elif writer == "validation":
-        clusters = mtmc.FinalClusters({"G1a": "metator_00001_00000"}, None, None, {})
+        clusters = mtmc.FinalClusters({"G1a": "metator_00001_00000"}, None, {})
         mtmc.write_map(str(metacool), str(metacool), clusters=clusters, force=True)
     else:
         run_cli(
@@ -521,7 +521,7 @@ def test_a_pipeline_warns_that_it_drops_the_hosts_unless_it_finds_them_again(hos
     way."""
     metacool, out, _ = host_run
     run_cli("host", metacool, "--inplace", "-o", out)
-    clusters = mtmc.FinalClusters({"G1a": "metator_00001_00000"}, None, None, {})
+    clusters = mtmc.FinalClusters({"G1a": "metator_00001_00000"}, None, {})
     mtmc.write_map(str(metacool), str(metacool), clusters=clusters, force=True, mge_follows=True, hosts_follow=hosts_follow)
     assert _hosts_held(metacool) == (False, False)
     dropped = [message for level, message in logged() if level == "WARNING" and "hosts of the MGE clusters" in message]
@@ -600,11 +600,10 @@ def test_mge_genomes_change_no_host(mock_map, metagenome_inputs, tmp_path, run_c
         found[reassign] = pd.read_csv(directory / "out" / "tables" / mth.HOSTS_FILE, sep="\t")
         if reassign:
             mc = metacooler.MetaCooler(str(metacool))
-            genomes = mc.genomes
-            mge_genomes = (genomes["mge"] == "True").to_numpy()
-            assert sorted(genomes.loc[mge_genomes, "name"]) == sorted(set(mc.cluster_members(mtcl.MGE)["cluster"]))
-            assert not set(_stored(metacool)[0].mags) & set(genomes.loc[mge_genomes, "name"])
-            assert not set(found[reassign]["mag"]) & set(genomes.loc[mge_genomes, "name"])
+            mge_genomes = mtmc.mge_genomes(mc)
+            assert sorted(mge_genomes) == sorted(set(mc.cluster_members(mtcl.MGE)["cluster"]))
+            assert not set(_stored(metacool)[0].mags) & set(mge_genomes)
+            assert not set(found[reassign]["mag"]) & set(mge_genomes)
     assert len(found[True]) and found[True]["host"].any()
     pd.testing.assert_frame_equal(found[True], found[False], check_exact=False, rtol=1e-12)
 

@@ -9,10 +9,12 @@ chromosomes are the contigs, grouped by genome, readable by
 (the raw contacts stay as they are; a normalized contact is the count times
 both weights, as cooler stores balancing weights), ``partition`` the rounds
 core and overlapping (see read_partition), and ``validation`` the map of the
-clusters: one genome per final cluster, ``__unbinned__`` for the others, the
-summary in the genomes table and every round. ``pipeline`` stores what the
-three steps store, in one map (see write_map), then what ``markers`` stores:
-the marker genes of each contig, in its contigs table (see Markers).
+clusters: one genome per final cluster, ``__unbinned__`` for the others,
+every round, and the marker genes of each contig, found in the final
+clusters as ``markers`` finds them, in the /markers group of the map (see
+Markers), from which metacooler computes the quality of any group of
+contigs. ``pipeline`` stores what the three steps store, in one map (see
+write_map).
 
 Every map is written in one metacooler edit session, validated in full
 once, then renamed onto the map of the output directory of the run (or over
@@ -51,11 +53,11 @@ METACOOLER_UNBINNED = frozenset({"__unbinned__", "na", "nan", "n/a", "nd", "n/d"
 # genome.
 UNBINNED_GENOME = "__unbinned__"
 
-# The column of the genomes table of a map that metator mge --reassign writes
-# (see write_map): True for the genomes that it made of the clusters of its
-# round mge (its MGE genomes), False for the others. As text, as metacooler
-# stores a column of a genomes table that holds no numbers (as it stores the
-# column recursive of the summary of a validation).
+# The column of the genomes table of a map that the development builds of
+# metaTOR 2.0 wrote with metator mge --reassign: True for the genomes that it
+# made of the clusters of its round mge (its MGE genomes), False for the
+# others. A genome named after a cluster of the round mge is an MGE genome
+# (see mge_genomes): metator mge drops the column as it writes the map.
 MGE_GENOME_COLUMN = "mge"
 
 # The columns of the network of the contigs that a map stores in its contigs
@@ -957,28 +959,39 @@ HOST_LINK_ENDS = (f"clusters/{mtcl.MGE}", "genomes")
 # the hosts were found on (see metator.cli.stale_hosts).
 HOST_LINKS_DEPEND_ON = ("pixels",)
 
-# What metator markers stores in a map (see write_map and metator.markers):
-# the marker genes of each contig, in each marker set of miComplete, as
-# columns of its contigs table, and the run, under the markers entry of its
-# metator metadata, with the markers and the weights of each set. They are
-# facts about the contigs: metator markers, and the step markers of pipeline,
-# replace them (metator.cli.REPLACES_MARKERS); every other run keeps them,
-# those that regroup the contigs too (validation, mge --reassign), as a
-# curation by hand does. Their genes were found in the genomes of the map as
-# the run read them, which the entry records (ASSIGNMENT_DIGEST): a run that
-# regroups the contigs into other genomes says that the markers predate them
-# (see write_map), and so does metator report (see markers_predate); metator
-# markers run again finds them in the genomes as they are.
-MARKERS_ENTRY = "markers"
-MARKER_COLUMNS = ("markers_Bact105", "markers_Arch131")
-
-# The key of the markers entry of the metator metadata of a map that records
-# the binning that the marker genes of its contigs were found in: the digest
-# of the genome of each contig then (see assignment_digest), as the partition
+# What metator markers stores in a map (see write_map and metator.markers),
+# and the validation, in its final clusters: the marker genes found on each
+# contig, in each marker set of miComplete, in the /markers group of the map,
+# with metacooler (metacooler.write_markers; see the format of metacooler,
+# /markers), and how the run found them, as the parameters of the group: its
+# tool (metator.markers.MARKERS_TOOL), the version of metaTOR, its command
+# line, its thresholds, how the genes were found and the binning that they
+# were found in (ASSIGNMENT_DIGEST; see metator.cli.markers_parameters).
+# metacooler computes the quality of any group of contigs from them as it
+# reads the map (MetaCooler.genome_stats, cluster_stats, group_stats). They
+# are facts about the contigs: metator markers and the validation replace them
+# (metator.cli.REPLACES_MARKERS); every other run keeps them, those that
+# regroup the contigs too (mge --reassign), as metacooler keeps them through
+# any edit that keeps the contigs. Their genes were found in the genomes of
+# the map as the run read them: a run that regroups the contigs into other
+# genomes says that the markers predate them (see write_map), and so does
+# metator report (see markers_predate); metator markers run again finds them
+# in the genomes as they are.
+#
+# The key of the parameters of the /markers group of a map that records the
+# binning that the marker genes of its contigs were found in: the digest of
+# the genome of each contig then (see assignment_digest), as the partition
 # and host entries record the network that they read (NETWORK_DIGEST). The
-# genes key of the entry names the genomes that pyrodigal was trained on
+# genes key of the parameters names the genomes that pyrodigal was trained on
 # (trained_genomes).
 ASSIGNMENT_DIGEST = "assignment_digest"
+
+# What the development builds of metaTOR 2.0 stored of the marker genes of the
+# contigs: two columns of the contigs table, the markers of each contig as a
+# text, and the run under the markers entry of the metator metadata. metator
+# markers and the validation drop them as they store the /markers group.
+LEGACY_MARKER_COLUMNS = ("markers_Bact105", "markers_Arch131")
+LEGACY_MARKERS_ENTRY = "markers"
 
 # What metator scaffolds stores in a map (see write_map and metator.scaffold):
 # the scaffolds of its MAGs, in the /scaffolds group of the map, with
@@ -1052,21 +1065,39 @@ def hosts_network(mc):
     return digest if isinstance(digest, str) else None
 
 
+def markers_tool(mc):
+    """The tool that found the marker genes of the contigs that the map mc shows,
+    as its /markers group records it (metator.markers.MARKERS_TOOL for those of
+    metator markers and of the validation; another, for markers that
+    metacooler markers add stored from a table), "another tool" when it records
+    none; None for a map without them (or whose markers metacooler does not
+    show, as their contigs changed since)."""
+    held = mc.markers
+    if held is None:
+        return None
+    tool = held.parameters.get("tool")
+    return tool if isinstance(tool, str) and tool else "another tool"
+
+
 def holds_markers(mc):
-    """Whether the map mc holds the marker genes of its contigs that metator
-    markers found: the markers entry of its metator metadata, or a column of
-    MARKER_COLUMNS in its contigs table."""
-    held = isinstance(_metator_metadata(mc).get(MARKERS_ENTRY), dict)
-    return held or any(column in mc.contigs.columns for column in MARKER_COLUMNS)
+    """Whether the map mc shows the marker genes of its contigs: its /markers
+    group, whatever tool found them (see markers_tool), from which metacooler
+    computes the quality of its genomes and clusters."""
+    return markers_tool(mc) is not None
 
 
 def markers_entry(mc):
-    """The markers entry of the metator metadata of the map mc (see
-    MARKERS_ENTRY): what the run that found the marker genes of its contigs
-    recorded, its marker sets among them (see metator.markers.map_sets); None
-    when the map holds no markers."""
-    entry = _metator_metadata(mc).get(MARKERS_ENTRY)
-    return entry if isinstance(entry, dict) else None
+    """How metator markers, or the validation, found the marker genes of the
+    contigs of the map mc: the parameters of its /markers group (its command
+    line, its thresholds, how the genes were found and the binning that they
+    were found in; see metator.cli.markers_parameters). None when the map shows
+    no markers that metaTOR found."""
+    from metator.markers import MARKERS_TOOL
+
+    held = mc.markers
+    if held is None or held.parameters.get("tool") != MARKERS_TOOL:
+        return None
+    return held.parameters
 
 
 def map_assignment(mc):
@@ -1113,9 +1144,9 @@ def assignment_digest(contigs, genomes):
 
 def markers_binning(mc):
     """The digest of the binning that metator markers found the marker genes of
-    the contigs of the map mc in (see assignment_digest), as its markers entry
-    records it (ASSIGNMENT_DIGEST): None when the map records none (it holds no
-    markers, or markers that an earlier metaTOR found)."""
+    the contigs of the map mc in (see assignment_digest), as the parameters of
+    its /markers group record it (ASSIGNMENT_DIGEST): None when the map records
+    none (it shows no markers, or markers that another tool found)."""
     entry = markers_entry(mc)
     digest = entry.get(ASSIGNMENT_DIGEST) if entry is not None else None
     return digest if isinstance(digest, str) else None
@@ -1124,12 +1155,13 @@ def markers_binning(mc):
 def markers_predate(mc):
     """Whether the marker genes of the contigs of the map mc predate its genomes,
     as metator report says: found by metator markers in another binning of its
-    contigs than the one the map has (the digest that its markers entry records
-    is not that of its genomes, see assignment_digest). Each contig has its own
-    markers still, but summed over a genome whose contigs changed since, they
-    give an estimate of miComplete's numbers, not those of the genome as
-    metator markers would find its genes. None when the map cannot tell: it
-    records no such digest (see markers_binning)."""
+    contigs than the one the map has (the digest that its /markers group
+    records is not that of its genomes, see assignment_digest). Each contig has
+    its own markers still, but summed over a genome whose contigs changed
+    since, they give an estimate of miComplete's numbers, not those of the
+    genome as metator markers would find its genes (metacooler's markers_exact
+    says which genomes keep theirs). None when the map cannot tell: it records
+    no such digest (see markers_binning)."""
     found_in = markers_binning(mc)
     if found_in is None:
         return None
@@ -1137,10 +1169,10 @@ def markers_predate(mc):
 
 
 def _markers_found_in(mc):
-    """The digest of the binning that the marker genes that the map mc holds were
-    found in (see markers_binning) or, when its markers entry records none,
+    """The digest of the binning that the marker genes that the map mc shows were
+    found in (see markers_binning) or, when its /markers group records none,
     that of its binning as it is, the last one that they can have been found
-    in; None when the map holds no markers (see holds_markers)."""
+    in; None when the map shows no markers (see holds_markers)."""
     if not holds_markers(mc):
         return None
     return markers_binning(mc) or assignment_digest(*map_assignment(mc))
@@ -1188,105 +1220,55 @@ def _log_markers_predate(metacool, outfile, in_place):
     those that the genes were found in (see markers_predate)."""
     where = f"{metacool} keeps" if in_place else f"{outfile} keeps, of {metacool},"
     logger.info(
-        f"{where} the marker genes of its contigs that metator markers found (the columns "
-        f"{' and '.join(MARKER_COLUMNS)} of its contigs table), which predate its new genomes: each contig keeps its "
-        "own, found in the genome that it was in then, but summed over a genome whose contigs changed, they give an "
-        "estimate of miComplete's numbers, which miComplete's own run on that genome can differ from. Run metator "
-        f"markers again on {outfile} to find them in its genomes as they are."
+        f"{where} the marker genes of its contigs (its /markers group), which predate its new genomes: each contig "
+        "keeps its own, found in the genome that it was in then, but summed over a genome whose contigs changed, they "
+        "give an estimate of miComplete's numbers, which miComplete's own run on that genome can differ from. Run "
+        f"metator markers again on {outfile} to find them in its genomes as they are."
     )
 
 
 @dataclass
 class Markers:
-    """The marker genes of the contigs of a map, as metator markers stores them
-    (see write_map and metator.markers.contig_markers).
+    """The marker genes of the contigs of a map, as metator markers and the
+    validation store them (see write_map and metator.markers.contig_markers),
+    in the /markers group of the map: the tables that metacooler.write_markers
+    takes.
 
     Attributes
     ----------
-    table : pandas.DataFrame
-        One row per contig of the map: its name (Name) and its markers in each
-        set (MARKER_COLUMNS, see metator.markers.encode_markers), an empty text
-        for none.
-    entry : dict
-        What the map records of the run, under the markers key of its metator
-        metadata (see metator.cli.markers_entry).
-    tmp_dir : str, optional
-        Where the table is written for metacooler annotate
-        (contig_markers.txt): the temporary directory of the run."""
+    hits : pandas.DataFrame
+        The markers found on the contigs: contig, set, marker and count (see
+        metator.markers.ContigMarkers).
+    genes : pandas.DataFrame
+        How the genes of each contig were found: contig, n_genes and called_in.
+    sets : pandas.DataFrame
+        The markers of each set, and their weights: set, marker and weight (see
+        metator.markers.marker_sets).
+    parameters : dict
+        How the run found them, the parameters of the group (see
+        metator.cli.markers_parameters)."""
 
-    table: pd.DataFrame
-    entry: dict
-    tmp_dir: str | None = None
-
-
-#: The table of the markers that metator markers stores (see _store_markers),
-#: in the temporary directory of the run: a row per contig, and one more,
-#: NO_CONTIG, when no contig of the map has a marker of a set.
-MARKERS_FILE = "contig_markers.txt"
-
-
-#: The row of the table of the markers that names no contig (see
-#: _store_markers), named so in the log of metacooler annotate, which leaves it
-#: out, and in contig_markers.txt; each of its markers is this text.
-NO_CONTIG = "(no contig)"
-NO_CONTIG_TEXT = "(text)"
-
-
-def _no_contig(names):
-    """A name of no contig of a map (names: its contigs), nor of one by its name
-    in the input of a map that metacooler collect made, which annotate matches
-    too (the name after <genome>__): NO_CONTIG, or that after more
-    underscores."""
-    taken = set(names)
-    name = NO_CONTIG
-    while name in taken or any(other.endswith(f"__{name}") for other in taken):
-        name = f"_{name}"
-    return name
+    hits: pd.DataFrame
+    genes: pd.DataFrame
+    sets: pd.DataFrame
+    parameters: dict
 
 
 def _store_markers(path, markers):
     """Store the marker genes of the contigs of a map (markers, a Markers) in the
-    map at path, the staged map of an edit session (see write_map): the columns
-    MARKER_COLUMNS of its contigs table, last, in place of those of an earlier
-    run, with metacooler annotate, and the run under the markers entry of its
-    metator metadata, whose other entries are kept.
-
-    Both columns hold text, an empty one for a contig without a marker, even
-    when no contig of the map has a marker of a set: metacooler stores a column
-    of a table as numbers when each of its values parses as one, an empty text
-    as missing, as it would such a column. One row more then, which names no
-    contig of the map (see _no_contig) and which annotate leaves out, keeps the
-    columns text: every row of a table gives its columns their type, those that
-    match no contig too."""
+    map at path, the staged map of an edit session (see write_map), in place of
+    those of an earlier run: its /markers group, with metacooler.write_markers,
+    whose quality is miComplete's. What a development build of metaTOR 2.0
+    stored of them goes (LEGACY_MARKER_COLUMNS, LEGACY_MARKERS_ENTRY)."""
     import metacooler
 
-    mc = open_map(path)
-    held = [f"contigs.{column}" for column in MARKER_COLUMNS if column in mc.contigs.columns]
-    metator = {**_metator_metadata(mc), MARKERS_ENTRY: markers.entry}
-    if held:
-        # Dropped, then added again, as a first run adds them: last in the
-        # table, whatever an earlier run (or another tool) stored under their
-        # names, as text or as numbers.
-        metacooler.annotate(path, drop=held, inplace=True)
-    table = markers.table[["Name", *MARKER_COLUMNS]]
-    no_text = not all((table[column] != "").any() for column in MARKER_COLUMNS)
-    if no_text:
-        row = {"Name": _no_contig(table["Name"].astype(str)), **dict.fromkeys(MARKER_COLUMNS, NO_CONTIG_TEXT)}
-        table = pd.concat([table, pd.DataFrame([row])], ignore_index=True)
-    with ExitStack() as scratch:
-        directory = markers.tmp_dir or scratch.enter_context(tempfile.TemporaryDirectory())
-        path_of_table = os.path.join(directory, MARKERS_FILE)
-        table.to_csv(path_of_table, sep="\t", index=False)
-        metacooler.annotate(
-            path,
-            contigs_table=path_of_table,
-            contigs_table_format="Name",
-            columns=[f"contigs.{column}" for column in MARKER_COLUMNS],
-            # The row that names no contig, if any: every other names one.
-            unmatched="ignore" if no_text else "warn",
-            metadata={"metator": metator},
-            inplace=True,
-        )
+    legacy = [f"contigs.{column}" for column in LEGACY_MARKER_COLUMNS if column in open_map(path).contigs.columns]
+    if legacy:
+        metacooler.annotate(path, drop=legacy, inplace=True)
+    _drop_metator_entries(path, [LEGACY_MARKERS_ENTRY])
+    metacooler.write_markers(
+        path, markers.sets, markers.hits, genes=markers.genes, formula="micomplete", parameters=markers.parameters
+    )
 
 
 @dataclass
@@ -1383,8 +1365,9 @@ def _warn_dropped_hosts(metacool, outfile, in_place, why):
 def store_rounds(path, rounds, names=None, name=None):
     """Store the clustering rounds of a run in the /clusters group of a map, in
     place of those it held: the overlapping, recursive and final clusters of
-    metator.clusters, with their contigs, their parents and their columns
-    (those of miComplete, and of the bin summary for the final clusters).
+    metator.clusters, with their contigs, their parents and their columns (the
+    recursion_step of the final clusters, the binning_score of the MGE
+    clusters: metacooler computes the rest from their contigs).
 
     A text column holds an empty text where a round has no value (HDF5 stores
     no missing text), and the contigs of a cluster that the map lacks are left
@@ -1600,21 +1583,14 @@ class FinalClusters:
     assignment : dict
         The final cluster of each binned contig, by name: the other contigs of
         the map go to metacooler's __unbinned__ genome.
-    summary : str
-        The summary of the final clusters at full precision
-        (cluster_summary_full.txt, in the temporary directory of the run; see
-        metator.io.SUMMARY_FULL_FILE): one row per final cluster, named by its
-        first column, whose other columns go to the genomes table, with the
-        values of miComplete, where cluster_summary.txt rounds them.
     rounds : tuple of pandas.DataFrame
         The clustering rounds of the run, every cluster and its contigs (see
         metator.clusters.read_rounds), which replace those of the map.
     entry : dict
         The entry validation of the metator metadata of the map: what the run
-        was, what it read of the map, and the columns of its summary, in order."""
+        was, and what it read of the map."""
 
     assignment: dict
-    summary: str | None
     rounds: tuple | None
     entry: dict
 
@@ -1638,16 +1614,14 @@ def write_map(
     planned=None,
     mge_follows=False,
     hosts_follow=False,
-    markers_follow=False,
     dendrograms_follow=False,
     scaffolds_follow=False,
 ):
     """Write the map of a run at outfile from its input map, metacool: what the
     run stores in it, everything else as it was. Each step of a run writes its
     map so, and pipeline writes what its three steps store, in one map, as the
-    steps one by one write it (then its step markers stores the marker genes
-    of the contigs in it, and, with --mges, its steps mge and host the round
-    mge and the hosts, as markers, mge and host do; with --no-host, it has no
+    steps one by one write it (then, with --mges, its steps mge and host store
+    the round mge and the hosts, as mge and host do; with --no-host, it has no
     step host).
 
     Everything goes into one edit session (see _staged_edit), validated once
@@ -1656,9 +1630,10 @@ def write_map(
     cluster then longest first), or the genomes that the round mge makes (see
     mge_reassignment: a map written anew from the input map too), the network
     (columns and weights, last in both tables), the partition's rounds and
-    entry, then the round mge, or the hosts of the MGE clusters. A run that
-    replaces the rounds warns of those the binning did not make, and drops
-    them.
+    entry, then the round mge, the marker genes of the contigs (found in the
+    final clusters as the session wrote them, for a validation), or the hosts
+    of the MGE clusters. A run that replaces the rounds warns of those the
+    binning did not make, and drops them.
 
     The hosts that metator host stored in the map (see HOST_ENTRY) describe
     its round mge, its genomes and its network as they were: a run that
@@ -1669,12 +1644,12 @@ def write_map(
     the edits of such a run change what it links: its own warning is left
     out (see _quiet_dropped_hosts).
 
-    The marker genes that metator markers stored in the map (see
-    MARKERS_ENTRY) are facts about its contigs, which every write but that of
-    markers keeps: a run that regroups the contigs into other genomes than
-    those that the genes were found in (validation, mge --reassign) says so
-    once the map is written, as they predate its new genomes (see
-    markers_predate), unless markers_follow.
+    The marker genes of the contigs that the map shows (its /markers group,
+    see ASSIGNMENT_DIGEST) are facts about its contigs, which every write but
+    those of markers and of a validation keeps: a run that regroups the
+    contigs into other genomes than those that the genes were found in (mge
+    --reassign, a validation given no markers) says so once the map is
+    written, as they predate its new genomes (see markers_predate).
 
     The scaffolds of the MAGs that metator scaffolds stored in the map (see
     SCAFFOLD_ENTRY) are each MAG's of its contigs: a run that regroups the
@@ -1714,10 +1689,14 @@ def write_map(
     drop_hosts : bool
         Whether to drop the hosts that the map holds, which another network
         than the one stored now gave (a network run).
-    markers : Markers, optional
-        The marker genes of the contigs of the map (metator markers), stored
-        alone (see _store_markers). Every other write keeps those that the
-        map holds (see MARKERS_ENTRY).
+    markers : Markers, or callable, optional
+        The marker genes of the contigs of the map (see _store_markers):
+        stored alone (metator markers), or with the final clusters of a
+        validation (clusters), then a callable that finds them in the map as
+        the session wrote it, given its path (see
+        metator.cli.marker_finder), the order of its contigs that of the map
+        written. Every other write keeps those that the map shows (see
+        ASSIGNMENT_DIGEST).
     scaffolds : Scaffolds, optional
         The scaffolds of the MAGs of the map (metator scaffolds), stored alone
         (see _store_scaffolds), in place of those that the map holds. Every
@@ -1739,12 +1718,6 @@ def write_map(
         it is written (pipeline --mges, in its step host, but with
         --no-host): the warning that the map no longer holds those that it
         held is left out, which the run finds again.
-    markers_follow : bool
-        Whether the run says later what becomes of the marker genes of the
-        contigs that the map holds, which this write does not say then: it
-        finds them again once the map is written (pipeline, in its step
-        markers), or regroups the contigs again (pipeline --no-markers --mges,
-        in its step mge, which says it).
     dendrograms_follow : bool
         Whether the run computes the dendrograms of the map once it is written
         (pipeline, in its step dendrogram): metacooler's warnings that the
@@ -1761,8 +1734,10 @@ def write_map(
     ValueError
         If clusters come with rounds or round_names: the rounds of a validation
         are those of its clusters; or with mge: the genomes of a validation are
-        its final clusters; or hosts, markers or scaffolds, with anything
-        else to store.
+        its final clusters; or hosts or scaffolds, with anything else to
+        store, or markers with anything but the final clusters of a
+        validation (and the network and the partition that it stores with
+        them).
         If reassign comes without the round mge.
     MetacoolError
         If the outfile is no file's path (a URI), exists (without force), is
@@ -1780,8 +1755,13 @@ def write_map(
         )
     if hosts is not None and any(store is not None for store in (network, partition, rounds, clusters, mge, markers)):
         raise ValueError("write_map stores the hosts of the MGE clusters of metator host alone: give hosts alone.")
-    if markers is not None and any(store is not None for store in (network, partition, rounds, clusters, mge)):
-        raise ValueError("write_map stores the marker genes of the contigs of metator markers alone: give markers alone.")
+    if markers is not None and (
+        rounds is not None or mge is not None or (clusters is None and (network is not None or partition is not None))
+    ):
+        raise ValueError(
+            "write_map stores the marker genes of the contigs alone (metator markers), or with the final clusters that "
+            "they are found in (a validation): give markers alone, or with clusters."
+        )
     if scaffolds is not None and any(store is not None for store in (network, partition, rounds, clusters, mge, hosts, markers)):
         raise ValueError("write_map stores the scaffolds of the MAGs of metator scaffolds alone: give scaffolds alone.")
     # What the hosts that the map holds describe, which the run replaces (see
@@ -1823,11 +1803,12 @@ def write_map(
             # The genomes of the map once its round mge is stored: None when
             # they stay as they are.
             genomes = mge_reassignment(mc, mge[0], reassign) if mge is not None and mge[1]["name"] == mtcl.MGE else None
-            # The binning that the marker genes that the map holds were found
-            # in, which a run that regroups the contigs keeps: said once the
-            # map is written, if it regroups them into other genomes.
+            # The binning that the marker genes that the map shows were found
+            # in, which a run that regroups the contigs keeps (unless it finds
+            # them again in its clusters): said once the map is written, if it
+            # regroups them into other genomes.
             regroups = clusters is not None or genomes is not None
-            found_in = _markers_found_in(mc) if regroups and not markers_follow else None
+            found_in = _markers_found_in(mc) if regroups and markers is None else None
             # The scaffolds of the MAGs, which metacooler keeps for each MAG
             # whose contigs the run keeps, as it regroups them: the scaffold
             # entry goes with the last of them.
@@ -1878,7 +1859,9 @@ def write_map(
             # holds, which the clusters of a validation carried over.
             _drop_metator_entries(staged, [dropped["name"] for dropped in later if _made_by(dropped) == "metaTOR mge"])
             if markers is not None:
-                _store_markers(staged, markers)
+                # Found in the clusters as the session wrote them, in the order
+                # of their contigs in the map (a validation), or given.
+                _store_markers(staged, markers(staged) if callable(markers) else markers)
             if scaffolds is not None:
                 _store_scaffolds(staged, scaffolds)
             if hosts is not None:
@@ -1908,7 +1891,7 @@ def _what_is_written(contigs, network, rounds, clusters, mge, genomes=None, host
         mags = scaffolds.genomes
         scaffolded = int(mags["status"].eq("scaffolded").sum()) if len(mags) else 0
         return f", with the scaffolds of {scaffolded} of its {len(mags)} MAGs", ", with the scaffolds of its MAGs"
-    if markers is not None:
+    if markers is not None and clusters is None:
         return f", with the marker genes of its {len(contigs)} contigs", ", with the marker genes of its contigs"
     if hosts is not None:
         n_mges = len(hosts[0].mges)
@@ -1919,17 +1902,17 @@ def _what_is_written(contigs, network, rounds, clusters, mge, genomes=None, host
     if clusters is not None:
         binned = [name for name in contigs["name"].astype(str) if name in clusters.assignment]
         final = set(clusters.assignment[name] for name in binned)
+        found = ", with the marker genes of its contigs" if markers is not None else ""
         return (
-            f": {len(contigs)} contigs, {len(binned)} of them in {len(final)} clusters",
-            " of the clusters",
+            f": {len(contigs)} contigs, {len(binned)} of them in {len(final)} clusters{found}",
+            f" of the clusters{found}",
         )
     if mge is not None:
         tables, entry = mge
         name = entry["name"]
         made = ""
         if genomes is not None:
-            mges = (genomes.table[MGE_GENOME_COLUMN] == "True").sum() if MGE_GENOME_COLUMN in genomes.table else 0
-            made = f", and {mges} MGE genomes" if mges else ", without its MGE genomes"
+            made = f", and {len(genomes.mges)} MGE genomes" if genomes.mges else ", without its MGE genomes"
         return (
             f", with the {len(tables[0])} clusters of the round {name} of its clustering rounds{made}",
             f", with the round {name} of its clustering rounds{made}",
@@ -1962,7 +1945,13 @@ def _store_final_clusters(path, metacool, read, contigs, clusters, partition=Non
     anew from the input map metacool with metacooler reassign, which warns of
     what it leaves out. read: the maps opened on the input map (see _read), the
     last one to write the map, whose contigs table is contigs; one replaced or
-    written while metacooler read the map is refused."""
+    written while metacooler read the map is refused.
+
+    The genomes table holds the names of the final clusters alone: what the
+    genomes of the input map carried (the labels and results of an earlier
+    binning, or the values that an earlier metaTOR stored there) describes
+    other genomes, and metacooler computes the rest from their contigs (see
+    metator.dump.genome_values)."""
     names = [str(name) for name in contigs["name"]]
     metator = {key: value for key, value in _metator_metadata(read[-1]).items() if key not in LEGACY_RUN_KEYS}
     if partition is not None:
@@ -1972,18 +1961,10 @@ def _store_final_clusters(path, metacool, read, contigs, clusters, partition=Non
     # metacooler): never an empty table, which metacooler refuses.
     assignment = {name: clusters.assignment.get(name, "ND") for name in names}
     final = set(assignment.values()) - {"ND"}
-    with ExitStack() as scratch:
-        if final and clusters.summary:
-            genomes_table = clusters.summary
-        else:
-            # Without a summary or without a cluster, the cluster names
-            # alone: the genome columns that the input map carried (those of
-            # an earlier run's clusters) are then replaced by none, where
-            # metacooler would keep them and warn that they no longer
-            # describe their clusters.
-            genomes_table = os.path.join(scratch.enter_context(tempfile.TemporaryDirectory()), "clusters.txt")
-            with open(genomes_table, "w") as handle:
-                handle.write("".join(f"{name}\n" for name in ["cluster", *sorted(final)]))
+    with tempfile.TemporaryDirectory() as directory:
+        genomes_table = os.path.join(directory, "clusters.txt")
+        with open(genomes_table, "w") as handle:
+            handle.write("".join(f"{name}\n" for name in ["cluster", *sorted(final)]))
         # Grouped by cluster, then from the longest, whatever the order of the
         # input map: the pixels are remapped, the columns of the contigs table
         # and the weights of the bins follow them.
@@ -1996,10 +1977,12 @@ def _reassign(path, metacool, read, assignment, genomes_table, layout, metadata=
     what it leaves out: each contig in its genome of assignment (every contig
     of the map, by name: ND for none), the genomes with the values of
     genomes_table (a table that names them in its first column, which replaces
-    the values that the input map carried), the contigs laid out as layout
-    says (see metacooler.reassign), with metadata (keys of the metadata of the
-    map). read: the maps opened on the input map (see _read), the last one to
-    write the map; one replaced or written while metacooler read the map is
+    the values that the input map carried; None: metacooler carries the
+    labels of the genomes, and their results but for the genomes whose
+    contigs change), the contigs laid out as layout says (see
+    metacooler.reassign), with metadata (keys of the metadata of the map).
+    read: the maps opened on the input map (see _read), the last one to write
+    the map; one replaced or written while metacooler read the map is
     refused."""
     import metacooler
 
@@ -2012,8 +1995,7 @@ def _reassign(path, metacool, read, assignment, genomes_table, layout, metadata=
             # source.
             path,
             layout=layout,
-            # The genome names are the first column of the table, unnamed in
-            # the summary of the validation (cluster_summary_full.txt).
+            # The genome names are the first column of the table.
             genomes_table=genomes_table,
             genomes_table_format="1",
             metadata=metadata,
@@ -2105,13 +2087,19 @@ def _drop_hosts(path):
 
 def mge_genomes(mc):
     """The MGE genomes of the map mc (opened), by name, in the order of its genomes
-    table: those that its column mge says are (True), which metator mge
-    --reassign made of the clusters of its round mge (see write_map)."""
+    table: those named after a cluster of its round mge, which metator mge
+    --reassign made of them (see write_map), or metacooler reassign --round mge;
+    and those that the column mge of a development build of metaTOR 2.0 says
+    are (True, see MGE_GENOME_COLUMN)."""
     genomes = mc.genomes
-    if MGE_GENOME_COLUMN not in genomes.columns:
-        return []
-    flagged = genomes[MGE_GENOME_COLUMN].astype(object).map(lambda value: str(value) == "True").to_numpy(bool)
-    return list(genomes["name"].astype(str).to_numpy()[flagged])
+    names = genomes["name"].astype(str).to_numpy()
+    mges = set()
+    if mtcl.MGE in [str(entry.get("name")) for entry in mc.cluster_rounds]:
+        mges |= set(mc.cluster_members(mtcl.MGE)["cluster"].astype(str))
+    if MGE_GENOME_COLUMN in genomes.columns:
+        flagged = genomes[MGE_GENOME_COLUMN].astype(object).map(lambda value: str(value) == "True").to_numpy(bool)
+        mges |= set(names[flagged])
+    return [name for name in names if name in mges]
 
 
 @dataclass
@@ -2123,17 +2111,12 @@ class MgeGenomes:
     ----------
     assignment : dict
         The genome of each contig of the map, by name: ND for none.
-    table : pandas.DataFrame
-        The values of each genome, indexed by its name: the genomes table that
-        metacooler reassign stores (see _write_genomes_table)."""
+    mges : list of str
+        The MGE genomes that the run makes, by name, in the order of its round
+        mge: none without --reassign."""
 
     assignment: dict
-    table: pd.DataFrame
-
-
-# The columns of the clustering rounds that name a cluster and its parent: the
-# others are the values of the cluster.
-CLUSTER_KEY_COLUMNS = ("round", "name", "parent_round", "parent")
+    mges: list
 
 
 def mge_reassignment(mc, rounds, reassign):
@@ -2141,18 +2124,15 @@ def mge_reassignment(mc, rounds, reassign):
     its run in it (rounds: its clusters and their contigs, see
     metator.clusters.mge_round), or None when the run leaves them as they are.
 
-    The MGE genomes that the map holds are undone first: those that its column
-    mge says are (see mge_genomes), and those named after a cluster of its
-    round mge (which metacooler reassign --round mge makes, say). Their
-    contigs go back to their final cluster (the round final), or to none.
-    With reassign (--reassign), each MGE cluster of the run is a genome then,
-    named after it, with its values (GC, Hit, BinningScore): its contigs leave
-    the genomes that held them, MAGs or none. The other genomes are kept, with
-    their values, those of the validation, which describe them with the
-    contigs that they lose, as the log says; a genome whose contigs all leave
-    it is no genome any more, and its values go with it. The column mge of
-    the genomes table says which genomes are MGE genomes (True): it is not
-    there without reassign.
+    The MGE genomes that the map holds are undone first (see mge_genomes): their
+    contigs go back to their final cluster (the round final), or to none. With
+    reassign (--reassign), each MGE cluster of the run is a genome then, named
+    after it: its contigs leave the genomes that held them, MAGs or none. The
+    genomes table holds no value of metaTOR: metacooler computes those of each
+    genome from its contigs, and keeps the labels of the genomes that it keeps,
+    and their results but for those whose contigs change (see
+    _store_mge_genomes); a genome whose contigs all leave it is no genome any
+    more.
 
     Returns
     -------
@@ -2164,18 +2144,12 @@ def mge_reassignment(mc, rounds, reassign):
     MetacoolError
         If a genome that the run keeps is named after an MGE cluster of the
         run: their contigs would make one genome."""
-    from metacooler.qc import strip_qc_columns
-    from metacooler.schema import reserved_columns
-
-    clusters, members = rounds
+    _, members = rounds
     contigs = mc.contigs
-    genomes = strip_qc_columns(mc.genomes)
-    names = genomes["name"].astype(str).to_numpy()
+    names = mc.genomes["name"].astype(str).to_numpy()
     held = dict(zip(contigs["name"].astype(str), names[contigs["genome_id"].to_numpy()], strict=True))
     stored = [str(entry.get("name")) for entry in mc.cluster_rounds]
     earlier = set(mge_genomes(mc))
-    if mtcl.MGE in stored:
-        earlier |= set(mc.cluster_members(mtcl.MGE)["cluster"].astype(str)) & set(names)
     if not earlier and not reassign:
         return None
     final = {}
@@ -2196,30 +2170,14 @@ def mge_reassignment(mc, rounds, reassign):
         )
     assignment = {**base, **moved}
     kept = [genome for genome in dict.fromkeys(assignment.values()) if genome != UNBINNED_GENOME and genome not in mges]
-    _log_mge_genomes(held, base, moved, earlier, kept, set(names))
-    # The values of the genomes that the run keeps, but those that the MGE
-    # genomes of the run get and those that metacooler computes (their
-    # length, contigs and bins, the fingerprint of their contigs); none for a
-    # genome that gets contigs back after it lost them all.
-    columns = [column for column in clusters.columns if column not in CLUSTER_KEY_COLUMNS]
-    values = genomes.set_index(pd.Index(names, dtype=object))
-    computed = {*reserved_columns("genomes"), MGE_GENOME_COLUMN, *columns}
-    table = values.drop(columns=[column for column in values.columns if column in computed]).reindex(
-        pd.Index([*kept, *mges], dtype=object)
-    )
-    if reassign:
-        cluster_values = clusters.set_index(pd.Index(clusters["name"].astype(str), dtype=object))
-        for column in columns:
-            table[column] = cluster_values[column].reindex(table.index)
-        table[MGE_GENOME_COLUMN] = ["False"] * len(kept) + ["True"] * len(mges)
-    return MgeGenomes({contig: "ND" if genome == UNBINNED_GENOME else genome for contig, genome in assignment.items()}, table)
+    _log_mge_genomes(held, base, moved, earlier, kept)
+    return MgeGenomes({contig: "ND" if genome == UNBINNED_GENOME else genome for contig, genome in assignment.items()}, mges)
 
 
-def _log_mge_genomes(held, base, moved, earlier, kept, genomes):
+def _log_mge_genomes(held, base, moved, earlier, kept):
     """Log what mge_reassignment makes of the genomes of a map: the MGE genomes
-    that it undoes (earlier), the genomes that lose contigs to the MGE
-    genomes of the run (moved), those that lose them all, and the genomes
-    that get contigs back without values (none in the genomes of the map)."""
+    that it undoes (earlier), the genomes that lose contigs to the MGE genomes
+    of the run (moved), and those that lose them all."""
     undone = sorted(earlier & set(held.values()))
     if undone:
         back = [contig for contig, genome in held.items() if genome in earlier]
@@ -2239,63 +2197,27 @@ def _log_mge_genomes(held, base, moved, earlier, kept, genomes):
         if left:
             listed = ", ".join(f"{genome} ({lost[genome]})" for genome in left[:MAX_SHOWN])
             more = f", ... (+{len(left) - MAX_SHOWN} more)" if len(left) > MAX_SHOWN else ""
-            logger.info(
-                f"{len(left)} genome(s) lose contigs to MGE genomes, and keep the values of their validation, which "
-                f"describe them with those contigs: {listed}{more}."
-            )
+            logger.info(f"{len(left)} genome(s) lose contigs to MGE genomes: {listed}{more}.")
         gone = sorted(genome for genome in lost if genome not in kept)
         if gone:
             logger.warning(
                 f"{len(gone)} genome(s) of the map are no genome any more, as all their contigs are in MGE genomes: "
-                f"{_shown(gone)}. Their values leave the genomes table with them."
+                f"{_shown(gone)}."
             )
-    bare = [genome for genome in kept if genome not in genomes]
-    if bare:
-        logger.warning(
-            f"{len(bare)} final cluster(s) are genomes of the map again, without values: {_shown(bare)}. Their values "
-            "left the genomes table with their last contigs, which an MGE genome took: run metator validation again "
-            "to measure them."
-        )
-
-
-def _write_genomes_table(table, path):
-    """Write the values of the genomes of a map (table, indexed by their names) at
-    path, as metacooler reads a genomes table (see _reassign): tab-separated,
-    unquoted, the names in the first column, unnamed, the values of a column
-    as they are (a decimal as the shortest text that reads it back), a
-    missing value as an empty field. A table without columns is the names
-    alone, under the header genome. metacooler reads a decimal back with
-    pandas: to the bit with pandas 3, to about one part in 10^13 with pandas
-    2, whose to_numeric rounds some long decimals off.
-
-    Raises
-    ------
-    MetacoolError
-        If a value holds a tab or a line break, which no field of such a table
-        holds."""
-    import csv
-
-    if table.columns.empty:
-        with open(path, "w") as handle:
-            handle.write("".join(f"{name}\n" for name in ["genome", *table.index]))
-        return
-    try:
-        table.rename_axis(None).to_csv(path, sep="\t", quoting=csv.QUOTE_NONE)
-    except csv.Error as error:
-        raise MetacoolError(
-            f"A value of the genomes table of the map holds a tab or a line break, which a table of genomes cannot "
-            f"hold ({error}): remove it from the map first (metacooler annotate)."
-        ) from error
 
 
 def _store_mge_genomes(path, metacool, read, genomes):
     """Write the map at path, the staged map of an edit session (see write_map),
     anew from the input map metacool with metacooler reassign: its contigs in
-    the genomes of genomes (an MgeGenomes, see mge_reassignment), with their
-    values, laid out as the input map is, grouped by genome again when it
-    grouped them (metacooler reassign's layout auto), as a validation does.
-    read: the maps opened on the input map (see _read)."""
-    with tempfile.TemporaryDirectory() as directory:
-        table = os.path.join(directory, "genomes.txt")
-        _write_genomes_table(genomes.table, table)
-        _reassign(path, metacool, read, genomes.assignment, table, "auto")
+    the genomes of genomes (an MgeGenomes, see mge_reassignment), laid out as
+    the input map is, grouped by genome again when it grouped them
+    (metacooler reassign's layout auto), as a validation does. metacooler
+    keeps the labels of the genomes, and their results but for those whose
+    contigs change; the column mge of a development build of metaTOR 2.0 goes
+    (see MGE_GENOME_COLUMN). read: the maps opened on the input map (see
+    _read)."""
+    import metacooler
+
+    _reassign(path, metacool, read, genomes.assignment, None, "auto")
+    if MGE_GENOME_COLUMN in open_map(path).genomes.columns:
+        metacooler.annotate(path, drop=[f"genomes.{MGE_GENOME_COLUMN}"], inplace=True)

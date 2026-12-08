@@ -199,57 +199,59 @@ counts without `--balance`). Without `--header`, there is no header line.
 
 ### Cluster summary
 
-`cluster_summary.txt` has one row per final cluster, named in its first
-column, with miComplete's columns first:
+`cluster_summary.txt` has one row per genome of the map, named in its first
+column: the final clusters first, in the order of the validation, then the
+other genomes (the MGE genomes of
+[`metator mge --reassign`](guides/mge.md#mge-genomes), or the genomes of a
+curation), but `__unbinned__`. Its columns are those of metaTOR 1.x,
+miComplete's first:
 
 | Column | What it holds |
 |---|---|
-| `Length` | The size of the cluster, in bp |
-| `GC-content` | Its GC content, in percent |
+| `Length` | The size of the genome, in bp |
+| `GC-content` | Its GC content, in percent: the mean of the `gc` of its contigs, weighed by their lengths |
 | `Present Markers` | The single-copy marker genes found in it |
 | `Completeness`, `Redundancy` | The share of the markers found, and their mean number of copies (1 for no duplicate) |
 | `Weighted completeness`, `Weighted redundancy` | The same, with miComplete's marker weights |
 | `Contigs`, `N50`, `L50`, `N90`, `L90` | Its number of contigs, and the N50, L50, N90 and L90 of their sizes |
-| `CDs` | Its number of coding sequences, found by Prodigal (pyrodigal) |
-| `recursive` | Whether the cluster comes from the recursive partition |
+| `CDs` | Its number of coding sequences, found by pyrodigal |
+| `recursive` | Whether the final cluster comes from the recursive partition |
 | `step` | The recursive step that made it, 0 for an overlapping cluster |
 | `parent` | The cluster it was split from (an overlapping cluster at step 1, a recursive cluster after), empty otherwise |
-| `HiC_abundance` | The share of the hits of all the contigs that are on the cluster, in percent |
-| `SG_abundance` | The share of the shotgun reads (size × coverage) of the contigs of the map that are on the cluster, in percent; with `--depth` only. With a contig filter, the clusters add up to 100% of the map, where 1.x counted the whole assembly |
+| `HiC_abundance` | The share of the hits of all the contigs that are on the genome, in percent |
+| `SG_abundance` | The share of the shotgun reads (size × depth) of the contigs of the map that are on the genome, in percent; with `--depth` only. With a contig filter, the genomes add up to 100% of the map, where 1.x counted the whole assembly |
 
 ```text
 	Length	GC-content	Present Markers	Completeness	Redundancy	Weighted completeness	Weighted redundancy	Contigs	N50	L50	N90	L90	CDs	recursive	step	parent	HiC_abundance	SG_abundance
 metator_00001_00000	49021.00	62.03	1.00	0.01	1.00	0.02	1.00	15.00	9019.00	2.00	1390.00	9.00	70.00	False	0		2.4736	2.6314
 ```
 
+- The map stores none of these values: [`metator dump`](cli.md#dump)
+  computes them from the map as it is, so that they follow its genomes
+  (`metator.dump.genome_summary`). The length statistics and the marker
+  quality are metacooler's (`MetaCooler.genome_stats`): the quality of each
+  genome from the marker genes of its contigs, which the validation found in
+  its final clusters (see [Marker genes of the contigs](#marker-genes-of-the-contigs));
+  the rest is metaTOR's, from the contigs table and the contacts.
 - Both marker sets, bacterial (105 markers) and archaeal (131), are tried;
-  the one with the higher weighted completeness is kept.
+  the one with the higher weighted completeness is kept, the bacterial one on
+  a tie.
 - Contamination is the weighted redundancy minus one (see
   [Cluster quality](concepts.md#cluster-quality)).
 - miComplete's numbers have two decimals (whole ones too), the abundances
-  four, `step` none.
-- The map's genomes table holds the same values, and the `validation` entry
-  of its `metator` metadata how to write them: `summary_rows` (the clusters
-  in order), `summary_columns` and `summary_formats` (printf formats: `%.2f`,
-  `%.4f`, `%d`, `%s`; a missing value is an empty field).
-  [`metator dump`](cli.md#dump) writes the table again from them, byte for
-  byte.
+  four, `step` none; a missing value is an empty field (`recursive`, `step`
+  and `parent` of a genome that is no final cluster; the marker columns of a
+  map without its marker genes).
+- The numbers are those of each genome as the map holds it: a final cluster
+  that `metator mge --reassign` took MGE contigs from counts them no more.
+  Those of a final cluster are miComplete's, as the validation's temporary
+  `cluster_summary.txt` holds them, but for a rare gene, as pyrodigal is
+  trained on its contigs in the order of the map rather than in that of the
+  partition, and `GC-content`, which miComplete counts on more than the bases
+  of the cluster (up to 0.01 apart).
 - After `metator host`, `n_mges` and `mges` come last, computed from the
   hosts that the map holds (see
   [Hosts of the MGE clusters](#hosts-of-the-mge-clusters)).
-
-After [`metator mge --reassign`](guides/mge.md#mge-genomes), `metator dump`
-writes the final clusters (without those whose contigs all went to MGE
-genomes), then the MGE genomes, with four more columns. The final clusters
-keep the values of their validation, which count the MGE contigs that they
-lost.
-
-| Column | What it holds |
-|---|---|
-| `GC` | The GC content of an MGE genome, in percent; empty for a final cluster |
-| `Hit` | Its hits, the sum of those of its contigs |
-| `BinningScore` | Its clustering score: the lowest score at which its contigs were merged; empty for a single contig |
-| `mge` | `True` for an MGE genome, `False` for a final cluster |
 
 ### binning.txt
 
@@ -282,19 +284,32 @@ when `metator mge` stored them. Columns, under a header:
 - `parent_round`, `parent`: the cluster it was split from, or, for a final
   cluster, the cluster it is; `NA` for none;
 - `n_contigs`, `length`, as the map computes them from its contigs;
-- miComplete's columns, `NA` where the cluster has none, and those of the
-  MGE clusters (see [MGE clusters](#mge-clusters)).
+- the columns that the map stores: `recursion_step`, the recursive step that
+  made a final cluster (0 for an overlapping cluster), and `binning_score`,
+  that of an MGE cluster (see [MGE clusters](#mge-clusters)); `NA` for the
+  clusters of the other rounds;
+- from `metator dump`, last, what the map computes of each cluster: `gc`,
+  its GC content in percent, `hits`, the hits of its contigs, and
+  metacooler's statistics (`MetaCooler.cluster_stats`): `n50`, `l50`, `n90`,
+  `l90`, and, with the marker genes of the contigs, `marker_set` (the set
+  kept), `present_markers`, `completeness`, `redundancy`,
+  `weighted_completeness`, `weighted_redundancy`, `n_genes` and
+  `markers_exact`, whether the genes of its contigs were found together, as
+  one genome (those of a final cluster, as the validation finds them): its
+  quality is then miComplete's, and an estimate otherwise.
 
 ```text
-round	name	parent_round	parent	n_contigs	length	Length	GC-content	...	Completeness	...
-overlapping	metator_00001_00000	NA	NA	31	2817353	2817353.0	52.30	...	0.9655	...
-recursive_1	metator_00002_00001	overlapping	metator_00002_00000	18	1504321	1504321.0	41.80	...	0.7103	...
-final	metator_00001_00000	overlapping	metator_00001_00000	31	2817353	2817353.0	52.30	...	0.9655	...
+round	name	parent_round	parent	n_contigs	length	recursion_step	gc	hits	n50	...	weighted_completeness	weighted_redundancy	n_genes	markers_exact
+overlapping	metator_00001_00000	NA	NA	31	2817353	NA	52.30	412833	132009	...	0.9655	1.0123	2712	False
+recursive_1	metator_00002_00001	overlapping	metator_00002_00000	18	1504321	NA	41.80	301772	104566	...	0.7103	1.0051	1433	False
+final	metator_00001_00000	overlapping	metator_00001_00000	31	2817353	0	52.30	412833	132009	...	0.9655	1.0123	2712	True
 ```
 
 `cluster_members.txt` has one row per contig of a cluster: its round,
 cluster and contig, under a header. The map stores both (see
-[Clustering rounds](guides/metacool.md#clustering-rounds)).
+[Clustering rounds](guides/metacool.md#clustering-rounds)); the validation
+writes them in its temporary directory too, without what `metator dump`
+computes.
 
 ### FASTA files of the clusters
 
@@ -371,8 +386,11 @@ cluster (see
 |---|---|
 | `name` | `MetaTOR_MGE_00001` and on, as its FASTA files in `fasta/mges/` |
 | `length`, `n_contigs` | Its size and number of contigs, computed by metacooler |
-| `GC`, `Hit` | Its GC content and hits |
-| `BinningScore` | The lowest score at which its contigs were merged; missing for a single contig |
+| `binning_score` | The lowest score at which its contigs were merged; missing for a single contig |
+
+Its GC content and its hits, which 1.x wrote in `mges_bin_summary.tsv`
+(`GC`, `Hit`), are computed from its contigs: `metator dump` writes them in
+`clusters.txt` (`gc`, `hits`).
 
 Its hosts are not columns of the round: `metator host` stores them as a link
 set of the map (see [Hosts of the MGE clusters](#hosts-of-the-mge-clusters)).
@@ -617,133 +635,81 @@ metacooler show binning/scaffolds/sample.scaffolds.metacool --genomes metator_00
 
 ## Marker genes of the contigs
 
-[`metator markers`](cli.md#markers), and the step `markers` of `pipeline`,
-store in the map the marker genes of miComplete that each contig carries, as
-miComplete finds them in its genome (see
-[Concepts](concepts.md#marker-genes-of-the-contigs)): two columns of the
-contigs table, and an entry of the metadata. Summed over the contigs of a
-genome of the map, as the run found their genes, they give the four numbers
-of miComplete that the [cluster summary](#cluster-summary) holds for the
-final clusters: completeness, redundancy, weighted completeness and weighted
+The validation (`metator validation`, `pipeline`) finds in its final
+clusters, and [`metator markers`](cli.md#markers) in the genomes of any map,
+the marker genes of miComplete that each contig carries, as miComplete finds
+them in its genome (see
+[Concepts](concepts.md#marker-genes-of-the-contigs)), and stores them in the
+map: its group `/markers`, a group of metacooler (see metacooler's
+[format](https://js2264.github.io/metacooler/format/#markers)). Summed over
+the contigs of a genome of the map, as the run found their genes, they give
+the four numbers of miComplete that the [cluster summary](#cluster-summary)
+holds: completeness, redundancy, weighted completeness and weighted
 redundancy. Summed over any other group of contigs, they give an estimate of
-them (see *Recomputing miComplete's numbers*, below).
+them (see *Over any other group of contigs*, below).
 
-| Column | What it holds |
-|---|---|
-| `markers_Bact105` | The markers of the contig in miComplete's bacterial set (105 markers) |
-| `markers_Arch131` | Those in its archaeal set (131 markers, 35 of them in both sets) |
+The group holds:
 
-Each holds ASCII text: the markers of the contig sorted by name, in byte
-order (upper case first), comma-separated, each followed by `*` and its
-count when that is not 1. The count is the number of proteins of the contig
-that miComplete keeps as hits of the marker. An empty text is no marker.
-
-```text
-name	markers_Bact105	markers_Arch131
-NODE_522	Ribosomal_L14,Ribosomal_L22,SecY*2	Ribosomal_L14,Ribosomal_L22,SecY*2
-NODE_1404
-NODE_2487	Cons_hypoth95*0,Ribosomal_S9	Ribosomal_S9
-```
-
-- A marker name matches `[A-Za-z0-9_-]+`, of at most 15 characters.
-- `*0`: miComplete sees a hit of the marker on the contig (a line of the
-  table of hmmsearch, `--tblout`) but drops every one, its bias too high for
-  its score or its best domain too weak. The marker counts in the weighted
-  completeness of a bin, as miComplete counts every marker it sees, and
-  nowhere else.
-- Both columns hold text, a fixed-length ASCII string dataset, even when no
-  contig of the map has a marker of a set: an empty text on every contig.
-- Each column is as wide as its longest text, that of the contig with the
-  most markers (852 and 547 bytes on a map of 20,566 contigs; 105 KB and
-  73 KB on disk, compressed). cooler, when it opens a map, and metacooler,
-  when it reads its contigs table, decode every column of the table at 4
-  bytes a character: on that map, the two columns make each take about 0.3 s
-  and 150 MB more, and `metator export`, which reads the map once per MAG,
-  70 s in place of 47 s. The cost grows with the number of contigs (some 3 s
-  and 1.5 GB a read for 200,000 contigs). `pipeline --no-markers` leaves the
-  markers out.
-- `metacooler dump -t contigs -H MAP` writes both columns with the rest of
-  the contigs table; the run writes them in its temporary directory too
-  (`contig_markers.txt`, which `-N` keeps).
-
-The entry `metator` → `markers` of the metadata records the run, as the
-entries of the other steps do (`version`, `command`, `parameters`, `read`),
-and:
-
-| Key | What it holds |
-|---|---|
-| `micomplete` | The version of miComplete whose marker sets and rules the run applied |
-| `thresholds` | `evalue`, `bias` and `domain_cutoff`: miComplete's `--evalue`, `--bias` and `--domain-cutoff` |
-| `genes` | How the genes were found: the versions of `pyrodigal` and `pyhmmer`; `single` and `metagenome`, the rule of each of pyrodigal's two modes, in words (see [`metator markers`](cli.md#markers)); `trained_genomes`, the genomes pyrodigal was trained on, by name, in the order of the genomes table (single mode: those of `min_training` bp, 20000, or more, with the linkers between their contigs); `metagenome_contigs`, the number of contigs in metagenome mode (in no genome, or in a shorter one); `metagenome_z`, the number of proteins their E-values were counted over: the median number of proteins of the genomes trained in single mode, every one of them, MGE genomes included (2,111 on a map of the mock community MM133 whose 66 trained genomes are 50 MAGs and 16 MGE genomes, where the median of the MAGs is 2,974.5; without a trained genome, the proteins of these contigs, as one bin; `null` without such contigs) |
-| `sets` | By set (`Bact105`, `Arch131`): its `column`, its `markers` in the order of its HMMs, and their `weights`, in the same order, as miComplete reads them |
-| `kept` | The set that metaTOR keeps for a bin: `by` the higher `weighted_completeness`, `ties` to `Bact105` |
-| `assignment_digest` | The binning that the genes were found in: the SHA-256, in hexadecimal, of the name of each contig of the map and of its genome then (`__unbinned__` for none), the contigs sorted by name, each name followed by a NUL byte (`metator.metacool.assignment_digest`). The same whatever the order of the contigs; another once a contig is in another genome, or a genome is renamed |
-
-Every other run keeps the markers, those that regroup the contigs too
-(`validation`, `mge --reassign`, `metacooler reassign`). A metaTOR run that
-regroups the contigs into other genomes than those that `assignment_digest`
-records says once, in its log, that the markers predate its new genomes, and
-`metator report` says so too, whatever regrouped them
-(`markers_predate_genomes`, in the section `run` of
-[the report](#the-report-of-a-run); `metator.metacool.markers_predate`): each
-contig keeps its markers, but summed over a genome whose contigs changed,
-they give an estimate. `metator markers`, run again, finds them in the
-genomes as they are.
-
-### Recomputing miComplete's numbers
-
-For a group of contigs (a genome of the map, or any curated bin, whose numbers
-are an estimate: see below), in each set (`metator.markers.marker_quality`):
-
-1. Sum the counts of each marker over the contigs. A marker written without
-   `*` counts 1; one at `*0` counts 0 but is seen.
-2. P is the number of markers of a sum of 1 or more, N the number of markers
-   of the set. Without such a marker (P = 0), all four numbers are 0.
-3. Completeness = P / N, and redundancy = the sum of the counts / P, each
-   rounded to 4 decimals as Python's `round` does: to the nearest, an exact
-   tie to the even digit (33 / 32 = 1.03125 gives 1.0312, where JavaScript's
-   `toFixed(4)` gives 1.0313).
-4. WC is the sum of the weights of the markers seen (those of a sum of 0
-   too). The weighted redundancy is (the sum of the weights of the markers of
-   a sum above 1, each once, + WC) / WC, rounded to 4 decimals; the weighted
-   completeness is WC rounded to 4 decimals, 0.0001 if that is 0.
-
-metaTOR keeps the numbers of Bact105, unless those of Arch131 have the higher
-weighted completeness (`Bacteria` or `Archaea` in the column `Markers` of
-miComplete's results; `metator.markers.kept_quality`).
-
-The markers, their weights and the columns are those that the entry records
-(`sets`): those of the miComplete that found the markers, not the files of
-the miComplete installed now, which may weigh its markers otherwise.
-`metator.markers.stored_quality` does it all from the map, with the sets of
-its entry (`metator.markers.map_sets`; `quality_of` counts the texts of a
-group with them):
+- the markers of each set and their weights (`table`): those of the
+  miComplete that found them, `Bact105` (105 bacterial markers) then
+  `Arch131` (131 archaeal ones, 35 of them in both sets), each in the order of
+  its HMMs, the weights as miComplete reads them; each set computes its
+  quality as miComplete does (its formula, `micomplete`);
+- the markers found on each contig (`hits`): the marker and the number of
+  proteins of the contig that miComplete keeps as its hits, 0 for a marker
+  that miComplete sees on the contig (a line of the table of hmmsearch,
+  `--tblout`) but whose every hit it drops, its bias too high for its score
+  or its best domain too weak, which counts in the weighted completeness of a
+  bin, as miComplete counts every marker it sees, and nowhere else;
+- how the genes of each contig were found (`contigs`): their number
+  (`n_genes`), and the genome that pyrodigal was trained on to find them
+  (`called_in`, a number per genome trained on, `-1` for a contig in
+  metagenome mode, alone);
+- how they were found, its `parameters`.
 
 ```python
 import metacooler
-import metator.markers as mtmk
 
 mc = metacooler.MetaCooler("binning/sample.metacool")
-group = ["NODE_522", "NODE_2487"]
-print(mtmk.stored_quality(mc, group))
-
-# The same, set by set, from the entry of the map:
-sets = mc.metadata["metator"]["markers"]["sets"]
-contigs = mc.contigs.set_index("name")
-for name, spec in sets.items():
-    counts = mtmk.sum_markers(mtmk.decode_markers(text) for text in contigs.loc[group, spec["column"]])
-    print(name, mtmk.marker_quality(counts, spec["markers"], spec["weights"]))
+markers = mc.markers  # sets, hits, contigs, formulas, parameters
+print(mc.genome_stats())  # n50, l50, n90, l90, marker_set, completeness...
+print(mc.cluster_stats("final"))
+print(mc.group_stats({"merged": ["NODE_522", "NODE_2487"]}))
 ```
+
+`metacooler dump -t markers MAP` writes the markers found on each contig,
+`-t genomes` and `-t clusters` the statistics of each genome and cluster.
+
+The `parameters` of the group record the run, as the entries of the steps
+do in the `metator` metadata (`version`, `command`, `parameters`, `read`:
+the command line of `metator markers`, or of the validation that found
+them), and:
+
+| Key | What it holds |
+|---|---|
+| `tool` | `metator markers`, the command that finds them again, which metacooler's warnings name |
+| `micomplete` | The version of miComplete whose marker sets and rules the run applied |
+| `thresholds` | `evalue`, `bias` and `domain_cutoff`: miComplete's `--evalue`, `--bias` and `--domain-cutoff` |
+| `genes` | How the genes were found: the versions of `pyrodigal` and `pyhmmer`; `single` and `metagenome`, the rule of each of pyrodigal's two modes, in words (see [`metator markers`](cli.md#markers)); `trained_genomes`, the genomes pyrodigal was trained on, by name, in the order of the genomes table, which `called_in` numbers from 0 (single mode: those of `min_training` bp, 20000, or more, with the linkers between their contigs); `metagenome_contigs`, the number of contigs in metagenome mode (in no genome, or in a shorter one); `metagenome_z`, the number of proteins their E-values were counted over: the median number of proteins of the genomes trained in single mode, every one of them, MGE genomes included (2,111 on a map of the mock community MM133 whose 66 trained genomes are 50 MAGs and 16 MGE genomes, where the median of the MAGs is 2,974.5; without a trained genome, the proteins of these contigs, as one bin; `null` without such contigs) |
+| `assignment_digest` | The binning that the genes were found in: the SHA-256, in hexadecimal, of the name of each contig of the map and of its genome then (`__unbinned__` for none), the contigs sorted by name, each name followed by a NUL byte (`metator.metacool.assignment_digest`). The same whatever the order of the contigs; another once a contig is in another genome, or a genome is renamed |
+
+`metator markers` and the validation replace the markers of an earlier run,
+or of another tool (`metacooler markers add`). Every other run keeps them,
+those that regroup the contigs too (`mge --reassign`, `metacooler
+reassign`), as metacooler keeps them through any edit that keeps the
+contigs. A metaTOR run that regroups the contigs into other genomes than
+those that `assignment_digest` records says once, in its log, that the
+markers predate its new genomes, and `metator report` says so too, whatever
+regrouped them (`markers_predate_genomes`, in the section `run` of
+[the report](#the-report-of-a-run); `metator.metacool.markers_predate`):
+each contig keeps its markers, but summed over a genome whose contigs
+changed, they give an estimate (`markers_exact` is false for it).
+`metator markers`, run again, finds them in the genomes as they are.
 
 Over a genome whose genes the run found in single mode (trained on its
 contigs, in map order), the numbers are exactly those that miComplete gives
 the FASTA file of the genome in map order, as `fasta/mags/` and
-`metacooler fasta` write it. The cluster summary holds those of the clusters
-as the validation checked them, with their contigs in the order of its
-partition, on which pyrodigal's training depends a little: the numbers are
-the same but for a rare gene, and for a final cluster that `mge --reassign`
-took contigs from, which the summary still counts (sum the markers over the
-contigs of the cluster, the round `final`, for those).
+`metacooler fasta` write it (`markers_exact` is true).
 
 Over any other group of contigs (a curated bin: two MAGs merged, a contig
 moved from one MAG to another, contigs recruited from `__unbinned__`), the

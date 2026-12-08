@@ -98,8 +98,8 @@ For `metator pipeline sample.metacool --outdir binning`, the run writes into
 [File formats](../formats.md) describes each file.
 
 The map holds everything the run found: the network, every clustering round
-and the summary of the final clusters (see
-[The contact map of the clusters](metacool.md)). `MAP` itself is left as it
+and the marker genes of the contigs, from which it computes the summary of
+the final clusters (see [The contact map of the clusters](metacool.md)). `MAP` itself is left as it
 was, unless you give `--inplace` or the output directory already holds it.
 The last step, `export`, writes the folders and the report from the map;
 [`metator export`](../cli.md#export) writes them again at any time.
@@ -124,7 +124,7 @@ clusters, and `-F` removes those of an earlier run (`tables/mge_hosts.txt`,
 | `--iterations`, `--overlap` | 100, 80 | See [Partition](binning.md#partition) |
 | `--rec-iter`, `--rec-overlap` | 10, 90 | See [Validation](binning.md#validation) |
 | `--size` | 500000 | The size, in bp, an overlapping cluster must reach to be checked with miComplete, and a recursive cluster must exceed |
-| `--no-markers` | off | Leaves out the step `markers`: the map of the clusters gets no marker genes, and costs less to read (see [below](#the-marker-genes-of-the-contigs)) |
+| `--no-markers` | off | Changes nothing, with a warning: the validation finds the marker genes of the contigs, which the map computes the quality of its genomes from. Taken for earlier command lines (see [below](#the-marker-genes-of-the-contigs)) |
 | `--mges` | none | The MGE contigs, one name per line: adds the steps `mge` and `host` (see [below](#mobile-genetic-elements-and-their-hosts)) |
 | `--mge-threshold-bin` | 0.8 | Step `mge`: the score above which MGE contigs are merged (see [How it works](mge.md#how-it-works)) |
 | `--mge-min-share`, `--mge-min-contigs` | 10, 5 | Step `host`: the share of signal (%) and the number of contacting contigs a MAG needs to be a host (see [The hosts](mge.md#the-hosts)) |
@@ -133,7 +133,7 @@ clusters, and `-F` removes those of an earlier run (`tables/mge_hosts.txt`,
 | `--no-scaffold` | off | Leaves out the step `scaffolds`: the contigs of each MAG ordered and oriented into scaffolds, by instaGRAAL, and the map of the scaffolds (see [below](#scaffolding-the-mags)) |
 | `--scaffold` | off | Requires the step `scaffolds`: a run that cannot scaffold is refused before any work, rather than left without it (see [below](#scaffolding-the-mags)) |
 | `--prefix` | none | Names the clusters `<prefix>_metator_…` |
-| `--threads` | 1 | Threads for the partition, the validation and the markers |
+| `--threads` | 1 | Threads for the partition and the validation, its marker genes included |
 | `--tmpdir` | `./tmp` | Temporary files. Give it room for the FASTA files of the checked clusters (at most the size of the assembly) and the decompressed copy of a gzipped assembly |
 
 The validation needs the most memory and time: miComplete runs Prodigal and
@@ -141,16 +141,18 @@ HMMER on every cluster.
 
 ## The marker genes of the contigs
 
-After the validation, the step `markers` (as
-[`metator markers`](../cli.md#markers)) finds miComplete's marker genes on
-each contig, in its final cluster, as miComplete finds them, and stores them
-in the map of the clusters. Summed over a final cluster, as the step found
-its genes (trained on its contigs, in map order), they give the completeness
-and redundancy that miComplete gives it; summed over any other group of
-contigs, an estimate of them, from the genes found in the clusters. A
-viewer, or a script, recomputes them as a curation moves contigs between
-MAGs, without finding a gene again; miComplete's own run on a new MAG, which
-finds its genes anew, can give other numbers (see
+Once its final clusters are made, the validation finds miComplete's marker
+genes on each contig, in its final cluster, as miComplete finds them (as
+[`metator markers`](../cli.md#markers) does), and stores them in the map of
+the clusters, its `/markers` group. The map computes the quality of its
+genomes and of its clusters from them, never stored, so never out of date:
+summed over a final cluster, as the validation found its genes (trained on
+its contigs, in map order), they give the completeness and redundancy that
+miComplete gives it; summed over any other group of contigs, an estimate of
+them, from the genes found in the clusters. `cluster_summary.txt`, the
+report and a viewer, or a script, compute them so, as a curation moves
+contigs between MAGs, without finding a gene again; miComplete's own run on
+a new MAG, which finds its genes anew, can give other numbers (see
 [Marker genes of the contigs](../formats.md#marker-genes-of-the-contigs)).
 With `--mges`, the step `mge` then makes a genome of each MGE cluster, its
 contigs out of the MAGs that held them: the markers predate these genomes,
@@ -158,20 +160,14 @@ as the log of the step and the report say, and summed over a MAG that lost
 contigs they give an estimate; `metator markers` on the map of the run finds
 them in the genomes as they are.
 
-A map with the marker genes costs more to read: their two columns of the
-contigs table are decoded each time cooler opens the map or metacooler reads
-its contigs table, about 0.3 s and 150 MB more on a map of 20,566 contigs, in
-proportion to the number of contigs, and the step `export` reads the map
-once per MAG (70 s in place of 47 s on that map). `--no-markers` leaves the
-step out, and the markers with it: the map of the clusters holds none (but
-those of an earlier run that the input map held, which every run keeps), and
-`metator markers` stores them later. The log then numbers the steps without
-it, one fewer.
+The markers are a group of their own: cooler does not read them, nor does
+metacooler when it reads the contigs table. `--no-markers` is taken for
+earlier command lines, and changes nothing, with a warning.
 
 ## The dendrograms of the genomes and their contigs
 
-Once no step regroups the contigs again (after `markers`, or after `host`
-with `--mges`), the step `dendrogram`, as `metacooler dendrogram`, clusters
+Once no step regroups the contigs again (after the validation, or after
+`host` with `--mges`), the step `dendrogram`, as `metacooler dendrogram`, clusters
 the genomes of the map of the clusters hierarchically, from the contacts
 between them, and the contigs of each genome, from the contacts within it,
 and stores the trees in the map: how the MAGs relate to one another, and how
@@ -286,8 +282,8 @@ contact statistics that `mge` needs (`hicstuff pipeline -M metacool`,
 `metacooler create pairs` from metacooler 0.4.0, and a run from pairs or BAM
 files write them).
 
-If the run stops in `markers`, `mge` or `host`, its log says what to run to
-finish without redoing the validation. The same commands add the MGE steps to a run
+If the run stops in `mge` or `host`, its log says what to run to finish
+without redoing the validation. The same commands add the MGE steps to a run
 made without `--mges`; to one made with `--no-host`, `host` then `export` add
 the hosts:
 
@@ -309,25 +305,23 @@ metator network sample.metacool -a assembly.fa -e DpnII -d depth.txt -o binning
 # 2. Partition it: core and overlapping clusters, stored in the map
 metator partition binning/sample.metacool -t 16 -o binning
 
-# 3. Validate the clusters: fasta/mags_with-mges/, plots/, and the map of the clusters
+# 3. Validate the clusters: fasta/mags_with-mges/, plots/, and the map of the
+#    clusters, with the marker genes of the contigs
 metator validation binning/sample.metacool -a assembly.fa -t 16 -o binning
 
-# 4. Find the marker genes of the contigs, stored in the map
-metator markers binning/sample.metacool -a assembly.fa -t 16 -o binning
-
-# 5. (MGEs) Cluster the MGE contigs: fasta/mges/
+# 4. (MGEs) Cluster the MGE contigs: fasta/mges/
 metator mge binning/sample.metacool -a assembly.fa -m mges.txt --reassign -o binning
 
-# 6. (MGEs) Find their hosts: tables/mge_hosts.txt, plots/mge_hosts.pdf
+# 5. (MGEs) Find their hosts: tables/mge_hosts.txt, plots/mge_hosts.pdf
 metator host binning/sample.metacool -o binning
 
-# 7. The dendrograms of the genomes and of the contigs of each genome, stored in the map
+# 6. The dendrograms of the genomes and of the contigs of each genome, stored in the map
 metacooler dendrogram binning/sample.metacool
 
-# 8. Order and orient the contigs of each MAG, and map the scaffolds: scaffolds/
+# 7. Order and orient the contigs of each MAG, and map the scaffolds: scaffolds/
 metator scaffolds binning/sample.metacool -a assembly.fa -o binning
 
-# 9. Write the other outputs: fasta/mags/, cool/, tables/ and the report
+# 8. Write the other outputs: fasta/mags/, cool/, tables/ and the report
 metator export binning/sample.metacool -a assembly.fa -o binning -F
 ```
 
@@ -344,10 +338,10 @@ them as FASTA files.
 
 The log, `sample.metator_<date>.log` in the output directory, starts with
 the version, the date, the command line and the options. It then marks each
-step: `[1/7] network`, `[2/7] partition`, `[3/7] validation`, `[4/7] markers`,
-`[5/7] dendrogram`, `[6/7] scaffolds`, `[7/7] export` (`[1/8] map` first from
-pairs or BAM files; `[5/9] mge` and `[6/9] host` with `--mges`; no `markers`
-with `--no-markers`, no `host` with `--no-host`, no `dendrogram` with
+step: `[1/6] network`, `[2/6] partition`, `[3/6] validation`,
+`[4/6] dendrogram`, `[5/6] scaffolds`, `[6/6] export` (`[1/7] map` first from
+pairs or BAM files; `[4/8] mge` and `[5/8] host` with `--mges`; no `host`
+with `--no-host`, no `dendrogram` with
 `--no-dendrograms`, no `scaffolds` from a map of one bin per contig, without
 instaGRAAL's refine or with `--no-scaffold`). It reports the contacts, the
 progress of the partition, each recursive step of the validation, the number
@@ -355,10 +349,10 @@ of clusters in each [quality class](../concepts.md#cluster-quality), and with
 `--mges` the MGE clusters and their hosts.
 
 ```console
-INFO :: [1/7] network: the contigs of sample.metacool and their contacts
+INFO :: [1/6] network: the contigs of sample.metacool and their contacts
 INFO :: 41563 contacts in sample.metacool, 18632 of them between contigs (3D ratio: 0.4483).
 ...
-INFO :: [7/7] export: the outputs of the run, from its map
+INFO :: [6/6] export: the outputs of the run, from its map
 ...
 INFO :: Final contact map written after 0h 0m 9s: binning/sample.metacool
 ```

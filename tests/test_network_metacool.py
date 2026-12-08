@@ -462,7 +462,7 @@ def test_network_digest_is_that_of_the_network(tmp_path, normalization):
     mtmc.write_map(
         metacool,
         str(regrouped),
-        clusters=mtmc.FinalClusters({"a": "m_2", "b": "m_2", "c": "m_1"}, None, None, {"version": "x"}),
+        clusters=mtmc.FinalClusters({"a": "m_2", "b": "m_2", "c": "m_1"}, None, {"version": "x"}),
         network=mtmc.Network(stored.table, stored.normalization, entry=None),
     )
     again = mtn.stored_network(str(regrouped))

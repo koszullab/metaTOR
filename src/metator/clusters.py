@@ -59,12 +59,18 @@ FINAL = "final"
 MGE = "mge"
 MGE_RANDOM = "mge_random"
 
-#: The columns of the summary of the MGE clusters of metator mge (see
-#: metator.mge.generate_bin_summary) that the round mge does not store as
-#: columns of its own: the name of each MGE cluster, and what metacooler
-#: computes from its contigs (their total length and their number) or stores
-#: as its members.
-MGE_SUMMARY_KEYS = {"BinName": "name", "BinLength": "length", "ContigsNumber": "n_contigs", "Contigs": "members"}
+#: The column of the round final: the recursive step of the validation that
+#: made each final cluster (0: an overlapping cluster that the validation
+#: kept as it was), the step of cluster_summary.txt.
+RECURSION_STEP = "recursion_step"
+
+#: The column of the round mge (or mge_random): the score of each MGE cluster,
+#: as metator mge clustered it (the BinningScore of its summary, see
+#: metator.mge.generate_bin_summary). The rest of that summary is the map's
+#: own: the length of each cluster and its number of contigs, which
+#: metacooler computes from its members, its GC content, from the gc of its
+#: contigs, and its hits, from the contacts.
+BINNING_SCORE = "binning_score"
 
 
 def recursive_round(step):
@@ -126,20 +132,19 @@ class Partition:
         return {number: int(sum(lengths[contig - 1] for contig in ids)) for number, ids in self.overlapping.items()}
 
 
-def record_partition(rounds, partition, names, quality=None):
+def record_partition(rounds, partition, names):
     """Record the rounds ``core`` and ``overlapping`` of a partition in *rounds*
     (a :class:`Rounds`): every core cluster, named :func:`core_name`, then
     every overlapping cluster, named as the partition names it, each with its
     contigs and no parent, in the order of their numbers. *names*: the name of
-    each contig, by ID - 1. *quality*: the columns of miComplete of each
-    overlapping cluster that it checked, by name (none for the others)."""
-    quality = quality or {}
+    each contig, by ID - 1. No column: metacooler computes the quality of each
+    cluster from the marker genes of its contigs (``metacooler dump -t
+    clusters``)."""
     for number, ids in sorted(partition.core.items()):
         rounds.add(CORE, core_name(number), [names[contig - 1] for contig in ids])
     rounds.close_round(CORE)
     for number, ids in sorted(partition.overlapping.items()):
-        name = partition.names[number]
-        rounds.add(OVERLAPPING, name, [names[contig - 1] for contig in ids], columns=quality.get(name))
+        rounds.add(OVERLAPPING, partition.names[number], [names[contig - 1] for contig in ids])
     rounds.close_round(OVERLAPPING)
     return rounds
 
@@ -147,8 +152,8 @@ def record_partition(rounds, partition, names, quality=None):
 def partition_rounds(partition, names):
     """The rounds ``core`` and ``overlapping`` of a partition, as ``metator
     partition MAP`` stores them in the map: every cluster, with its contigs (by
-    name: *names*, the name of each contig by ID - 1), and no column of
-    miComplete (see :func:`record_partition`).
+    name: *names*, the name of each contig by ID - 1), and no column (see
+    :func:`record_partition`).
 
     Returns
     -------
@@ -182,7 +187,8 @@ class Rounds:
         parent : str, optional
             The name of the cluster it was split from, in an earlier round.
         columns : dict, optional
-            Its other columns (those of miComplete)."""
+            Its other columns: the recursive step of a final cluster
+            (:data:`RECURSION_STEP`)."""
         parent_round = self._latest.get(parent) if parent is not None else None
         if parent is not None and parent_round is None:
             raise ValueError(f"The parent of {name}, {parent}, is not a cluster of an earlier round.")
@@ -336,11 +342,10 @@ def mge_round(summary, name=MGE):
     """The round ``mge`` (or ``mge_random``: name): the MGE clusters of a run of
     ``metator mge``, from their summary (see metator.mge.generate_bin_summary),
     in its order: each named as its FASTA files in ``fasta/mges``
-    (``MetaTOR_MGE_<ID>``), with its contigs (the ``Contigs`` column) and no
-    parent. Its other columns are those of the summary (GC, Hit, BinningScore),
-    but those that the map computes from the contigs (see
-    :data:`MGE_SUMMARY_KEYS`): ``BinLength`` is the length of the cluster, and
-    ``ContigsNumber`` its number of contigs.
+    (``MetaTOR_MGE_<ID>``), with its contigs (the ``Contigs`` column), no
+    parent, and its score (:data:`BINNING_SCORE`, the summary's
+    ``BinningScore``): the map gives the rest of the summary (see
+    :data:`BINNING_SCORE`).
 
     Parameters
     ----------
@@ -355,10 +360,15 @@ def mge_round(summary, name=MGE):
     tuple of pandas.DataFrame
         The clusters and their contigs (see :meth:`Rounds.tables`)."""
     summary = summary.reset_index(drop=True)
-    clusters = pd.DataFrame({"round": name, "name": summary["BinName"].astype(str), "parent_round": None, "parent": None})
-    for column in summary.columns:
-        if column not in MGE_SUMMARY_KEYS:
-            clusters[column] = summary[column]
+    clusters = pd.DataFrame(
+        {
+            "round": name,
+            "name": summary["BinName"].astype(str),
+            "parent_round": None,
+            "parent": None,
+            BINNING_SCORE: summary["BinningScore"].astype(float),
+        }
+    )
     members = pd.DataFrame(
         [
             (name, cluster, contig)

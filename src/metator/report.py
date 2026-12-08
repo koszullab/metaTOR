@@ -27,8 +27,17 @@ holds (TOOL, collect, figures), and what its page links to.
 sample_name and report_files).
 
 The quality classes of the final clusters (HQ, MQ, LQ, Contaminated, Other:
-see metator.validation.bin_quality) are those of the values of miComplete,
-which the map holds at full precision, as the log of the run counts them.
+see metator.validation.bin_quality) are those of their weighted completeness
+and weighted redundancy, which metacooler computes from the marker genes of
+their contigs as miComplete does (MetaCooler.cluster_stats): the values of
+miComplete for a cluster whose genes were found together, as one genome, as
+the validation finds them in its final clusters. The values of the MAGs are
+those of the map as it is, computed from their contigs (see
+metator.dump.genome_values).
+
+The marker genes of the contigs are those of the /markers group of the map,
+as metator markers, or the validation, found them: a step of the run
+(markers) when metaTOR found them, whose command is the one that did.
 
 The dendrograms of the map (the step dendrogram of pipeline, metacooler
 dendrogram) are the trees that it holds, and how metacooler computed them:
@@ -56,6 +65,7 @@ import pandas as pd
 
 import metator._report as kit
 import metator.clusters as mtcl
+import metator.dump as mtd
 import metator.figures as mtf
 import metator.host as mth
 import metator.metacool as mtmc
@@ -289,18 +299,42 @@ def _percent(part, whole):
     return None if not whole else 100 * part / whole
 
 
-def collect(metacool, mc, layout, stored):
+def _quality(completeness, redundancy):
+    """The quality class of a cluster (see metator.validation.bin_quality) from
+    its weighted completeness and weighted redundancy: None when either is
+    missing (a map without the marker genes of its contigs)."""
+    completeness, redundancy = _number(completeness), _number(redundancy)
+    return None if None in (completeness, redundancy) else mtv.bin_quality(completeness, redundancy)
+
+
+def _gc(contigs, gc_of, lengths_of):
+    """The GC content of a group of contigs, in percent: the mean of the gc of
+    each (gc_of, by name), weighed by its length (lengths_of): None for a
+    group without contigs, or with a contig whose gc is unknown."""
+    known = [(gc_of.get(contig), lengths_of.get(contig, 0)) for contig in contigs]
+    if not known or any(_number(gc) is None for gc, _ in known):
+        return None
+    total = sum(length for _, length in known)
+    return None if not total else float(sum(gc * length for gc, length in known) / total)
+
+
+def collect(metacool, mc, stored):
     """The report of the run that wrote the map metacool (see the module's
-    docstring), from the map, opened (mc), the layout of the summary of its
-    final clusters (layout) and its network (stored), as metator dump reads
-    them (see metator.dump.read_run): nothing else is read.
+    docstring), from the map, opened (mc), and its network (stored), as
+    metator dump reads them (see metator.dump.read_run): nothing else is
+    read.
 
     Returns
     -------
     Report
     """
     metator = mc.metadata.get("metator") if isinstance(mc.metadata.get("metator"), dict) else {}
-    entries = {name: metator[name] for name in STEPS if isinstance(metator.get(name), dict)}
+    held = {name: metator[name] for name in STEPS if isinstance(metator.get(name), dict)}
+    # The marker genes of the contigs, as metaTOR found them: the parameters
+    # of the /markers group of the map, not the markers entry of the metator
+    # metadata that a development build of metaTOR 2.0 wrote.
+    held["markers"] = mtmc.markers_entry(mc)
+    entries = {name: held[name] for name in STEPS if held.get(name) is not None}
     # The hosts of the MGE clusters that the map holds (None: none). A host
     # entry without them describes hosts that an edit of metacooler dropped
     # (see metator.metacool.holds_hosts): no step of the map any more.
@@ -355,9 +389,10 @@ def collect(metacool, mc, layout, stored):
     if hosts is not None:
         run["host_min_share_pct"], run["host_min_contigs"] = hosts.min_share, hosts.min_contigs
     if "markers" in entries:
-        # Whether the marker genes of the contigs (metator markers) were found
-        # in another binning than the map's, which a run regrouped since: NA
-        # when the map does not record it (see metator.metacool.markers_predate).
+        # Whether the marker genes of the contigs (metator markers, or the
+        # validation) were found in another binning than the map's, which a
+        # run regrouped since: NA when the map does not record it (see
+        # metator.metacool.markers_predate).
         run["markers_predate_genomes"] = mtmc.markers_predate(mc)
     if dendrograms is not None:
         # How metacooler clustered the genomes and the contigs: the linkage,
@@ -449,7 +484,7 @@ def collect(metacool, mc, layout, stored):
     }
 
     # The clusters of each round, and the quality of the final ones, from the
-    # values of miComplete (the clusters table holds them at full precision).
+    # marker genes of their contigs (none for a map without them).
     clusters = mc.clusters
     lengths_of = dict(zip(names, lengths, strict=True))
     round_rows = []
@@ -467,13 +502,12 @@ def collect(metacool, mc, layout, stored):
         )
     report.tables["rounds"] = pd.DataFrame(round_rows, columns=["round", "step", "clusters", "contigs", "length_bp"])
     final = clusters[(clusters["round"] == mtcl.FINAL).to_numpy()].set_index("name")
+    final_stats = mc.cluster_stats(mtcl.FINAL)
     quality = {
-        str(name): mtv.bin_quality(row["Weighted completeness"], row["Weighted redundancy"])
-        if _number(row.get("Weighted completeness")) is not None and _number(row.get("Weighted redundancy")) is not None
-        else None
-        for name, row in final.iterrows()
+        str(name): _quality(row.get("weighted_completeness"), row.get("weighted_redundancy"))
+        for name, row in zip(final_stats["cluster"], final_stats.to_dict("records"), strict=True)
     }
-    sizes = final["Length"] if "Length" in final else final["length"]
+    sizes = final["length"]
     by_class = {label: [str(name) for name in final.index if quality[str(name)] == label] for label in QUALITIES}
     counted = {
         "core_clusters": int((clusters["round"] == "core").sum()),
@@ -490,29 +524,31 @@ def collect(metacool, mc, layout, stored):
     counted["mags"] = len(mags)
     report.sections["clusters"] = counted
 
-    # The MAGs: the genomes of the map but the MGE genomes, with the values of
-    # their validation, the MGE clusters that they host, and their scaffolds.
+    # The MAGs: the genomes of the map but the MGE genomes, with the values
+    # that the map computes of them, the MGE clusters that they host, and their
+    # scaffolds.
     genomes = mc.genomes.set_index(mc.genomes["name"].astype(str))
+    values = mtd.genome_values(mc, stored.table)
     hosted = {} if hosts is None else hosts.mges_of()
     scaffolded = _scaffolds_of_mags(mc)
     mag_rows = []
     for name in mags:
         row = genomes.loc[name]
+        of = values.loc[name]
         scaffolds = scaffolded.get(name, {})
-        completeness, redundancy = _number(row.get("Weighted completeness")), _number(row.get("Weighted redundancy"))
+        completeness, redundancy = _number(of.get("Weighted completeness")), _number(of.get("Weighted redundancy"))
         mag_rows.append(
             {
                 "name": name,
-                "quality": quality.get(name)
-                or (mtv.bin_quality(completeness, redundancy) if None not in (completeness, redundancy) else None),
+                "quality": quality.get(name) or _quality(completeness, redundancy),
                 "length_bp": int(row["length"]),
                 "contigs": int(row["n_contigs"]),
                 "completeness_pct": None if completeness is None else 100 * completeness,
                 "contamination_pct": None if redundancy is None else 100 * (redundancy - 1),
-                "gc_pct": _number(row.get("GC-content")),
-                "n50_bp": _number(row.get("N50")),
-                "hic_abundance": _number(row.get("HiC_abundance")),
-                "sg_abundance": _number(row.get("SG_abundance")),
+                "gc_pct": _number(of.get("GC-content")),
+                "n50_bp": _number(of.get("N50")),
+                "hic_abundance": _number(of.get("HiC_abundance")),
+                "sg_abundance": _number(of.get("SG_abundance")),
                 "intra_genome_ratio": _number(row.get("qc_intra_genome_ratio")),
                 "n_mges": len(hosted.get(name, [])),
                 "mges": ",".join(hosted.get(name, [])) or None,
@@ -548,7 +584,8 @@ def collect(metacool, mc, layout, stored):
         }
         mge_rows, links = [], []
         hosts_of = {} if hosts is None else hosts.hosts_of()
-        for name, row in mge_clusters.iterrows():
+        gc_of = dict(zip(names, gc, strict=True))
+        for name in mge_clusters.index:
             listed = [contig for contig, cluster in mge_of.items() if cluster == str(name)]
             # Its hosts, by decreasing share, each share with two decimals.
             found = [(mag, float(f"{share:.2f}")) for mag, share in hosts_of.get(str(name), [])]
@@ -558,7 +595,7 @@ def collect(metacool, mc, layout, stored):
                     "name": str(name),
                     "contigs": len(listed),
                     "length_bp": int(sum(lengths_of.get(contig, 0) for contig in listed)),
-                    "gc_pct": _number(row.get("GC")),
+                    "gc_pct": _gc(listed, gc_of, lengths_of),
                     "n_hosts": len(found),
                     "hosts": ",".join(mag for mag, _ in found) or None,
                     "host_shares_pct": ",".join(f"{share:.2f}" for _, share in found) or None,
