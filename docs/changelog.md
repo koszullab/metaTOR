@@ -53,8 +53,10 @@ tools](other-tools.md) says what replaces each removed command. Below,
 - **Earlier outputs.** The outputs of 1.x left in the output directory
   (tables, networks, `*_bin/` folders, clustering matrices, old plots) are
   refused, with or without `-F`, and never removed. `-F` replaces only what
-  the run writes: its folders, cluster plots, tables, report and map. Earlier
-  plots are refused without `-F` (1.4.0 overwrote them).
+  the run writes: its folders, cluster plots, tables, report and map; and
+  removes the hosts of an earlier run (`tables/mge_hosts.txt`,
+  `plots/mge_hosts.pdf`) from a `pipeline` or `export` run that writes none.
+  Earlier plots are refused without `-F` (1.4.0 overwrote them).
 - **Renamed outputs: clusters, not bins.** `bin_summary.txt` →
   `cluster_summary.txt`; `final_bin/`, `final_bin_unscaffold/` →
   `fasta/mags_with-mges/`; `recursive_bin/` → `recursive_clusters/`;
@@ -390,6 +392,15 @@ tools](other-tools.md) says what replaces each removed command. Below,
 - No pyfastx index (`.fxi`) is left next to the assembly or the FASTA files.
 - The FASTA files of the clusters were empty, without error, when `pyfastx`
   was not on the `PATH`.
+- `pipeline -F` without `--mges`, in the output directory of a run with
+  `--mges`, and `export -F` of a map without hosts remove the
+  `tables/mge_hosts.txt` and `plots/mge_hosts.pdf` of the earlier run, which
+  they do not write, and refuse them without `-F`, before any work: they were
+  left, and the report linked hosts that its map did not hold.
+- `pipeline` without `--mges` refuses the MGE files of an earlier version in
+  its output directory (`mges_binned.fa`, `mge_hosts.txt`…) before any work,
+  as it does with `--mges`: it refused them at its step `export`, once its
+  clusters were made.
 
 ## [1.4.0] - 2026-11-17
 

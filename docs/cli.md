@@ -30,7 +30,7 @@ with instaGRAAL.
 | Writing a map | Through metacooler: the run locks the map (`<map>.lock`) and writes a staged copy beside it, renamed into place once validated, so a run that stops leaves the map as it was. A map held by another process, or that cannot be written, is refused before any work. A killed run leaves its lock and copy: the next run on the same host removes them; on another host, delete the files the error names. |
 | Several libraries | Give the pairs or BAM files of every library to `network` or `pipeline`, which sum them in one map (see [The inputs of a run](#inputs)), or merge the maps with `metacooler merge` (see [Other tools](other-tools.md)). |
 | Several enzymes | Comma-separated: `DpnII,HinfI`. |
-| `-F, --force` | Replace what an earlier run of the command wrote in the output directory (map, folders, cluster plots, tables, report); without it, the command refuses. Outputs of earlier versions (1.x, development builds of 2.0: `final_clusters/`, `plot/`, `mges_binned.fa`…) are always refused and never removed. A run that updates its map in place first warns of the clusters it replaces. |
+| `-F, --force` | Replace what an earlier run of the command wrote in the output directory (map, folders, cluster plots, tables, report); without it, the command refuses. A `pipeline` or `export` run that writes no hosts (`pipeline` without `--mges`, `export` of a map without hosts) removes those of an earlier run, `tables/mge_hosts.txt` and `plots/mge_hosts.pdf`, which it refuses without `-F`: its report links only the hosts that its map holds. Outputs of earlier versions (1.x, development builds of 2.0: `final_clusters/`, `plot/`, `mges_binned.fa`…) are always refused and never removed. A run that updates its map in place first warns of the clusters it replaces. |
 | `-T, --tmpdir`, `-N, --no-clean-up` | Each run works in its own directory inside `-T`, removed at the end unless `-N` is given or the run fails; the log names it. |
 | Log files | `<name>.metator_<date>.log`, the date as `%Y%m%d%H%M%S` (`sample.metator_20261123225838.log`), in the output directory (`mge`: in the current directory; `scaffold` writes none, and logs to the terminal). It opens with the version, command line and options, and ends with the files written and the run time. `pipeline` numbers its steps: `[1/6] network` … `[4/6] markers`, `[5/6] dendrogram`, `[6/6] export`, plus `map` first from pairs or BAM files, `mge` and `host` before `dendrogram` with `--mges`, and `scaffold` before `export` whenever the run can scaffold (see [`pipeline`](#pipeline)); no `markers` with `--no-markers`, no `dendrogram` with `--no-dendrograms`, no `scaffold` with `--no-scaffold`. |
 | Random numbers | Louvain and Leiden (`partition`, `pipeline`, the recursive partition of `validation`) and `mge --random` draw new random numbers at each run, so two runs give close but not identical clusters. `--seed S` makes a run reproducible for the same map, options, igraph and metaTOR; `pipeline --seed S` gives the clusters of `partition --seed S` then `validation --seed S`. The map records the seed. |
@@ -148,7 +148,12 @@ metator pipeline [OPTIONS] INPUT...
   replacing those of the steps, and the report last (see
   [Files of a run](#files)). The cool files are balanced with the defaults of
   `cooler balance`; one too small to balance is a warning, and one warning
-  names those whose balancing did not converge.
+  names those whose balancing did not converge. The outputs of an earlier
+  version that it would refuse (`mges_binned.fa`, `mge_hosts.txt`…) are
+  refused before any work, with or without `--mges`. Without `--mges`, the
+  run writes neither `tables/mge_hosts.txt` nor `plots/mge_hosts.pdf`: those
+  of an earlier run are refused before any work without `-F`, and removed
+  with it.
 
 | Option | Default | Description |
 |---|---|---|
@@ -176,7 +181,7 @@ metator pipeline [OPTIONS] INPUT...
 | `--scaffold` | off | Require the step `scaffold`: a run that cannot scaffold (from a map of one bin per contig, or without instaGRAAL's refine) is refused before any work, rather than left without it. |
 | `-o, --outdir` | the current directory | The output directory. |
 | `-p, --prefix` | none | Name the clusters `<prefix>_metator_…`, and a map made from pairs or BAM files `<prefix>.metacool`; letters, digits, `_` and `-` only. |
-| `-F, --force` | off | Replace the map, outputs and report of an earlier run (`tables/mge_hosts.txt` and `plots/mge_hosts.pdf` are replaced without it). |
+| `-F, --force` | off | Replace the map, outputs and report of an earlier run. With `--mges`, `tables/mge_hosts.txt` and `plots/mge_hosts.pdf` are replaced without it; without `--mges`, the run writes neither, and those of an earlier run are refused without it and removed with it. |
 | `-T, --tmpdir` | `./tmp` | Temporary directory: the clusters that miComplete checks (up to the size of the assembly), its results, the validation tables, the table of the markers, a decompressed assembly and the pairs of BAM files; with the step `scaffold`, what refine reads and what the map of the scaffolds is made from (see [`scaffold`](#scaffold)). |
 | `-t, --threads` | `1` | Threads for the partition, miComplete, the markers and reading BAM files. |
 | `-N, --no-clean-up` | off | Keep the temporary directory: miComplete's results, the validation tables and the table of the markers. |
@@ -731,14 +736,17 @@ Without `--assembly`, the FASTA files are left out and the log names the
 assembly that the run recorded. The log of the run and its temporary files
 cannot be rebuilt (`metacooler fasta MAP --round overlapping` writes the FASTA
 files of a round). Earlier outputs are replaced only with `-F`, except
-`tables/mge_hosts.txt` and `plots/mge_hosts.pdf`, always replaced.
+`tables/mge_hosts.txt` and `plots/mge_hosts.pdf`, always replaced from a map
+that holds hosts. From a map without hosts, the run writes neither: those of
+an earlier run are refused without `-F`, and removed with it, so that the
+report links no hosts that the map does not hold.
 
 | Option | Default | Description |
 |---|---|---|
 | `MAP` | *required* | The map of the clusters of a run, or an entry of a collection. |
 | `-a, --assembly` | none | The assembly FASTA file, plain or gzip-compressed; needed for `fasta/`. |
 | `-o, --outdir` | the current directory | Output directory, made if needed. |
-| `-F, --force` | off | Replace the folders, tables, cluster plots and report of an earlier run. |
+| `-F, --force` | off | Replace the folders, tables, cluster plots and report of an earlier run; from a map without hosts, remove the `tables/mge_hosts.txt` and `plots/mge_hosts.pdf` of an earlier run. |
 | `-T, --tmpdir` | `./tmp` | Temporary directory, for a decompressed assembly. |
 
 ```bash
