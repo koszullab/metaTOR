@@ -11,6 +11,7 @@
 import contextlib
 import io
 import itertools
+import logging
 import os
 import re
 from pathlib import Path
@@ -1259,6 +1260,25 @@ def test_metator_scaffold(community, refine, tmp_path, run_cli):
         mtmc.ASSIGNMENT_DIGEST: mtmc.assignment_digest(*mtmc.map_assignment(original)),
     }
     assert entry["parameters"]["map"] == str(community.fine_map) and entry["parameters"]["inplace"] is False
+    # Derived columns of the map: found from the binning and the contacts.
+    assert run.derived_columns == _declared()
+
+
+def _declared():
+    """The derived columns of the scaffolds, as metacooler reads them back."""
+    columns = [("contigs", column) for column in mtmc.SCAFFOLD_CONTIG_COLUMNS]
+    columns += [("genomes", column) for column in mtmc.SCAFFOLD_GENOME_COLUMNS]
+    declared = {
+        f"{table}/{column}": {
+            "table": table,
+            "column": column,
+            "depends_on": list(mtmc.SCAFFOLD_DEPENDS_ON),
+            "tool": mtmc.SCAFFOLD_TOOL,
+        }
+        for table, column in columns
+    }
+    # Genomes first, as metacooler lists them.
+    return dict(sorted(declared.items(), key=lambda item: item[1]["table"] != "genomes"))
 
 
 def test_metator_scaffold_with_pairs(community, refine, tmp_path, run_cli):
@@ -1346,6 +1366,10 @@ def test_the_runs_that_regroup_the_contigs_drop_the_scaffolds(community, refine,
     pd.testing.assert_frame_equal(kept.reindex(contigs.index), contigs)
     pd.testing.assert_frame_equal(kept_genomes.reindex(genomes.index), genomes)
     assert kept_entry == entry
+    # Derived columns still, those of the MAGs that metacooler reassign does
+    # not carry as the final clusters replace their values stored again; and
+    # not a word of metacooler about them.
+    assert metacooler.MetaCooler(str(metacool)).derived_columns == _declared()
     assert not [message for level, message in logged() if level == "WARNING"]
     # Into other genomes: dropped, from the map that the run writes.
     other = mtmc.FinalClusters({names[0]: "metator_00001_00000"}, None, None, {})
@@ -1368,6 +1392,50 @@ def test_the_runs_that_regroup_the_contigs_drop_the_scaffolds(community, refine,
     mtmc.write_map(str(metacool), str(metacool), clusters=other, force=True, scaffolds_follow=True)
     assert not mtmc.holds_scaffolds(metacooler.MetaCooler(str(metacool)))
     assert len([message for level, message in logged() if level == "WARNING"]) == 1
+
+
+def test_an_edit_of_metacooler_drops_the_scaffolds(community, refine, tmp_path, run_cli, caplog):
+    """The columns of the scaffolds are derived columns of the map: metacooler
+    reassign, which moves a contig into another genome, drops them, and names
+    metator scaffold to find them again. The map then holds no scaffolds,
+    whatever its scaffold entry (see test_report, which leaves it out)."""
+    metacool = tmp_path / "fine.metacool"
+    metacool.write_bytes(community.fine_map.read_bytes())
+    run_cli("scaffold", metacool, "-a", community.assembly, "--inplace", "-o", tmp_path / "out", "-T", tmp_path / "tmp")
+    names, of = mtmc.map_assignment(metacooler.MetaCooler(str(metacool)))
+    moved = dict(zip(names, of, strict=True))
+    mag = _map_order(metacool, "genome_1")[0]
+    moved[mag] = "genome_2"
+    with caplog.at_level(logging.WARNING, logger="metacooler"):
+        metacooler.reassign(str(metacool), moved, inplace=True, layout="keep")
+    mc = metacooler.MetaCooler(str(metacool))
+    assert not {*mtmc.SCAFFOLD_CONTIG_COLUMNS, *mtmc.SCAFFOLD_GENOME_COLUMNS} & {*mc.contigs.columns, *mc.genomes.columns}
+    assert mc.derived_columns == {}
+    assert mtmc.SCAFFOLD_ENTRY in mc.metadata["metator"] and not mtmc.holds_scaffolds(mc)
+    warnings = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+    assert any(
+        message.startswith(mtmc.DROPPED_COLUMNS)
+        and "the contig-to-genome assignment" in message
+        and message.endswith(f"Compute them again with '{mtmc.SCAFFOLD_TOOL}'.")
+        for message in warnings
+    )
+
+
+def test_a_map_of_no_mag_holds_the_entry_of_its_scaffolds(community, refine, tmp_path, run_cli):
+    """metator scaffold on a map of no MAG stores its entry alone: the map holds
+    its scaffolds, none, while it has no MAG. Once an edit of metacooler makes
+    one, the entry is that of the map as it was."""
+    metacool = _map(tmp_path / "m.metacool", community.metagenome, community.pairs, binsize=1_000, genomes=False)
+    run_cli("scaffold", metacool, "-a", community.assembly, "--inplace", "-o", tmp_path / "out", "-T", tmp_path / "tmp")
+    mc = metacooler.MetaCooler(str(metacool))
+    assert mtmc.SCAFFOLD_ENTRY in mc.metadata["metator"] and mc.derived_columns == {} and not refine
+    assert mtmc.holds_scaffolds(mc)
+    names, of = mtmc.map_assignment(mc)
+    moved = dict(zip(names, of, strict=True))
+    moved[names[0]] = "genome_1"
+    metacooler.reassign(str(metacool), moved, inplace=True, layout="keep")
+    mc = metacooler.MetaCooler(str(metacool))
+    assert mtmc.SCAFFOLD_ENTRY in mc.metadata["metator"] and not mtmc.holds_scaffolds(mc)
 
 
 def test_scaffolds_that_record_no_binning(community, refine, tmp_path, run_cli, logged):

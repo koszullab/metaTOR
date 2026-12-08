@@ -408,6 +408,19 @@ def test_the_report_of_a_map_with_scaffolds(run, tmp_path):
     assert f'href="{mtsc.SCAFFOLDS_DIR}/{joined}.fa"' in page and f'href="{mtsc.SCAFFOLDS_DIR}/{apart}.fa"' not in page
     assert f'href="{mtsc.SCAFFOLDS_DIR}/{mtsc.SUMMARY_FILE}"' in page
 
+    # An edit of metacooler that moves a contig into another genome drops the
+    # columns of the scaffolds, found from the binning (see
+    # mtmc.SCAFFOLD_DEPENDS_ON), and leaves their entry: no step of the map
+    # any more.
+    moved = dict(zip(contigs["name"].astype(str), contigs["genome"], strict=True))
+    moved[str(contigs["name"][contigs["genome"] == joined].iloc[0])] = apart
+    metacooler.reassign(str(metacool), moved, inplace=True, layout="keep")
+    mc, layout, stored = mtd.read_run(str(metacool))
+    assert mtmc.SCAFFOLD_ENTRY in mc.metadata["metator"] and not mtmc.holds_scaffolds(mc)
+    sections = mtr.collect(str(metacool), mc, layout, stored).sections
+    assert "scaffold" not in sections["run"]["steps"].split(",") and "scaffold_contacts" not in sections["run"]
+    assert "scaffolds" not in sections and "scaffold" not in sections["commands"]
+
 
 @pytest.mark.parametrize("case", ["predating", "found in the genomes of the map", "of an earlier metaTOR"])
 def test_the_report_says_whether_the_markers_predate_the_genomes(case, run, tmp_path):

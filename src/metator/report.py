@@ -37,7 +37,10 @@ edit regroups the contigs, so their presence is what says that the step ran
 on the map as it is. The scaffolds of the MAGs (metator scaffold, the step
 scaffold of pipeline) are those that the map holds: the columns of its table
 of the MAGs that the step stores (metator.metacool.SCAFFOLD_GENOME_COLUMNS),
-and the run, under its scaffold entry.
+and the run, under its scaffold entry. metacooler drops the columns when an
+edit changes what they were found from (the binning, the contacts: see
+metator.metacool.SCAFFOLD_DEPENDS_ON), and the entry alone of a map of
+MAGs is that of the map as it was: no step of the map any more.
 """
 
 import itertools
@@ -303,6 +306,11 @@ def collect(metacool, mc, layout, stored):
     hosts = mth.stored_hosts(metacool, mc)
     if hosts is None:
         entries.pop(mtmc.HOST_ENTRY, None)
+    # So does a scaffold entry of scaffolds that the map does not hold: that
+    # of a map of MAGs whose columns an edit of metacooler dropped as it
+    # changed what they were found from (see metator.metacool.holds_scaffolds).
+    if not mtmc.holds_scaffolds(mc):
+        entries.pop(mtmc.SCAFFOLD_ENTRY, None)
     # The dendrograms that the map holds, and how metacooler computed them
     # (None: none).
     trees = mc.dendrograms

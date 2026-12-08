@@ -463,6 +463,18 @@ other genomes (`validation`; `mge`, when it makes MGE genomes or undoes them)
 drops the columns and the entry, with a warning, and `metator scaffold` finds
 them again; every other run keeps them.
 
+The columns are [derived columns](https://js2264.github.io/metacooler/format/#derived-columns)
+of the map, for metacooler too: each records what the scaffolds were found
+from, the binning (`genome_id`) and the contacts (`pixels`), and the tool that
+finds them again, `metator scaffold`. So an edit of metacooler that changes
+one of them drops the columns, with a warning that names it: `metacooler
+reassign` once a contig changes genome (and, given a `--genomes` table, the
+columns of the genomes table, whose values it replaces), `metacooler merge`,
+whose summed contacts are other contacts. It leaves the entry, which then
+records the run of a map that holds no scaffolds any more: metaTOR reads the
+scaffolds of a map of MAGs from its columns (a run on a map of no MAG stores
+the entry alone), and `report` leaves the step out.
+
 ### The map of the scaffolds
 
 `<name>.scaffolds.metacool` is the map of the clusters with the scaffolds of

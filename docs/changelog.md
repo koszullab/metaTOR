@@ -299,9 +299,20 @@ tools](other-tools.md) says what replaces each removed command. Below,
   clusters, 0.5.1 keeps a map updated in place from growing (see Fixed), and
   0.6.0 computes the dendrograms that `pipeline` stores (see Added). A gzip
   assembly is decompressed once per run. `host` stores its hosts as a link
-  set of the map, which no release of metacooler has yet: metaTOR takes
-  metacooler from the branch that adds link sets until the release that
-  brings them, which then becomes the floor.
+  set of the map, and `scaffold` its columns as derived columns, which no
+  release of metacooler has yet: metaTOR takes metacooler from the branch
+  that adds them until the release that brings them, which then becomes the
+  floor. ([#117](https://github.com/koszullab/metaTOR/pull/117))
+- **The columns of the scaffolds are derived columns of the map**, as
+  metacooler declares what a tool computes from a map: each records that it
+  was found from the binning and the contacts (`depends_on` `genome_id`,
+  `pixels`), and that `metator scaffold` finds it again. So an edit of
+  metacooler that changes one of those drops them, with a warning that names
+  `metator scaffold`: `metacooler reassign` once a contig changes genome,
+  `metacooler merge`. A map whose scaffolds an edit dropped holds none,
+  whatever its `scaffold` entry, and `report` leaves the step out. A run of
+  metaTOR that regroups the contigs keeps saying it once, in its own words.
+  See [Scaffolds in the map of the clusters](formats.md#in-the-map-of-the-clusters).
   ([#117](https://github.com/koszullab/metaTOR/pull/117))
 - Numbers read back from the tables are exact, under pandas 2 and 3.
 - The partition computes core-cluster distances in threads, not processes.

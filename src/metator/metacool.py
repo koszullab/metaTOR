@@ -211,6 +211,32 @@ def _quiet_dropped_hosts():
         mc_logger.removeFilter(kept)
 
 
+# The warnings of metacooler that derived columns of a map are dropped
+# (metacooler.io.columns): the format string that they begin with, their last
+# argument the tool that finds the columns again, quoted.
+DROPPED_COLUMNS = "Dropped the derived column(s) "
+
+
+@contextmanager
+def _quiet_dropped_scaffolds():
+    """Leave out of the log the warnings of metacooler that it drops the columns
+    of the scaffolds of the MAGs (those of SCAFFOLD_TOOL, see DROPPED_COLUMNS)
+    while write_map writes a map whose contigs a run regroups: write_map drops
+    the scaffolds itself, and says so once the map is written (see
+    _warn_dropped_scaffolds), or keeps them, the contigs regrouped into the
+    same genomes (see _store_scaffold_genomes)."""
+    mc_logger = logging.getLogger("metacooler")
+
+    def kept(record):
+        return not (str(record.msg).startswith(DROPPED_COLUMNS) and record.args and record.args[-1] == f"'{SCAFFOLD_TOOL}'")
+
+    mc_logger.addFilter(kept)
+    try:
+        yield
+    finally:
+        mc_logger.removeFilter(kept)
+
+
 def _shown(names, show=repr):
     """A few names, for an error message: the first MAX_SHOWN, each written by
     show (quoted by default), then how many more there are (not a bare "...",
@@ -854,6 +880,19 @@ SCAFFOLD_ENTRY = "scaffold"
 SCAFFOLD_CONTIG_COLUMNS = ("scaffold", "scaffold_rank", "scaffold_orientation")
 SCAFFOLD_GENOME_COLUMNS = ("scaffolds", "scaffold_N50", "largest_scaffold", "circular_scaffolds", "scaffold_status")
 
+# The columns of the scaffolds are derived columns of the map (metacooler
+# annotate's depends_on, see the format of metacooler, Derived columns): they
+# say what the scaffolds were found from, the contigs of each MAG (genome_id,
+# the contig-to-genome assignment) and their contacts (pixels), and the tool
+# that finds them again. An edit of metacooler that changes one of those drops
+# them, with a warning naming the tool: a reassignment that moves a contig
+# into another genome (and those of the genomes table, a reassignment given a
+# table of the genomes, whose values replace theirs), a merge of maps. It
+# leaves the scaffold entry of the metator metadata, which then records a run
+# whose scaffolds the map no longer holds (see holds_scaffolds).
+SCAFFOLD_DEPENDS_ON = ("genome_id", "pixels")
+SCAFFOLD_TOOL = "metator scaffold"
+
 
 def holds_partition(mc):
     """Whether the map mc holds a partition of its network: the clustering round
@@ -993,10 +1032,18 @@ def _markers_found_in(mc):
 
 def holds_scaffolds(mc):
     """Whether the map mc holds the scaffolds of its MAGs that metator scaffold
-    found: the scaffold entry of its metator metadata, or a column of
-    SCAFFOLD_CONTIG_COLUMNS in its contigs table."""
-    held = isinstance(_metator_metadata(mc).get(SCAFFOLD_ENTRY), dict)
-    return held or any(column in mc.contigs.columns for column in SCAFFOLD_CONTIG_COLUMNS)
+    found: a column of SCAFFOLD_CONTIG_COLUMNS in its contigs table, or of
+    SCAFFOLD_GENOME_COLUMNS in its genomes table; for a map of no MAG, the
+    scaffold entry of its metator metadata, which a run that scaffolds no MAG
+    stores alone. Not the entry alone of a map of MAGs: an edit of metacooler
+    that drops the columns leaves it (see SCAFFOLD_DEPENDS_ON), and it then
+    records the run of the map as it was."""
+    import metator.outputs as mto
+
+    columns = any(column in mc.contigs.columns for column in SCAFFOLD_CONTIG_COLUMNS) or any(
+        column in mc.genomes.columns for column in SCAFFOLD_GENOME_COLUMNS
+    )
+    return columns or (isinstance(_metator_metadata(mc).get(SCAFFOLD_ENTRY), dict) and not mto.map_mags(mc))
 
 
 def _scaffolds_of(mc):
@@ -1174,8 +1221,9 @@ def _store_scaffolds(path, scaffolds):
     annotate: SCAFFOLD_CONTIG_COLUMNS, last of its contigs table, missing for
     a contig in no scaffold (none when no contig is); SCAFFOLD_GENOME_COLUMNS,
     last of its genomes table, missing for a genome that is no MAG (none
-    without a MAG); and the run under the scaffold entry of its metator
-    metadata, whose other entries are kept."""
+    without a MAG), each derived from what SCAFFOLD_DEPENDS_ON says; and the
+    run under the scaffold entry of its metator metadata, whose other entries
+    are kept."""
     import metacooler
 
     _drop_scaffolds(path)
@@ -1185,21 +1233,43 @@ def _store_scaffolds(path, scaffolds):
         if len(scaffolds.contigs):
             contigs = os.path.join(directory, SCAFFOLD_CONTIGS_FILE)
             scaffolds.contigs[["Name", *SCAFFOLD_CONTIG_COLUMNS]].to_csv(contigs, sep="\t", index=False)
-            metacooler.annotate(path, contigs_table=contigs, contigs_table_format="Name", inplace=True)
+            metacooler.annotate(
+                path,
+                contigs_table=contigs,
+                contigs_table_format="Name",
+                inplace=True,
+                depends_on=list(SCAFFOLD_DEPENDS_ON),
+                tool=SCAFFOLD_TOOL,
+            )
         if len(scaffolds.genomes):
             _store_scaffold_genomes(path, scaffolds.genomes, directory)
 
 
 def _store_scaffold_genomes(path, genomes, directory):
     """Store the scaffolds of each MAG (genomes: a row per MAG, by name, genome,
-    with SCAFFOLD_GENOME_COLUMNS, see Scaffolds) in the genomes table of the
-    map at path, the staged map of an edit session, with metacooler annotate,
-    their table written in directory (SCAFFOLD_GENOMES_FILE)."""
+    with SCAFFOLD_GENOME_COLUMNS, or those of them that a map holds, see
+    Scaffolds) in the genomes table of the map at path, the staged map of an
+    edit session, with metacooler annotate, derived from what
+    SCAFFOLD_DEPENDS_ON says, their table written in directory
+    (SCAFFOLD_GENOMES_FILE): a column that the map holds already takes these
+    values, and is declared so."""
     import metacooler
 
     table = os.path.join(directory, SCAFFOLD_GENOMES_FILE)
-    genomes[["genome", *SCAFFOLD_GENOME_COLUMNS]].to_csv(table, sep="\t", index=False)
-    metacooler.annotate(path, genomes_table=table, genomes_table_format="genome", inplace=True)
+    columns = [column for column in SCAFFOLD_GENOME_COLUMNS if column in genomes.columns]
+    genomes[["genome", *columns]].to_csv(table, sep="\t", index=False)
+    metacooler.annotate(
+        path,
+        genomes_table=table,
+        genomes_table_format="genome",
+        # The values of the scaffolds: those of a column that holds them
+        # already, as a table of metacooler reads them, may be written
+        # otherwise (an integer as a float).
+        replace=True,
+        inplace=True,
+        depends_on=list(SCAFFOLD_DEPENDS_ON),
+        tool=SCAFFOLD_TOOL,
+    )
 
 
 def _drop_scaffolds(path):
@@ -1716,11 +1786,13 @@ def write_map(
             # The binning that the scaffolds that the map holds are of: a run
             # that regroups the contigs into other genomes drops them; one
             # that regroups them into the same genomes keeps them, and the
-            # columns of their MAGs, which a validation replaces with its own.
+            # columns of their MAGs, which metacooler reassign does not carry
+            # as the genomes take the values of a table (a validation's own,
+            # or those that mge keeps, without what makes them derived).
             scaffolds_of = _scaffolds_of(mc) if regroups else None
             drops_scaffolds = scaffolds_of is not None and _regrouped(contigs, clusters, genomes) != scaffolds_of
             kept_scaffolds = None
-            if scaffolds_of is not None and not drops_scaffolds and clusters is not None:
+            if scaffolds_of is not None and not drops_scaffolds:
                 held = [column for column in SCAFFOLD_GENOME_COLUMNS if column in mc.genomes.columns]
                 if held:
                     kept_scaffolds = mc.genomes[["name", *held]].rename(columns={"name": "genome"})
@@ -1736,6 +1808,11 @@ def write_map(
                 # The hosts that the run drops, as metacooler drops their link
                 # set: said once, by the run.
                 session.enter_context(_quiet_dropped_hosts())
+            if scaffolds_of is not None:
+                # The scaffolds that metacooler drops as the run regroups the
+                # contigs: the run drops them itself, and says so once, or
+                # keeps them.
+                session.enter_context(_quiet_dropped_scaffolds())
             make_map_directory(outfile)
             # One staged copy, which replaces the map once it is valid (see
             # _staged_edit).

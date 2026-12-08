@@ -629,7 +629,10 @@ metator scaffold [OPTIONS] MAP
   the columns of `scaffolds.txt`; and the run, under `metator` → `scaffold`
   of its metadata. Those of an earlier run are replaced; a later run that
   regroups the contigs into other genomes (`validation`, `mge`) drops them,
-  with a warning. The run writes its map as [the steps](#conventions) do:
+  with a warning. The columns are derived columns of the map, found from its
+  binning and its contacts: an edit of metacooler that changes either
+  (`metacooler reassign`, `metacooler merge`) drops them too, and names
+  `metator scaffold`. The run writes its map as [the steps](#conventions) do:
   `<name>.metacool` in the output directory, or `MAP` itself with
   `--inplace`, or when the output directory holds it.
 - **instaGRAAL** 0.3.0 or later, the first with refine, is a dependency of

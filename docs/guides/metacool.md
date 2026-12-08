@@ -216,7 +216,7 @@ metator scaffold binning/sample.metacool -a assembly.fa -o binning
 | `markers MAP` | The marker genes of each contig, found in its final cluster: the columns `markers_Bact105` and `markers_Arch131` and the `markers` metadata entry, with the binning they were found in, which every later run keeps but `markers` and `pipeline`, which find them again (one that regroups the contigs says that they predate its genomes) |
 | `mge MAP --reassign`, then `host MAP` | The MGE clusters, as genomes, and their hosts, as `pipeline MAP --mges` does (see [mge on the map](#mge-on-the-map)) |
 | `metacooler dendrogram MAP` | The dendrograms of the genomes and of the contigs of each genome, replacing those the map held, as the step `dendrogram` of `pipeline MAP` stores them; metacooler drops them when an edit changes the pixels or the genomes of the contigs (see [Dendrograms](../formats.md#dendrograms)) |
-| `scaffold MAP` | Where each contig of a MAG is in its scaffolds, the scaffolds of each MAG and the `scaffold` metadata entry, with the binning they were found in, which a later run that regroups the contigs drops, with a warning (see [Scaffolds](../formats.md#scaffolds)) |
+| `scaffold MAP` | Where each contig of a MAG is in its scaffolds, the scaffolds of each MAG and the `scaffold` metadata entry, with the binning they were found in, which a later run that regroups the contigs drops, with a warning; the columns are derived columns of the map, which an edit of metacooler that changes the binning or the contacts drops too (see [Scaffolds](../formats.md#in-the-map-of-the-clusters)) |
 
 - **Seeds.** Louvain and Leiden draw other random numbers at each run, so
   steps run separately differ from `pipeline` as two `pipeline` runs do.
