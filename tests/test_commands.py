@@ -338,8 +338,9 @@ def test_network_from_the_enzymes_of_a_metacool(tmp_path, run_cli):
     run_cli("network", inputs["options"], *common, "-e", "DpnII", "-o", tmp_path / "options")
     maps = {how: tmp_path / how / f"{how}.metacool" for how in inputs}
     tables = {how: mtn.map_contig_table(str(path)) for how, path in maps.items()}
-    pd.testing.assert_frame_equal(tables["metadata"], tables["options"])
-    pd.testing.assert_frame_equal(mtn.map_network(str(maps["metadata"])), mtn.map_network(str(maps["options"])))
+    pd.testing.assert_frame_equal(tables["metadata"], tables["options"], check_exact=True)
+    networks = [mtn.map_network(str(maps[how])) for how in ["metadata", "options"]]
+    pd.testing.assert_frame_equal(*networks, check_exact=True)
     # The sites of DpnII, which HinfI would not give.
     sites = {enzyme: mtn.create_contig_data(global_args["FASTA"], None, enzyme) for enzyme in ["DpnII", "HinfI"]}
     assert tables["metadata"].Restriction_site.tolist() == [sites["DpnII"][name]["RS"] for name in tables["metadata"].Name]
