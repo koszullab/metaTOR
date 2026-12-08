@@ -87,8 +87,8 @@ For `metator pipeline sample.metacool --outdir binning`, the run writes into
 | `fasta/mags/` | Each MAG twice: its contigs (`<MAG>.fa`) and stitched into one record, contigs joined by 200 `N` (`<MAG>.stitched.fa`). With `--mges`, without the MGE contigs |
 | `fasta/mges/` | With `--mges`: each MGE cluster, the same two ways (see [Outputs](mge.md#outputs) of `mge`) |
 | `cool/` | One balanced cool file per MAG, `<MAG>.cool`, with the MGE clusters it hosts |
-| `tables/` | The tables of [`metator dump`](../cli.md#dump): `cluster_summary.txt`, `contig_data_final.txt`, `binning.txt`... With `--mges`, `mge_hosts.txt` (see [What host writes](mge.md#what-host-writes)) |
-| `plots/` | `bins_distribution.pdf` and `bins_size_distribution.pdf` (see [Viewing the clusters](binning.md#viewing-the-clusters)); with `--mges`, `mge_hosts.pdf` |
+| `tables/` | The tables of [`metator dump`](../cli.md#dump): `cluster_summary.txt`, `contig_data_final.txt`, `binning.txt`... With `--mges` (but `--no-host`), `mge_hosts.txt` (see [What host writes](mge.md#what-host-writes)) |
+| `plots/` | `bins_distribution.pdf` and `bins_size_distribution.pdf` (see [Viewing the clusters](binning.md#viewing-the-clusters)); with `--mges` (but `--no-host`), `mge_hosts.pdf` |
 | `sample.report.html` | The report of the run, to open in a browser: its numbers, a table of the MAGs with links to their files, the MGE clusters and their hosts, and interactive plots (see [`report`](../cli.md#report)) |
 | `sample.report.txt`, `sample.report_mqc.yaml` | The same report as text for scripts, and as a row of the General Statistics table of [MultiQC](https://multiqc.info) (see [The report of a run](../formats.md#the-report-of-a-run)) |
 | `scaffolds/` | With the step `scaffold`, whenever the run can scaffold: the scaffolds of each MAG, by instaGRAAL, their table, `scaffolds.txt`, and the map of the scaffolds, `sample.scaffolds.metacool` (see [below](#scaffolding-the-mags)) |
@@ -126,6 +126,7 @@ A run does not overwrite the outputs of an earlier run without `--force`
 | `--mges` | none | The MGE contigs, one name per line: adds the steps `mge` and `host` (see [below](#mobile-genetic-elements-and-their-hosts)) |
 | `--mge-threshold-bin` | 0.8 | Step `mge`: the score above which MGE contigs are merged (see [How it works](mge.md#how-it-works)) |
 | `--mge-min-share`, `--mge-min-contigs` | 10, 5 | Step `host`: the share of signal (%) and the number of contacting contigs a MAG needs to be a host (see [The hosts](mge.md#the-hosts)) |
+| `--no-host` | off | Leaves out the step `host`: the MGE clusters without their hosts (see [below](#mobile-genetic-elements-and-their-hosts)) |
 | `--no-dendrograms` | off | Leaves out the step `dendrogram` (see [below](#the-dendrograms-of-the-genomes-and-their-contigs)) |
 | `--no-scaffold` | off | Leaves out the step `scaffold`: the contigs of each MAG ordered and oriented into scaffolds, by instaGRAAL, and the map of the scaffolds (see [below](#scaffolding-the-mags)) |
 | `--scaffold` | off | Requires the step `scaffold`: a run that cannot scaffold is refused before any work, rather than left without it (see [below](#scaffolding-the-mags)) |
@@ -263,6 +264,12 @@ So `fasta/mags/` holds the MAGs without their MGE contigs (see
 clusters as the validation made them, and each file of `cool/` includes the
 MGE clusters its MAG hosts.
 
+`--no-host` leaves out the step `host`: the map of the clusters holds the MGE
+clusters, each a genome of the map, without hosts; the run writes neither
+`tables/mge_hosts.txt` nor `plots/mge_hosts.pdf`, each file of `cool/` holds
+its MAG alone, and the report has the MGE clusters, without hosts.
+`metator host` finds them later (see below).
+
 The run checks the MGE inputs before any work: the list must be readable, at
 least one of its contigs must be in the map, and the map must hold the
 contact statistics that `mge` needs (`hicstuff pipeline -M metacool`,
@@ -271,7 +278,8 @@ files write them).
 
 If the run stops in `markers`, `mge` or `host`, its log says what to run to
 finish without redoing the validation. The same commands add the MGE steps to a run
-made without `--mges`:
+made without `--mges`; to one made with `--no-host`, `host` then `export` add
+the hosts:
 
 ```bash
 metator mge binning/sample.metacool -a assembly.fa -m mges.txt --reassign -o binning
@@ -329,12 +337,12 @@ the version, the date, the command line and the options. It then marks each
 step: `[1/7] network`, `[2/7] partition`, `[3/7] validation`, `[4/7] markers`,
 `[5/7] dendrogram`, `[6/7] scaffold`, `[7/7] export` (`[1/8] map` first from
 pairs or BAM files; `[5/9] mge` and `[6/9] host` with `--mges`; no `markers`
-with `--no-markers`, no `dendrogram` with `--no-dendrograms`, no `scaffold`
-from a map of one bin per contig, without instaGRAAL's refine or with
-`--no-scaffold`). It reports the contacts, the progress of the partition, each
-recursive step of the validation, the number of clusters in each
-[quality class](../concepts.md#cluster-quality), and with `--mges` the MGE
-clusters and their hosts.
+with `--no-markers`, no `host` with `--no-host`, no `dendrogram` with
+`--no-dendrograms`, no `scaffold` from a map of one bin per contig, without
+instaGRAAL's refine or with `--no-scaffold`). It reports the contacts, the
+progress of the partition, each recursive step of the validation, the number
+of clusters in each [quality class](../concepts.md#cluster-quality), and with
+`--mges` the MGE clusters and their hosts.
 
 ```console
 INFO :: [1/7] network: the contigs of sample.metacool and their contacts

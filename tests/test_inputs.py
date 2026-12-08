@@ -522,16 +522,20 @@ def test_make_map_from_pairs_files(community, metagenome_files, tmp_path):
     """The map that a run makes from pairs files is the map that metacooler
     create pairs makes from them, one bin per contig (see tests.maps):
     several files, the libraries of a sample, sum their contacts, and their
-    contact statistics."""
+    contact statistics. Its metadata records the enzymes of the library, as
+    hicstuff records them: their names, in the order given, which
+    metator.metacool.map_enzymes reads."""
     libraries = _split_pairs(metagenome_files["pairs"], [tmp_path / "L1.pairs.gz", tmp_path / "L2.pairs.gz"])
     outfile = tmp_path / "out" / "assembly.metacool"
     outfile.parent.mkdir()
     inputs = mti.resolve([str(path) for path in libraries])
-    mti.make_map(inputs, community["contig_data"], str(outfile), assembly="assembly.fa", command="metator network x")
+    mti.make_map(inputs, community["contig_data"], str(outfile), assembly="assembly.fa", command="metator network x",
+                 enzyme="HinfI,DpnII")  # fmt: skip
     expected = contig_map(metagenome_files["pairs"], community["contig_data"], tmp_path / "expected.metacool", columns=False)
     _same_map(outfile, expected)
     mc = metacooler.MetaCooler(str(outfile))
     assert mc.info["assembly"] == "assembly" and mc.metadata["commands"] == ["metator network x"]
+    assert mc.metadata[mtmc.ENZYMES_KEY] == ["HinfI", "DpnII"] and mtmc.map_enzymes(str(outfile)) == "HinfI,DpnII"
     assert set(mc.genomes["name"]) == {"__unbinned__"} and mc.info["sum"] == 60000
     # No file of the run left next to the map.
     assert sorted(path.name for path in outfile.parent.iterdir()) == ["assembly.metacool"]
@@ -541,7 +545,8 @@ def test_make_map_from_pairs_files(community, metagenome_files, tmp_path):
 def test_make_map_from_bam_files(layout, community, metagenome_files, tmp_path):
     """The map that a run makes from BAM files is the map of the pairs that
     they were written from: their pairs, written in the temporary directory of
-    the run, each mate at the 5' end of its alignment."""
+    the run, each mate at the 5' end of its alignment. Without enzymes, its
+    metadata gives none."""
     pairs = community["pairs"]
     half = len(pairs) // 2
     if layout == mti.BOTH_MATES:
@@ -558,6 +563,7 @@ def test_make_map_from_bam_files(layout, community, metagenome_files, tmp_path):
     mti.make_map(mti.resolve(arguments), community["contig_data"], str(outfile), tmp_dir=str(tmp_dir))
     expected = contig_map(metagenome_files["pairs"], community["contig_data"], tmp_path / "expected.metacool", columns=False)
     _same_map(outfile, expected)
+    assert mtmc.ENZYMES_KEY not in metacooler.MetaCooler(str(outfile)).metadata
     # The pairs of each library, in the temporary directory of the run.
     assert sorted(path.name for path in tmp_dir.iterdir()) == ["library_1.pairs", "library_2.pairs"]
 
@@ -635,7 +641,8 @@ def test_network_from_pairs_or_bam_files(kind, community, metagenome_files, tmp_
     map of the contigs in its output directory, named after the assembly, and
     stores in it the network of metator network on the map of these pairs:
     the same map, network and contig data. Its metadata give the inputs as
-    given, and the map that the run made, as the map it started from."""
+    given, the map that the run made, as the map it started from, and the
+    enzymes of --enzyme, as hicstuff records them."""
     common = ["-a", str(metagenome_files["assembly"]), "-e", "DpnII", "-T", str(tmp_path / "tmp")]
     expected = contig_map(metagenome_files["pairs"], community["contig_data"], tmp_path / "assembly.metacool", columns=False)
     run_cli("network", str(expected), "-o", str(tmp_path / "from_map"), *common)
@@ -648,9 +655,11 @@ def test_network_from_pairs_or_bam_files(kind, community, metagenome_files, tmp_
     _same_map(written, reference)
     pd.testing.assert_frame_equal(mtn.map_network(str(written)), mtn.map_network(str(reference)))
     pd.testing.assert_frame_equal(mtn.map_contig_table(str(written)), mtn.map_contig_table(str(reference)))
-    entry = metacooler.MetaCooler(str(written)).metadata["metator"]["network"]
+    metadata = metacooler.MetaCooler(str(written)).metadata
+    entry = metadata["metator"]["network"]
     assert entry["parameters"]["input"] == arguments and entry["parameters"]["map"] == str(written)
     assert entry["parameters"]["min_quality"] == 30 and entry["command"].startswith("metator network ")
+    assert metadata[mtmc.ENZYMES_KEY] == ["DpnII"]
     (log,) = logs(out, "network")
     logged = log.read_text()
     assert f"## input: {shlex.join(arguments)}\n" in logged
@@ -673,6 +682,30 @@ def test_a_run_from_bam_files_takes_its_pairs_from_the_bam_files(community, meta
     (kept,) = (tmp_path / "tmp").iterdir()
     found = [alignments.read_pairs(kept / f"library_{i}.pairs") for i in (1, 2)]
     assert alignments.contacts(pd.concat(found)) == alignments.contacts(community["pairs"])
+
+
+@pytest.mark.parametrize("enzyme", [None, "HinfI,DpnII"], ids=["no --enzyme", "--enzyme"])
+def test_a_run_from_the_map_that_a_run_made_takes_its_enzymes(enzyme, community, metagenome_files, tmp_path, run_cli):
+    """The map that a run makes from pairs files records the enzymes of
+    --enzyme in its metadata (metator.metacool.ENZYMES_KEY), as hicstuff
+    records those of its maps: their names, in the order given; none without
+    --enzyme. A run from that map without --enzyme takes them, as if they were
+    given with it, and the log says where they come from: the same network,
+    and the same restriction sites."""
+    arguments = _inputs("pairs as two arguments", community, metagenome_files, tmp_path / "inputs")
+    common = ["-a", str(metagenome_files["assembly"]), "-T", str(tmp_path / "tmp")]
+    run_cli("network", *arguments, "-o", str(tmp_path / "out"), *(["-e", enzyme] if enzyme else []), *common)
+    made = tmp_path / "out" / "assembly.metacool"
+    assert metacooler.MetaCooler(str(made)).metadata.get(mtmc.ENZYMES_KEY) == (enzyme.split(",") if enzyme else None)
+
+    run_cli("network", str(made), "-o", str(tmp_path / "again"), *common)
+    again = tmp_path / "again" / "assembly.metacool"
+    assert metacooler.MetaCooler(str(again)).metadata["metator"]["network"]["parameters"]["enzyme"] == enzyme
+    pd.testing.assert_frame_equal(mtn.map_contig_table(str(again)), mtn.map_contig_table(str(made)))
+    pd.testing.assert_frame_equal(mtn.map_network(str(again)), mtn.map_network(str(made)))
+    (log,) = logs(tmp_path / "again", "network")
+    line = f"INFO :: The enzymes of the library: {enzyme}, from the metadata of {made}.\n"
+    assert (line in log.read_text()) == (enzyme is not None)
 
 
 @pytest.mark.parametrize(
