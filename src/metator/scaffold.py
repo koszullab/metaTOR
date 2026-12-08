@@ -272,6 +272,18 @@ def tiled_bins(lengths, binsize=BINSIZE):
     )
 
 
+def unknown_enzymes(names):
+    """The names among names (a list) that Biopython knows no restriction enzyme
+    of, in their order: Biopython's names are exact (DpnII, not dpnii, nor
+    " DpnII")."""
+    from Bio.Restriction import AllEnzymes
+
+    # The names exactly as Biopython writes them: `in AllEnzymes` itself strips
+    # a name in Biopython 1.80, the floor, and took " HinfI" for HinfI.
+    known = {str(one) for one in AllEnzymes}
+    return [name for name in names if name not in known]
+
+
 def restriction_enzymes(enzyme):
     """The restriction enzymes of a Hi-C library, enzyme: their names, as
     Biopython writes them, separated by commas (DpnII,HinfI). Returns them as a
@@ -280,14 +292,12 @@ def restriction_enzymes(enzyme):
     Raises
     ------
     ScaffoldError
-        If Biopython knows no enzyme of one of the names."""
-    from Bio.Restriction import AllEnzymes, RestrictionBatch
+        If Biopython knows no enzyme of one of the names (see
+        unknown_enzymes)."""
+    from Bio.Restriction import RestrictionBatch
 
     names = enzyme.split(",")
-    # The names exactly as Biopython writes them: `in AllEnzymes` itself strips
-    # a name in Biopython 1.80, the floor, and took " HinfI" for HinfI.
-    known = {str(one) for one in AllEnzymes}
-    unknown = [name for name in names if name not in known]
+    unknown = unknown_enzymes(names)
     if unknown:
         raise ScaffoldError(
             f"Biopython knows no restriction enzyme named {', '.join(map(repr, unknown))}: give the enzymes of the "
@@ -835,12 +845,14 @@ def scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, junctio
     with the table of the MAGs (SUMMARY_FILE), then the map of the scaffolds,
     <name>.scaffolds.metacool (MAP_SUFFIX; see scaffold_map, the contacts from
     the pairs, or else from the map), when it scaffolded some, which records
-    command, the command line of the run. tmp_dir: the temporary directory of
-    the run, where the FASTA files of the contigs of the MAGs, their contact
-    maps, the outputs of refine and what the map of the scaffolds is made from
-    are written; threads: those binning the pairs; junction: the sequence
-    between two contigs joined. The map itself is only read: what it stores
-    of the scaffolds is returned (see map_scaffolds).
+    command, the command line of the run, and keeps the enzymes of the library
+    that the metadata of the map records (metator.metacool.ENZYMES_KEY), as
+    they are. tmp_dir: the temporary directory of the run, where the FASTA
+    files of the contigs of the MAGs, their contact maps, the outputs of
+    refine and what the map of the scaffolds is made from are written;
+    threads: those binning the pairs; junction: the sequence between two
+    contigs joined. The map itself is only read: what it stores of the
+    scaffolds is returned (see map_scaffolds).
 
     A MAG without a contig of MIN_CONTIG_LENGTH, which refine would not join,
     or of more than MAX_CONTIGS contigs, is skipped, and one that refine stops
@@ -873,6 +885,10 @@ def scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, junctio
             # A map whose bins cannot give the contacts, refused before
             # anything is written (see contact_maps).
             check_bins(metacool, mc)
+        # The enzymes of the library that the metadata of the map records
+        # (metator.metacool.ENZYMES_KEY), which the map of the scaffolds keeps
+        # as they are, as every map that metaTOR writes from a map keeps them.
+        kept = {key: mc.metadata[key] for key in [mtmc.ENZYMES_KEY] if key in mc.metadata}
     rows = {mag: _row(mag, lengths) for mag, lengths in mags.items()}
     chosen = [mag for mag, row in rows.items() if not row["reason"]]
     os.makedirs(outdir, exist_ok=True)
@@ -952,6 +968,7 @@ def scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, junctio
             junction=junction,
             metadata={
                 **({"commands": [command]} if command else {}),
+                **kept,
                 "metator": {"scaffold": {"map": str(metacool), **settings}},
             },
         )

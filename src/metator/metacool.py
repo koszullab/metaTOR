@@ -251,6 +251,61 @@ def check_map_lengths(metacool, contigs, lengths, of, where):
         )
 
 
+# The key of the metadata of a map that holds the restriction enzymes of its
+# library, which hicstuff stores in the maps that it makes (hicstuff pipeline
+# -M metacool: those of -e, or those that it infers from the reads without
+# -e; koszullab/hicstuff#148, in the first release after 4.1.0): a list of
+# their names, as Biopython writes them, in the order given (-e DpnII,HinfI
+# stores ["DpnII", "HinfI"]). metaTOR stores those of --enzyme the same way in
+# the map that a run makes from pairs or BAM files (see
+# metator.inputs.make_map). A map has none when the genome was cut into chunks
+# (-e 5000), for mnase and dnase, and when hicstuff 4.1.0 or earlier,
+# metacooler, or metaTOR from pairs or BAM files without --enzyme made it. A
+# run reads it where --enzyme is not given (see map_enzymes), and the maps
+# that metaTOR writes from a map keep it, as every key of the metadata but
+# metator, which is metaTOR's own (the map of the scaffolds too: see
+# metator.scaffold.scaffold).
+ENZYMES_KEY = "enzymes"
+
+
+def map_enzymes(metacool):
+    """The restriction enzymes of the library of the map metacool, as the
+    metadata of the map gives them (ENZYMES_KEY): their names joined by commas
+    (DpnII,HinfI), as --enzyme takes them; the log says where they come from.
+    None when the metadata has no such key, or one that cannot be used: a value
+    that is not a non-empty list of strings, or that names an enzyme that
+    Biopython does not know (one that metator.scaffold.restriction_enzymes
+    refuses). A warning names such a key, and the map: no one typed it, and
+    the run goes on as from a map without it.
+
+    Raises
+    ------
+    MetacoolError
+        If the map cannot be read, or is replaced or written as it is read."""
+    import json
+
+    import metator.scaffold as mtsc
+
+    with read_errors(metacool):
+        metadata = open_map(metacool).metadata
+    if ENZYMES_KEY not in metadata:
+        return None
+    names = metadata[ENZYMES_KEY]
+    key = f"The {ENZYMES_KEY} key of the metadata of {metacool} is {json.dumps(names)}"
+    without = "the run goes on without it, as from a map that has none (give the enzymes with --enzyme)."
+    if not (isinstance(names, list) and names and all(isinstance(name, str) for name in names)):
+        logger.warning(f"{key}, not a list of the names of the restriction enzymes of the library: {without}")
+        return None
+    enzymes = ",".join(names)
+    # The names that restriction_enzymes refuses, as it reads them.
+    unknown = mtsc.unknown_enzymes(enzymes.split(","))
+    if unknown:
+        logger.warning(f"{key}, and Biopython knows no restriction enzyme named {', '.join(map(repr, unknown))}: {without}")
+        return None
+    logger.info(f"The enzymes of the library: {enzymes}, from the metadata of {metacool}.")
+    return enzymes
+
+
 def map_file(metacool):
     """The file of a .metacool map: the map, or the .mmetacool collection of an
     entry given as file.mmetacool::entries/NAME."""
@@ -1488,6 +1543,7 @@ def write_map(
     force=False,
     planned=None,
     mge_follows=False,
+    hosts_follow=False,
     markers_follow=False,
     dendrograms_follow=False,
     scaffolds_follow=False,
@@ -1497,7 +1553,8 @@ def write_map(
     map so, and pipeline writes what its three steps store, in one map, as the
     steps one by one write it (then its step markers stores the marker genes
     of the contigs in it, and, with --mges, its steps mge and host the round
-    mge and the hosts, as markers, mge and host do).
+    mge and the hosts, as markers, mge and host do; with --no-host, it has no
+    step host).
 
     Everything goes into one edit session (see _staged_edit), validated once
     and renamed once; on any failure outfile is left as it was. In order: the
@@ -1577,10 +1634,14 @@ def write_map(
         wrote it), rather than written from another map than the one that the
         run worked on.
     mge_follows : bool
-        Whether the run stores the round mge and the hosts of its MGE clusters
-        in the map once it is written (pipeline --mges, in its steps mge and
-        host): the warnings of what the map no longer holds leave them out,
-        which the run makes again.
+        Whether the run stores the round mge in the map once it is written
+        (pipeline --mges, in its step mge): the warning of the rounds that the
+        map no longer holds leaves it out, which the run makes again.
+    hosts_follow : bool
+        Whether the run stores the hosts of the MGE clusters in the map once
+        it is written (pipeline --mges, in its step host, but with
+        --no-host): the warning that the map no longer holds those that it
+        held is left out, which the run finds again.
     markers_follow : bool
         Whether the run says later what becomes of the marker genes of the
         contigs that the map holds, which this write does not say then: it
@@ -1736,7 +1797,7 @@ def write_map(
     _warn_dropped_rounds(
         [entry for entry in later if not (mge_follows and entry["name"] == mtcl.MGE)], metacool, outfile, in_place
     )
-    if dropped_hosts and not mge_follows:
+    if dropped_hosts and not hosts_follow:
         _warn_dropped_hosts(metacool, outfile, in_place, replaced)
     if found_in is not None and _regrouped(contigs, clusters, genomes) != found_in:
         _log_markers_predate(metacool, outfile, in_place)

@@ -917,14 +917,15 @@ def library_pairs(inputs, tmp_dir):
     return [os.path.join(tmp_dir, f"library_{i + 1}.pairs") for i in range(len(inputs.libraries))]
 
 
-def make_map(inputs, contig_data, outfile, assembly=None, min_quality=30, threads=1, tmp_dir=".", command=None):
+def make_map(inputs, contig_data, outfile, assembly=None, min_quality=30, threads=1, tmp_dir=".", command=None, enzyme=None):
     """Write the map of the contigs at outfile, from the pairs files or the BAM
     files of a run (inputs, see resolve), as ``metacooler create pairs`` makes
     it: one bin per contig of the assembly (contig_data, by name, in its
     order: see metator.network.create_contig_data), every contig in
     ``__unbinned__``, the longest first, and the contacts of the pairs of
     every library, summed, with the contact statistics that metacooler counts
-    on the reads (the QC block, which metator mge reads).
+    on the reads (the QC block, which metator mge reads). Its metadata records
+    the restriction enzymes of the library, enzyme, as hicstuff records them.
 
     The BAM files give the pairs of each library (see bam_pairs), written in
     tmp_dir. The headers of the BAM files, and the #chromsize lines of the
@@ -951,6 +952,13 @@ def make_map(inputs, contig_data, outfile, assembly=None, min_quality=30, thread
         Where the pairs of the BAM files are written.
     command : str, optional
         The command line, stored in the history of the map.
+    enzyme : str, optional
+        The restriction enzymes of the library, separated by commas
+        (DpnII,HinfI), as --enzyme takes them: the metadata of the map lists
+        their names, in their order, under the key that hicstuff stores them
+        in (metator.metacool.ENZYMES_KEY), so that a run from the map, and
+        metator scaffold --pairs, take them without --enzyme (see
+        metator.metacool.map_enzymes). None (or empty): no such key.
 
     Raises
     ------
@@ -978,6 +986,11 @@ def make_map(inputs, contig_data, outfile, assembly=None, min_quality=30, thread
         for library, path in zip(inputs.libraries, pairs, strict=True):
             bam_pairs(library, path, lengths, inputs.layout, min_quality, tmp_dir, threads)
     logger.info(f"Writing {outfile}: the contact map of the {len(lengths)} contigs of the assembly, in no cluster yet.")
+    metadata = {"commands": [command]} if command else {}
+    if enzyme:
+        # The enzymes of the library, as hicstuff stores them in its maps: a
+        # list of their names, in the order given.
+        metadata[mtmc.ENZYMES_KEY] = enzyme.split(",")
     # Written next to outfile, under a hidden name, and renamed onto it once it
     # holds contacts: an earlier map there is left as it was until then.
     directory, name = os.path.split(os.path.abspath(outfile))
@@ -992,7 +1005,7 @@ def make_map(inputs, contig_data, outfile, assembly=None, min_quality=30, thread
                 # first.
                 contig_genome_map=None,
                 assembly_name=assembly_name(assembly) if assembly else None,
-                metadata={"commands": [command]} if command else None,
+                metadata=metadata or None,
                 # The QC block, counted on the reads, which only the pairs give.
                 qc=True,
                 # No P(s) table next to the map: a run writes the map only.
