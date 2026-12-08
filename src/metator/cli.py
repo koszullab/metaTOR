@@ -1538,15 +1538,15 @@ SIZE_HELP = (
 )
 # -F of pipeline: that of validation, the outputs of the run (see
 # metator.outputs), and what --mges writes, as mge and host write it, the
-# hosts of an earlier run, which a run without --mges does not write (see
-# refuse_earlier_hosts), and what its step export refuses (see
-# EXPORT_EARLIER_OUTPUTS).
+# hosts of an earlier run, which a run without --mges, or with --no-host,
+# does not write (see refuse_earlier_hosts), and what its step export
+# refuses (see EXPORT_EARLIER_OUTPUTS).
 FORCE_PIPELINE_HELP = (
     FORCE_RUN_HELP + " It replaces fasta/mags, cool and the tables of an earlier run in tables too, and, with --mges, "
-    f"fasta/mges. With --mges, {mto.TABLES_DIR}/{mth.HOSTS_FILE} and {mtf.PLOT_DIR}/{mth.PLOT_FILE} are replaced without "
-    "it, as host replaces them; without --mges, the run writes neither, and those of an earlier run are refused "
-    "without it, and removed with it. The MGE files of an earlier version (mges_binned.fa, mge_hosts.txt...) are "
-    "refused, with or without it, and without --mges too."
+    f"fasta/mges. With --mges, but --no-host, {mto.TABLES_DIR}/{mth.HOSTS_FILE} and {mtf.PLOT_DIR}/{mth.PLOT_FILE} are "
+    "replaced without it, as host replaces them; without --mges, or with --no-host, the run writes neither, and those "
+    "of an earlier run are refused without it, and removed with it. The MGE files of an earlier version "
+    "(mges_binned.fa, mge_hosts.txt...) are refused, with or without it, and without --mges too."
 )
 # The thresholds of host, which pipeline --mges takes as --mge-min-share and
 # --mge-min-contigs.
@@ -2339,9 +2339,10 @@ def validation(
     panel="Hosts",
     help="Leave out the step host of a run with --mges, which finds the MAGs that host the MGE clusters as metator host "
     "does: the map of the clusters holds the MGE clusters of the step mge, without hosts; the run writes neither "
-    f"{mto.TABLES_DIR}/{mth.HOSTS_FILE} nor {mtf.PLOT_DIR}/{mth.PLOT_FILE}, and the cool file of each MAG holds none of "
-    "the MGE clusters. metator host MAP stores the hosts later. The thresholds of the step, --mge-min-share and "
-    "--mge-min-contigs, are refused with it. Without --mges, the run has no step host anyway.",
+    f"{mto.TABLES_DIR}/{mth.HOSTS_FILE} nor {mtf.PLOT_DIR}/{mth.PLOT_FILE} (those of an earlier run are refused "
+    "without -F, and removed with it), and the cool file of each MAG holds none of the MGE clusters. metator host MAP "
+    "stores the hosts later. The thresholds of the step, --mge-min-share and --mge-min-contigs, are refused with it. "
+    "Without --mges, the run has no step host anyway.",
 )
 @_option(
     "--no-dendrograms",
@@ -2517,9 +2518,9 @@ def pipeline(
     .metacool), as [cyan]metator report[/] writes it. What export would
     refuse is refused before any work: the outputs of an earlier version in
     the output directory, its MGE files (mges_binned.fa...) among them, with
-    or without --mges. Without --mges, the run writes no tables/mge_hosts.txt
-    and no plots/mge_hosts.pdf: those of an earlier run are refused without
-    -F, and removed with it.
+    or without --mges. Without --mges, or with --no-host, the run writes no
+    tables/mge_hosts.txt and no plots/mge_hosts.pdf: those of an earlier run
+    are refused without -F, and removed with it.
     """
     if scaffold and no_scaffold:
         raise click.UsageError(
@@ -2619,11 +2620,17 @@ def pipeline(
         tables = refuse_earlier_tables(join(outdir, mto.TABLES_DIR), force)
         refuse_earlier_outputs(outdir, EXPORT_EARLIER_OUTPUTS, keep=(map, metacool_file))
         plots = refuse_earlier_plots(outdir, force)
-        # Without --mges, the run has no step host, and the map of its
-        # clusters holds no hosts: the table and the plot of the hosts of an
-        # earlier run, which it does not write, are refused too, and removed
-        # with --force, as its step export would remove them.
-        host_files = [] if mges is not None else refuse_earlier_hosts(outdir, force, "it has no step host (--mges adds it)")
+        # Without --mges, or with --no-host, the run has no step host, and
+        # the map of its clusters holds no hosts: the table and the plot of
+        # the hosts of an earlier run, which it does not write, are refused
+        # too, and removed with --force. Its step export, which replaces what
+        # its steps wrote (force), would remove them, with or without it.
+        if mges is None:
+            host_files = refuse_earlier_hosts(outdir, force, "it has no step host (--mges adds it)")
+        elif no_host:
+            host_files = refuse_earlier_hosts(outdir, force, "it has no step host (--no-host leaves it out)")
+        else:
+            host_files = []
         reports = refuse_earlier_report(outdir, mtr.sample_name(metacool_file), force)
         # With --mges, what the steps mge and host would refuse, refused now
         # too, before hours of work (see check_mges); the MGE contigs.

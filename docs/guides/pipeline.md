@@ -110,8 +110,8 @@ unless you give `--no-clean-up` (`-N`).
 
 A run does not overwrite the outputs of an earlier run without `--force`
 (`-F`), and refuses the outputs of older metaTOR versions even with it, before
-any work. Without `--mges`, it writes no hosts of MGE clusters, and `-F`
-removes those of an earlier run (`tables/mge_hosts.txt`,
+any work. Without `--mges`, or with `--no-host`, it writes no hosts of MGE
+clusters, and `-F` removes those of an earlier run (`tables/mge_hosts.txt`,
 `plots/mge_hosts.pdf`): see [`pipeline`](../cli.md#pipeline).
 
 ## Choosing the options

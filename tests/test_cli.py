@@ -3392,17 +3392,28 @@ def _earlier_hosts(out, kept):
 
 
 @pytest.mark.parametrize("force", [False, True], ids=["refused", "-F"])
-@pytest.mark.parametrize("mges", [False, True], ids=["without --mges", "with --mges"])
-def test_the_hosts_of_an_earlier_run(mges, force, stub_pipeline, tmp_path, monkeypatch, run_cli):
-    """Without --mges, a pipeline run has no step host, and the map of its
-    clusters holds no hosts, whose table and plot it does not write: those of
-    an earlier run (tables/mge_hosts.txt and plots/mge_hosts.pdf), which its
-    report would link, are refused without -F, before any work, and removed
-    with -F once the run is checked, as its tables are (see
-    test_the_tables_of_an_earlier_run): a symbolic link, not its target. A
-    directory there is refused with or without -F, which removes none. With
-    --mges, its steps host and export replace them, with or without -F (stubs
-    here). The other files of tables/ and plots/ are left as they are."""
+@pytest.mark.parametrize(
+    "steps, why",
+    [
+        ([], "it has no step host (--mges adds it)"),
+        (["--no-host"], "it has no step host (--mges adds it)"),
+        (["--mges", "--no-host"], "it has no step host (--no-host leaves it out)"),
+        (["--mges"], None),
+    ],
+    ids=["without --mges", "--no-host without --mges", "--mges --no-host", "with --mges"],
+)
+def test_the_hosts_of_an_earlier_run(steps, why, force, stub_pipeline, tmp_path, monkeypatch, run_cli):
+    """Without --mges, or with --no-host, a pipeline run has no step host, and
+    the map of its clusters holds no hosts, whose table and plot it does not
+    write: those of an earlier run (tables/mge_hosts.txt and
+    plots/mge_hosts.pdf), which its report would link, are refused without
+    -F, before any work, and removed with -F once the run is checked, as its
+    tables are (see test_the_tables_of_an_earlier_run): a symbolic link, not
+    its target; the error says why the run writes none (why). A directory
+    there is refused with or without -F, which removes none. With --mges, but
+    --no-host, its steps host and export replace them, with or without -F
+    (stubs here). The other files of tables/ and plots/ are left as they
+    are."""
     calls = stub_pipeline
     monkeypatch.setattr("metator.cli.check_mges", lambda *args, **kwargs: ["c2"])
     monkeypatch.setattr("metator.cli.run_mge_steps", lambda *args, **kwargs: calls.update(run_mge_steps=(args, kwargs)))
@@ -3411,21 +3422,22 @@ def test_the_hosts_of_an_earlier_run(mges, force, stub_pipeline, tmp_path, monke
     (tmp_path / "kept.pdf").write_text("the target of a link\n")
     table, plot = _earlier_hosts(out, tmp_path / "kept.pdf")
     (tmp_path / "mges.txt").write_text("c2\n")
-    options = [*(["--mges", tmp_path / "mges.txt"] if mges else []), *(["-F"] if force else [])]
-    if not mges and not force:
+    run = [arg for step in steps for arg in (["--mges", tmp_path / "mges.txt"] if step == "--mges" else [step])]
+    options = [*run, *(["-F"] if force else [])]
+    if why is not None and not force:
         with pytest.raises(ValueError):
             run_cli("pipeline", *_map_run(metacool, tmp_path, *options))
         assert _no_step(calls) and not (out / "fasta").exists()
         (log,) = logs(out, "pipeline")
         assert (
             f"ERROR :: {out} holds the hosts of the MGE clusters of an earlier run ('tables/mge_hosts.txt', "
-            "'plots/mge_hosts.pdf'), which this run does not write, as it has no step host (--mges adds it): give -F to "
-            "remove them, or give the run another output directory with -o."
+            f"'plots/mge_hosts.pdf'), which this run does not write, as {why}: give -F to remove them, or give the run "
+            "another output directory with -o."
         ) in log.read_text()
     else:
         run_cli("pipeline", *_map_run(metacool, tmp_path, *options))
-        assert calls["run_export"] and ("run_mge_steps" in calls) is mges
-    if not mges and force:
+        assert calls["run_export"] and ("run_mge_steps" in calls) is ("--mges" in steps)
+    if why is not None and force:
         # Removed once the run is checked, before its partition: its stub
         # export writes none.
         assert not os.path.lexists(table) and not os.path.lexists(plot)
@@ -3435,24 +3447,24 @@ def test_the_hosts_of_an_earlier_run(mges, force, stub_pipeline, tmp_path, monke
             removing = (
                 f"INFO :: Removing {path}, the hosts of the MGE clusters of an earlier run, which this run does not write (-F).\n"
             )
-            assert logged.index("[1/6] network") < logged.index(removing) < logged.index("[2/6] partition")
+            assert logged.index("] network: ") < logged.index(removing) < logged.index("] partition: ")
     else:
         assert table.read_text() == "an earlier run's\n" and plot.is_symlink()
     assert (tmp_path / "kept.pdf").read_text() == "the target of a link\n"
     assert all((directory / "notes.txt").read_text() == "the user's\n" for directory in (table.parent, plot.parent))
-    if mges or not force:
+    if why is None or not force:
         return
     # A directory where the table goes, with -F, which removes no directory.
     table.mkdir()
     calls.clear()
     with pytest.raises(ValueError):
-        run_cli("pipeline", *_map_run(metacool, tmp_path, "-F"))
+        run_cli("pipeline", *_map_run(metacool, tmp_path, *run, "-F"))
     assert table.is_dir() and _no_step(calls)
     (log,) = sorted(logs(out, "pipeline"))[-1:]
     assert (
         f"ERROR :: {table} is a directory, named as the hosts of the MGE clusters that metator host writes, which this "
-        "run does not write, as it has no step host (--mges adds it), and -F does not remove: move it away, or give the "
-        "run another output directory with -o."
+        f"run does not write, as {why}, and -F does not remove: move it away, or give the run another output directory "
+        "with -o."
     ) in log.read_text()
 
 

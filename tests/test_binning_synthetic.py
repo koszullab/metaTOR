@@ -2128,12 +2128,14 @@ def _linked_hosts(out, name):
     return [link for link in links if os.path.normpath(link) in HOSTS]
 
 
+@pytest.mark.parametrize("no_host", [False, True], ids=["without --mges", "--mges --no-host"])
 def test_a_run_without_hosts_removes_those_of_an_earlier_run(
-    metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli, logged
+    no_host, metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli, logged
 ):
-    """pipeline -F without --mges, in the output directory of a pipeline --mges
-    run, removes the table and the plot of the hosts of the MGE clusters that
-    the earlier run wrote, which it does not write: the map of its clusters
+    """pipeline -F without --mges, or with --mges --no-host, in the output
+    directory of a pipeline --mges run, removes the table and the plot of the
+    hosts of the MGE clusters that the earlier run wrote, which it does not
+    write, once it is checked, before its partition: the map of its clusters
     holds no hosts, and its report links neither. export -F of that map
     removes them too, in the output directory of the run or in another one,
     where export without -F refuses them before it writes anything. The other
@@ -2151,9 +2153,10 @@ def test_a_run_without_hosts_removes_those_of_an_earlier_run(
     (out / "tables" / "notes.txt").write_text("the user's\n")
 
     random.seed(0)
-    run_cli("pipeline", *common, "-F")
+    run_cli("pipeline", *common, *(["--mges", mges, "--no-host"] if no_host else []), "-F")
     written = out / metacool.name
-    assert not mtmc.holds_hosts(metacooler.MetaCooler(str(written)))
+    opened = metacooler.MetaCooler(str(written))
+    assert not mtmc.holds_hosts(opened) and (mtcl.MGE in [entry.get("name") for entry in opened.cluster_rounds]) is no_host
     assert not any(os.path.lexists(out / name) for name in HOSTS) and not _linked_hosts(out, "contigs")
     assert (out / "tables" / "notes.txt").read_text() == "the user's\n"
     removed = [
@@ -2163,6 +2166,10 @@ def test_a_run_without_hosts_removes_those_of_an_earlier_run(
     assert [(level, message) for level, message in logged() if message.endswith("which this run does not write (-F).")] == [
         ("INFO", message) for message in removed
     ]
+    # Once the run is checked, before its partition, not at its step export.
+    text = logs(out, "pipeline")[-1].read_text()
+    for message in removed:
+        assert text.rindex("] network: ") < text.index(f"INFO :: {message}") < text.rindex("] partition: ")
 
     # export -F of that map, in the output directory of the run, where they
     # are again.

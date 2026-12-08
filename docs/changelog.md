@@ -418,11 +418,12 @@ tools](other-tools.md) says what replaces each removed command. Below,
 - No pyfastx index (`.fxi`) is left next to the assembly or the FASTA files.
 - The FASTA files of the clusters were empty, without error, when `pyfastx`
   was not on the `PATH`.
-- `pipeline -F` without `--mges`, in the output directory of a run with
-  `--mges`, and `export -F` of a map without hosts remove the
-  `tables/mge_hosts.txt` and `plots/mge_hosts.pdf` of the earlier run, which
-  they do not write, and refuse them without `-F`, before any work: they were
-  left, and the report linked hosts that its map did not hold.
+- `pipeline -F` without `--mges` or with `--no-host`, in the output
+  directory of an earlier run with hosts, and `export -F` of a map without
+  hosts remove the `tables/mge_hosts.txt` and `plots/mge_hosts.pdf` of the
+  earlier run, which they do not write, and refuse them without `-F`, before
+  any work: they were left, and the report linked hosts that its map did not
+  hold.
 - `pipeline` without `--mges` refuses the MGE files of an earlier version in
   its output directory (`mges_binned.fa`, `mge_hosts.txt`…) before any work,
   as it does with `--mges`: it refused them at its step `export`, once its
