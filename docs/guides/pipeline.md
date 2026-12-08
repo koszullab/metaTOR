@@ -118,8 +118,8 @@ clusters, and `-F` removes those of an earlier run (`tables/mge_hosts.txt`,
 
 | Option | Default | When to change it |
 |---|---|---|
-| `--enzyme` | none | The enzymes of the library, for the `RS` and `theoritical_hit` normalisations. Not needed if the map has a `Restriction_site` column |
-| `--depth` | none | For the `abundance` and `theoritical_hit` normalisations, and the abundance of the clusters. Not needed if the map has a `Shotgun_coverage` column |
+| `--enzyme` | none | The enzymes of the library, for the `RS` and `theoritical_hit` normalisations. Not needed if the map has an `n_restriction_sites` column |
+| `--depth` | none | For the `abundance` and `theoritical_hit` normalisations, and the abundance of the clusters. Not needed if the map has a `depth` column |
 | `--normalization` | `empirical_hit` | See [Normalising the network](network.md#normalising-the-network) |
 | `--iterations`, `--overlap` | 100, 80 | See [Partition](binning.md#partition) |
 | `--rec-iter`, `--rec-overlap` | 10, 90 | See [Validation](binning.md#validation) |

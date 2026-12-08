@@ -167,8 +167,8 @@ metator pipeline [OPTIONS] INPUT...
 |---|---|---|
 | `INPUT...` | *required* | A map, an entry of a collection, or pairs or BAM files (see [The inputs of a run](#inputs) and [Starting from a contact map](guides/metacool.md#starting-from-a-contact-map)). |
 | `-a, --assembly` | *required* | The assembly FASTA file, plain or gzip-compressed. |
-| `-d, --depth` | none | Contig coverage from MetaBAT2's `jgi_summarize_bam_contig_depths`; replaces the map's `Shotgun_coverage` column. |
-| `-e, --enzyme` | none | The restriction enzymes; replaces the map's `Restriction_site` column. Without it, a run from a map takes the enzymes that the metadata of the map gives (hicstuff stores them, and so does a run from pairs or BAM files, those of `--enzyme`: see [The enzymes of the library](formats.md#the-enzymes-of-the-library)), as if given with it, else reads that column. The step `scaffolds` counts the pairs of the run in their restriction fragments (see [`scaffolds`](#scaffolds)). |
+| `-d, --depth` | none | Contig coverage from MetaBAT2's `jgi_summarize_bam_contig_depths`; replaces the map's `depth` column. |
+| `-e, --enzyme` | none | The restriction enzymes; replaces the map's `n_restriction_sites` column. Without it, a run from a map takes the enzymes that the metadata of the map gives (hicstuff stores them, and so does a run from pairs or BAM files, those of `--enzyme`: see [The enzymes of the library](formats.md#the-enzymes-of-the-library)), as if given with it, else reads that column. The step `scaffolds` counts the pairs of the run in their restriction fragments (see [`scaffolds`](#scaffolds)). |
 | `-m, --normalization` | `empirical_hit` | `None`, `abundance`, `length`, `RS`, `empirical_hit` or `theoritical_hit` (see [Normalising the network](guides/network.md#normalising-the-network)); `RS` and `theoritical_hit` need restriction sites, `abundance` and `theoritical_hit` coverage. |
 | `-q, --min-quality` | `30` | BAM files only: the mapping quality both mates must reach. |
 | `-A, --algorithm` | `louvain` | `louvain` or `leiden`. |
@@ -237,8 +237,9 @@ metator network [OPTIONS] INPUT...
 
 The run stores in the map:
 
-- the contig data, in the contigs table: `GC_content`, `Hit`, and
-  `Shotgun_coverage` and `Restriction_site` when known;
+- the contig data, in the contigs table: `gc`, and `depth` and
+  `n_restriction_sites` when known (the hits of the contigs are not stored:
+  each step counts them on the contacts of the map);
 - the network, as the bin weights `metator_<normalization>` (none for
   `None`), replacing an earlier network;
 - its command line, under `metator` → `network` in the metadata.

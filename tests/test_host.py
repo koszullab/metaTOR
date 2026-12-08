@@ -360,7 +360,7 @@ def test_host_stores_its_hosts_in_the_map(output, host_run, tmp_path, run_cli):
     assert {key: entry[key] for key in ["version", "normalization"]} == {"version": __version__, "normalization": "None"}
     assert entry["command"] == f"metator host {' '.join([str(source), '-o', str(out), *options])}"
     assert entry["parameters"]["min_share"] == 10.0 and entry["parameters"]["min_contigs"] == 5
-    read = {"contigs": ["GC_content", "Hit"], "bins": [], "rounds": ["mge"], "genomes": ["name"]}
+    read = {"contigs": ["gc"], "bins": [], "rounds": ["mge"], "genomes": ["name"]}
     assert entry["read"] == read
     assert entry["network_digest"] == mtn.stored_network(str(written)).digest
     # The rounds as they were, and everything outside what host stores.
@@ -671,10 +671,11 @@ def test_an_edit_of_metacooler_drops_the_hosts(host_run, tmp_path, run_cli, logg
     pd.testing.assert_frame_equal(hosts.pairs, PAIRS)
 
 
-def test_hosts_that_no_longer_match_the_map_are_refused(host_run, run_cli):
+def test_hosts_that_no_longer_match_the_map_are_not_shown(host_run, run_cli, logged):
     """A link set of the hosts that a program which does not know link sets kept
     as it was while it moved the MGE clusters or the genomes that it links no
-    longer names them: reading it is refused, with what to do."""
+    longer names them: metacooler does not show it, and says so, with what to
+    do; the map holds no hosts, nor the host entry of their run."""
     import h5py
 
     metacool, out, _ = host_run
@@ -683,5 +684,9 @@ def test_hosts_that_no_longer_match_the_map_are_refused(host_run, run_cli):
         node = handle[f"links/{mtmc.HOST_LINKS}"]
         digests = json.loads(node.attrs["digests"])
         node.attrs["digests"] = json.dumps({end: "0" * len(digest) for end, digest in digests.items()})
-    with pytest.raises(mtmc.MetacoolError, match=r"Cannot read the hosts of the MGE clusters of .*drop_links"):
-        mth.stored_hosts(str(metacool), metacooler.MetaCooler(str(metacool)))
+    mc = metacooler.MetaCooler(str(metacool))
+    with mtmc._metacooler_logging():
+        assert mth.stored_hosts(str(metacool), mc) is None
+    assert mtmc.host_entry(mc) is None
+    warnings = [message for level, message in logged() if level == "WARNING"]
+    assert len(warnings) == 1 and f"links/{mtmc.HOST_LINKS}" in warnings[0] and "write them again" in warnings[0]

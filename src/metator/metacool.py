@@ -59,13 +59,32 @@ UNBINNED_GENOME = "__unbinned__"
 MGE_GENOME_COLUMN = "mge"
 
 # The columns of the network of the contigs that a map stores in its contigs
-# table (see Network): what metaTOR measures on each contig, the GC content,
-# the Hi-C hits counted on its contacts, and the shotgun coverage and the
-# restriction sites, measured on the assembly or read from the map. Never a
-# cluster column (Final_cluster, the cluster IDs of the steps): the final
-# cluster of a contig is its genome, and its clusters are the clustering
-# rounds of the map.
-CONTIG_COLUMNS = ["GC_content", "Hit", "Shotgun_coverage", "Restriction_site"]
+# table (see Network): what metaTOR measures on each contig of the assembly,
+# its GC content in percent (gc), and its shotgun coverage (depth) and its
+# restriction sites (n_restriction_sites: their number) when the run measured
+# them, or read them from the map. Never what the contacts give: the Hi-C hits
+# of a contig are counted on its contacts each time they are read (see
+# metator.network.contig_hits), so that no edit of the contacts leaves them
+# wrong. Never a cluster column (Final_cluster, the cluster IDs of the steps):
+# the final cluster of a contig is its genome, and its clusters are the
+# clustering rounds of the map.
+CONTIG_COLUMNS = ["gc", "depth", "n_restriction_sites"]
+
+# The column of the contig data of a run (see metator.network.contig_table;
+# contig_data_partition.txt and contig_data_final.txt, the tables of metaTOR
+# 1.x) that each column of CONTIG_COLUMNS holds: GC_content, the GC content;
+# Shotgun_coverage, the shotgun coverage; and Restriction_site, the restriction
+# sites plus one, as metaTOR 1.x counts them, which the map stores without the
+# one (see table_values and map_values).
+TABLE_COLUMNS = {"gc": "GC_content", "depth": "Shotgun_coverage", "n_restriction_sites": "Restriction_site"}
+
+# The columns of the contigs table of the maps that metaTOR 1.4.0 and the
+# development builds of 2.0 wrote, in place of CONTIG_COLUMNS: the hits of
+# each contig, and Restriction_site its restriction sites plus one. A run that
+# stores its network drops them (see METATOR_TABLE_COLUMNS), and one that
+# reads the restriction sites or the coverage from a map reads them in a map
+# of 1.4.0 (see metator.network.MAP_COLUMNS).
+LEGACY_CONTIG_COLUMNS = ("GC_content", "Hit", "Shotgun_coverage", "Restriction_site")
 
 # The cluster columns of the contig data tables of metaTOR 2.0
 # (contig_data_partition.txt and contig_data_final.txt), which metaTOR 1.x
@@ -91,20 +110,26 @@ CLUSTER_COLUMNS = [
 # table carries (metacooler create pairs --contigs-format Name,Final_cluster
 # keeps all its columns): they would contradict the network and the
 # clusters of the run. Name is the name of the contigs, the map's own.
-METATOR_TABLE_COLUMNS = frozenset({"Unnamed: 0", "ID", "Size", *CONTIG_COLUMNS, *CLUSTER_COLUMNS, *mio.CONTIG_DATA_1X_COLUMNS})
+METATOR_TABLE_COLUMNS = frozenset(
+    {"Unnamed: 0", "ID", "Size", *CONTIG_COLUMNS, *LEGACY_CONTIG_COLUMNS, *CLUSTER_COLUMNS, *mio.CONTIG_DATA_1X_COLUMNS}
+)
 
 # The columns of the contigs table of a map that each normalization of the
 # network reads (see metator.network.normalization_weights), besides the
-# length of the contigs: the Hi-C hits that the network step counts on the
-# contacts, and the shotgun coverage and restriction sites that it measures
-# on the assembly (CONTIG_COLUMNS).
+# length of the contigs: the shotgun coverage and the restriction sites that
+# the network step measures on the assembly (CONTIG_COLUMNS).
 NORMALIZATION_COLUMNS = {
-    "abundance": ("Shotgun_coverage",),
-    "length": ("Hit",),
-    "RS": ("Hit", "Restriction_site"),
-    "empirical_hit": ("Hit",),
-    "theoritical_hit": ("Shotgun_coverage", "Restriction_site"),
+    "abundance": ("depth",),
+    "length": (),
+    "RS": ("n_restriction_sites",),
+    "empirical_hit": (),
+    "theoritical_hit": ("depth", "n_restriction_sites"),
 }
+
+# The normalizations of the network that read the Hi-C hits of the contigs,
+# which are counted on the contacts of the map (see
+# metator.network.contig_hits): their weights depend on the pixels.
+HIT_NORMALIZATIONS = frozenset({"length", "RS", "empirical_hit"})
 
 # The first bytes of an HDF5 file, as h5py writes it (cooler, metacooler).
 HDF5_SIGNATURE = b"\x89HDF\r\n\x1a\n"
@@ -577,10 +602,13 @@ def store_normalization(metacool, normalization):
         _store_normalization(metacool, normalization, _normalization_weights(metacool, normalization))
 
 
-def _normalization_weights(metacool, normalization):
+def _normalization_weights(metacool, normalization, hits=None):
     """What store_normalization checks and computes before it writes anything: the
     map, opened (a metacooler.MetaCooler), the weights of its contigs, and the
-    columns of its contigs table that they were computed from."""
+    columns of its contigs table that they were computed from. hits: the Hi-C
+    hits of the contigs of the map, by contig name (a pandas.Series), when
+    they are counted already; else counted on its contacts, for the
+    normalizations that read them (HIT_NORMALIZATIONS)."""
     import metator.network as mtn
 
     if normalization not in NORMALIZATION_COLUMNS:
@@ -597,15 +625,41 @@ def _normalization_weights(metacool, normalization):
             f"The {normalization} normalization of the network reads the {' and '.join(missing)} column(s) of the "
             "contigs table, which the map lacks."
         )
-    values = {column: pd.to_numeric(contigs[column], errors="coerce").to_numpy(dtype=float) for column in columns}
+    values = {column: table_values(column, contigs[column]) for column in columns}
+    if normalization in HIT_NORMALIZATIONS:
+        hits = (
+            mtn.contig_hits(mtn.contig_contacts(metacool), len(contigs))
+            if hits is None
+            # In the order of the map, which may not be that of the contig
+            # data the hits were counted for (a map regrouped since).
+            else hits.reindex(contigs["name"].astype(str)).to_numpy()
+        )
     weights = mtn.normalization_weights(
         contigs["length"].to_numpy(dtype=float),
-        values.get("Hit"),
-        values.get("Shotgun_coverage"),
-        values.get("Restriction_site"),
+        None if normalization not in HIT_NORMALIZATIONS else np.asarray(hits, dtype=float),
+        values.get("depth"),
+        values.get("n_restriction_sites"),
         normalization,
     )
     return mc, weights, columns
+
+
+def table_values(column, values):
+    """The values of a column of CONTIG_COLUMNS in the contigs table of a map, as
+    the contig data of a run holds them (see TABLE_COLUMNS), as floats: NaN for
+    a value that is not a number; the restriction sites plus one."""
+    numbers = pd.to_numeric(pd.Series(values), errors="coerce").to_numpy(dtype=float)
+    return numbers + 1 if column == "n_restriction_sites" else numbers
+
+
+def map_values(column, values):
+    """The values of a column of the contig data of a run (see TABLE_COLUMNS) as
+    the contigs table of a map stores them, in its column column of
+    CONTIG_COLUMNS: the restriction sites without the one that metaTOR 1.x
+    adds, as whole numbers."""
+    if column == "n_restriction_sites":
+        return np.asarray(values, dtype=np.int64) - 1
+    return np.asarray(values, dtype=np.float64)
 
 
 def _store_normalization(metacool, normalization, weights):
@@ -624,7 +678,7 @@ def _store_normalization(metacool, normalization, weights):
         np.repeat(contig_weights, np.diff(offsets)),
         method="metator",
         # The hits are counted on the contacts that the pixels hold.
-        depends_on=(["pixels"] if "Hit" in columns else []) + [f"contigs/{column}" for column in columns],
+        depends_on=(["pixels"] if normalization in HIT_NORMALIZATIONS else []) + [f"contigs/{column}" for column in columns],
         parameters={"mode": normalization, "metator_version": __version__},
         force=True,
         # Refused if the map changed since the weights were computed from it.
@@ -757,9 +811,11 @@ class Network:
     ----------
     table : pandas.DataFrame
         The contig data of the contigs of the map, in its order (see
-        metator.network.contig_table): its columns that the run measured
-        (GC_content and Hit, and Shotgun_coverage and Restriction_site when it
-        has them) go to the contigs table of the map.
+        metator.network.contig_table): the values that the run measured on the
+        assembly (GC_content, and Shotgun_coverage and Restriction_site when it
+        has them) go to the contigs table of the map, as gc, depth and
+        n_restriction_sites (see CONTIG_COLUMNS); its Hit, the hits counted on
+        the contacts, does not.
     normalization : str
         The normalization of the network, stored as the weights
         ``metator_<normalization>`` of the bins of the map (see
@@ -780,11 +836,15 @@ class Network:
 
 
 def network_columns(table):
-    """The columns of the contig data of a network (table, see Network) that the
-    map stores (CONTIG_COLUMNS, in that order): those that the run measured.
-    The shotgun coverage and the restriction sites are text (-) where it has
-    none."""
-    return [column for column in CONTIG_COLUMNS if column in table.columns and pd.api.types.is_numeric_dtype(table[column])]
+    """The columns of the contigs table of a map that store the contig data of a
+    network (table, see Network): those of CONTIG_COLUMNS, in that order, whose
+    column of the contig data (TABLE_COLUMNS) the run measured. The shotgun
+    coverage and the restriction sites are text (-) where it has none."""
+    return [
+        column
+        for column in CONTIG_COLUMNS
+        if TABLE_COLUMNS[column] in table.columns and pd.api.types.is_numeric_dtype(table[TABLE_COLUMNS[column]])
+    ]
 
 
 def _store_network(path, network):
@@ -804,13 +864,19 @@ def _store_network(path, network):
     # Computed from the columns that this run replaces (see
     # _drop_earlier_normalizations).
     _drop_earlier_normalizations(path, network.normalization)
+    stored = pd.DataFrame({"Name": table["Name"].astype(str)})
+    for column in measured:
+        stored[column] = map_values(column, table[TABLE_COLUMNS[column]])
     with ExitStack() as scratch:
         directory = network.tmp_dir or scratch.enter_context(tempfile.TemporaryDirectory())
         columns = os.path.join(directory, "contig_data_network.txt")
-        table[["Name", *measured]].to_csv(columns, sep="\t", index=False)
+        stored.to_csv(columns, sep="\t", index=False)
         _write_back_columns(path, columns, measured, metadata={"metator": metator})
     if network.normalization != "None":
-        _store_normalization(path, network.normalization, _normalization_weights(path, network.normalization))
+        # The hits of the contig data: those of the contacts of the map.
+        hits = pd.Series(table["Hit"].to_numpy(), index=table["Name"].astype(str))
+        weights = _normalization_weights(path, network.normalization, hits)
+        _store_normalization(path, network.normalization, weights)
 
 
 def _metator_metadata(mc):
@@ -2099,6 +2165,7 @@ def mge_reassignment(mc, rounds, reassign):
         If a genome that the run keeps is named after an MGE cluster of the
         run: their contigs would make one genome."""
     from metacooler.qc import strip_qc_columns
+    from metacooler.schema import reserved_columns
 
     clusters, members = rounds
     contigs = mc.contigs
@@ -2132,11 +2199,11 @@ def mge_reassignment(mc, rounds, reassign):
     _log_mge_genomes(held, base, moved, earlier, kept, set(names))
     # The values of the genomes that the run keeps, but those that the MGE
     # genomes of the run get and those that metacooler computes (their
-    # length, contigs and bins); none for a genome that gets contigs back
-    # after it lost them all.
+    # length, contigs and bins, the fingerprint of their contigs); none for a
+    # genome that gets contigs back after it lost them all.
     columns = [column for column in clusters.columns if column not in CLUSTER_KEY_COLUMNS]
     values = genomes.set_index(pd.Index(names, dtype=object))
-    computed = {"name", "length", "n_contigs", "n_bins", MGE_GENOME_COLUMN, *columns}
+    computed = {*reserved_columns("genomes"), MGE_GENOME_COLUMN, *columns}
     table = values.drop(columns=[column for column in values.columns if column in computed]).reindex(
         pd.Index([*kept, *mges], dtype=object)
     )

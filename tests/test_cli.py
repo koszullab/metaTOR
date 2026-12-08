@@ -630,8 +630,8 @@ def test_pipeline_map_stores_the_normalization_of_the_network(stub_pipeline, tmp
     """With the real writers: the map of the clusters stores the normalization of
     the network of the run, empirical_hit by default, as the weights
     metator_empirical_hit of its bins, one bin per contig: 1/sqrt(hits), the
-    hits counted on the contacts of the map (c1: 3, c2: 1), which its Hit
-    column stores."""
+    hits counted on the contacts of the map (c1: 3, c2: 1), which no column
+    stores: they are counted each time the network is read."""
     monkeypatch.setattr("metator.metacool.write_map", mtmc_write_map)
     _contig_data(monkeypatch, CONTIGS)
     _final_tables(monkeypatch, "c1")
@@ -646,7 +646,8 @@ def test_pipeline_map_stores_the_normalization_of_the_network(stub_pipeline, tmp
     names = list(metacooler.MetaCooler(path).contigs.name)
     weights = metacooler.read_weights(path, "metator_empirical_hit")
     assert dict(zip(names, weights, strict=True)) == pytest.approx({"c1": 1 / 3**0.5, "c2": 1.0})
-    hits = metacooler.MetaCooler(path).contigs.set_index("name")["Hit"]
+    assert "Hit" not in metacooler.MetaCooler(path).contigs.columns
+    hits = mtcli.mtn.stored_network(path).table.set_index("Name")["Hit"]
     assert hits.to_dict() == {"c1": 3, "c2": 1}
 
 
@@ -780,13 +781,13 @@ def test_pipeline_from_a_metacool(stub_pipeline, tmp_path, run_cli):
     assert stores["scaffolds_follow"] is False
     assert clusters.entry["normalization"] == "length" and clusters.entry["summary_columns"] == []
     # The coverage of the depth file is not measured by the stub contig data.
-    assert clusters.entry["read"] == {"contigs": ["GC_content", "Hit"], "bins": ["metator_length"],
+    assert clusters.entry["read"] == {"contigs": ["gc"], "bins": ["metator_length"],
                                       "rounds": ["core", "overlapping"]}  # fmt: skip
     # The stub validation clusters no contig, and writes no table.
     assert clusters.assignment == {} and clusters.rounds is None and clusters.summary == str(tables / mio.SUMMARY_FULL_FILE)
     # No column was read from the map (the stub reads none).
     assert network.entry["read"] == {"contigs": []}
-    assert stores["partition"]["read"] == {"contigs": ["GC_content", "Hit"], "bins": ["metator_length"]}
+    assert stores["partition"]["read"] == {"contigs": ["gc"], "bins": ["metator_length"]}
     # The map of the output directory, updated in place, as the log says.
     in_place = f"INFO :: The run updates {metacool} in place: it is the map of its output directory (give another one"
     assert in_place in logged and "is the input map" not in logged
@@ -1540,8 +1541,9 @@ def _store_contig_network(path, normalization):
 
 
 # The restriction sites and the coverage of the contigs, read from the
-# Restriction_site and Shotgun_coverage columns of the map that a run starts
-# from, where --enzyme and --depth measure none.
+# n_restriction_sites and depth columns of the map that a run starts from
+# (Restriction_site and Shotgun_coverage in a map of metaTOR 1.4.0), where
+# --enzyme and --depth measure none.
 
 mtn_contig_data_from_map = __import__("metator.network", fromlist=["contig_data_from_map"]).contig_data_from_map
 
@@ -1561,7 +1563,7 @@ def _map_with_columns(tmp_path, columns):
     return metacool
 
 
-SITES_AND_COVERAGE = {"Restriction_site": [3, 2], "Shotgun_coverage": [1.5, 0.5]}
+SITES_AND_COVERAGE = {"n_restriction_sites": [2, 1], "depth": [1.5, 0.5]}
 RS_ERROR = 'For "RS" and "theoritical_hit" normalization, enzyme is required'
 DEPTH_ERROR = 'For "abundance" and "theoritical_hit" normalization, depth is required'
 
@@ -1569,19 +1571,21 @@ DEPTH_ERROR = 'For "abundance" and "theoritical_hit" normalization, depth is req
 @pytest.mark.parametrize(
     "normalization, options, columns, message",
     [
-        ("RS", {}, {}, f"{RS_ERROR}, as {{map}} gives no restriction sites (no Restriction_site column with a valid value)."),
-        ("abundance", {}, {"Restriction_site": [3, 2]},
-         f"{DEPTH_ERROR}, as {{map}} gives no shotgun coverage (no Shotgun_coverage column with a valid value)."),
+        ("RS", {}, {}, f"{RS_ERROR}, as {{map}} gives no restriction sites (no n_restriction_sites column with a valid "
+         "value)."),
+        ("abundance", {}, {"n_restriction_sites": [2, 1]},
+         f"{DEPTH_ERROR}, as {{map}} gives no shotgun coverage (no depth column with a valid value)."),
         ("RS", {}, {"Restriction_site": ["-", "-"]},
-         f"{RS_ERROR}, as {{map}} gives no restriction sites (no Restriction_site column with a valid value)."),
+         f"{RS_ERROR}, as {{map}} gives no restriction sites (no n_restriction_sites column with a valid value)."),
         ("theoritical_hit", {}, SITES_AND_COVERAGE, None),
-        ("RS", {}, {"Restriction_site": [3, 2]}, None),
-        ("abundance", {}, {"Shotgun_coverage": [0, 2]}, None),
-        ("theoritical_hit", {"depth": "depth.txt"}, {"Restriction_site": [3, 2]}, None),
+        ("RS", {}, {"n_restriction_sites": [2, 1]}, None),
+        ("abundance", {}, {"depth": [0, 2]}, None),
+        ("theoritical_hit", {"depth": "depth.txt"}, {"n_restriction_sites": [2, 1]}, None),
+        ("theoritical_hit", {}, {"Restriction_site": [3, 2], "Shotgun_coverage": [1.5, 0.5]}, None),
         ("empirical_hit", {}, {}, None),
     ],
     ids=["map without columns", "map without coverage", "column of -", "map columns",
-         "map sites", "map coverage", "map sites and depth", "no need"],
+         "map sites", "map coverage", "map sites and depth", "map columns of 1.4.0", "no need"],
 )  # fmt: skip
 def test_check_normalization(normalization, options, columns, message, tmp_path, logged):
     """Before any work, from a map: --enzyme and --depth, or the columns of the
@@ -1601,15 +1605,15 @@ def test_check_normalization_once_the_map_is_read(tmp_path, logged):
     """Once the run has read the columns of its map (read): those that it could
     read, or a refusal for a column that lacks contigs."""
     metacool = str(tmp_path / "map.metacool")
+    mtcli.check_normalization("theoritical_hit", None, None, metacool, ["n_restriction_sites", "depth"])
     mtcli.check_normalization("theoritical_hit", None, None, metacool, ["Restriction_site", "Shotgun_coverage"])
-    mtcli.check_normalization("RS", None, "depth.txt", metacool, ["Restriction_site"])
+    mtcli.check_normalization("RS", None, "depth.txt", metacool, ["n_restriction_sites"])
     with pytest.raises(ValueError):
-        mtcli.check_normalization("theoritical_hit", None, None, metacool, ["Restriction_site"])
+        mtcli.check_normalization("theoritical_hit", None, None, metacool, ["n_restriction_sites"])
     assert logged() == [
         (
             "ERROR",
-            f"{DEPTH_ERROR}, as the Shotgun_coverage column of {metacool} does not give every contig of the assembly its "
-            "shotgun coverage.",
+            f"{DEPTH_ERROR}, as {metacool} does not give every contig of the assembly its shotgun coverage (its depth column).",
         )
     ]
 
@@ -1654,7 +1658,7 @@ def test_normalization_refused_before_any_work_from_a_map(command, stub_pipeline
                 "abundance", "-o", out, "-T", tmp_path / "tmp")  # fmt: skip
     assert "create_contig_data" not in stub_pipeline
     (log,) = logs(out, command)
-    message = f"{DEPTH_ERROR}, as {metacool} gives no shotgun coverage (no Shotgun_coverage column with a valid value)."
+    message = f"{DEPTH_ERROR}, as {metacool} gives no shotgun coverage (no depth column with a valid value)."
     assert f"ERROR :: {message}\n" in log.read_text()
 
 
@@ -1682,7 +1686,7 @@ def test_run_reads_the_columns_of_its_map(command, stub_pipeline, tmp_path, monk
 
         entry = metacooler.MetaCooler(str(out / metacool.name)).metadata["metator"]["network"]
         assert entry["normalization"] == "theoritical_hit"
-    assert entry["read"] == {"contigs": ["Restriction_site", "Shotgun_coverage"]}
+    assert entry["read"] == {"contigs": ["n_restriction_sites", "depth"]}
 
 
 @pytest.mark.parametrize("command", ["network", "pipeline"])
@@ -1694,7 +1698,7 @@ def test_run_refused_for_a_column_that_lacks_contigs(command, stub_pipeline, tmp
     contig_data = {name: {"length": length, "GC": 50.0, "coverage": "-", "RS": "-"}
                    for name, length in [("c1", 100), ("c2", 50), ("c3", 30)]}  # fmt: skip
     monkeypatch.setattr("metator.network.create_contig_data", lambda *args: contig_data)
-    metacool = _map_with_columns(tmp_path, {"Restriction_site": [3, 2]})
+    metacool = _map_with_columns(tmp_path, {"n_restriction_sites": [2, 1]})
     out = tmp_path / "out"
     with pytest.raises(ValueError):
         run_cli(command, metacool, "-a", _assembly(tmp_path), "-n" if command == "network" else "-m",
@@ -1702,9 +1706,9 @@ def test_run_refused_for_a_column_that_lacks_contigs(command, stub_pipeline, tmp
     assert "contig_contacts" not in stub_pipeline
     (log,) = logs(out, command)
     logged = log.read_text()
-    assert "WARNING :: The Restriction_site column of" in logged and "contig(s) of the assembly" in logged
-    message = f"{RS_ERROR}, as the Restriction_site column of {metacool} does not give every contig of the assembly its "
-    assert f"ERROR :: {message}restriction sites.\n" in logged
+    assert "WARNING :: The n_restriction_sites column of" in logged and "contig(s) of the assembly" in logged
+    message = f"{RS_ERROR}, as {metacool} does not give every contig of the assembly its restriction sites (its "
+    assert f"ERROR :: {message}n_restriction_sites column).\n" in logged
 
 
 def test_pipeline_refused_for_a_column_that_lacks_contigs_keeps_the_clusters(stub_pipeline, tmp_path, monkeypatch, run_cli):
@@ -1716,7 +1720,7 @@ def test_pipeline_refused_for_a_column_that_lacks_contigs_keeps_the_clusters(stu
     contig_data = {name: {"length": length, "GC": 50.0, "coverage": "-", "RS": "-"}
                    for name, length in [("c1", 100), ("c2", 50), ("c3", 30)]}  # fmt: skip
     monkeypatch.setattr("metator.network.create_contig_data", lambda *args: contig_data)
-    metacool = _map_with_columns(tmp_path, {"Restriction_site": [3, 2]})
+    metacool = _map_with_columns(tmp_path, {"n_restriction_sites": [2, 1]})
     out = tmp_path / "out"
     # The directories that the run makes anew, which -F replaces.
     names = [os.path.join("fasta", "mags_with-mges"), os.path.join("fasta", "mags"), "cool"]
@@ -1729,7 +1733,9 @@ def test_pipeline_refused_for_a_column_that_lacks_contigs_keeps_the_clusters(stu
                 "-T", tmp_path / "tmp")  # fmt: skip
     assert all(path.exists() for path in clusters)
     (log,) = logs(out, "pipeline")
-    assert "does not give every contig of the assembly its restriction sites." in log.read_text()
+    assert "does not give every contig of the assembly its restriction sites (its n_restriction_sites column)." in (
+        log.read_text()
+    )
 
 
 @pytest.mark.parametrize("command", ["network", "pipeline"])
@@ -1839,7 +1845,7 @@ def test_run_from_a_map_whose_enzymes_cannot_be_used(metadata, why, stub_pipelin
         f"WARNING :: The enzymes key of the metadata of {metacool} is {shown}, {why}: the run goes on without it, as "
         "from a map that has none (give the enzymes with --enzyme).\n"
     )
-    refusal = f"{RS_ERROR}, as {metacool} gives no restriction sites (no Restriction_site column with a valid value)."
+    refusal = f"{RS_ERROR}, as {metacool} gives no restriction sites (no n_restriction_sites column with a valid value)."
     for directory in ["RS", "out"]:
         (log,) = logs(tmp_path / directory, "network")
         logged = log.read_text()
@@ -1876,8 +1882,9 @@ def _merged_map(tmp_path, normalization):
     """The map of two libraries (two copies of _contig_map with the network of
     their contigs, normalized by normalization) summed by metacooler merge,
     which keeps the contigs table of the first, and the metadata of both: the
-    network that metator network stored in the first, whose Hit is no longer
-    that of the contacts."""
+    network that metator network stored in the first, but the weights of a
+    normalization that reads the hits, which depend on the pixels that merge
+    sums: metacooler drops them."""
     from metacooler.cli.main import cli as metacooler_cli
 
     library = _contig_map(tmp_path / "library_1.metacool", network=True, normalization=normalization)
@@ -1928,7 +1935,7 @@ def test_pipeline_metacool_written_from_a_map(where, stub_pipeline, tmp_path, mo
     mc = metacooler.MetaCooler(str(outfile))
     assert list(mc.genomes.name) == ["__unbinned__", "metator_00001_00000"]
     assert list(mc.genomes.Completeness.iloc[1:]) == [0.9]
-    assert dict(zip(mc.contigs.name, mc.contigs.GC_content, strict=True)) == {"c1": 40.5, "c2": 35.0}
+    assert dict(zip(mc.contigs.name, mc.contigs.gc, strict=True)) == {"c1": 40.5, "c2": 35.0}
     assert (metacool.read_bytes() == before) == (where == "elsewhere")
     expected = [] if where == "--inplace" else ["metator.metacool"]
     assert sorted(path.name for path in out.iterdir() if "metacool" in path.name) == expected
@@ -2901,10 +2908,11 @@ def test_network_from_a_metacool(monkeypatch, tmp_path, run_cli):
     written = out / "lib1.metacool"
     metacooler.validate(str(written), full=True)
     mc = metacooler.MetaCooler(str(written))
-    # The hits of c1 and c2 (a contact between them, one within c1), their
-    # restriction sites, and the RS normalization: 10 * sqrt(sites / hits).
-    assert list(mc.contigs.name) == ["c1", "c2"] and list(mc.contigs.Hit) == [3, 1]
-    assert list(mc.contigs.Restriction_site) == [2, 2] and list(mc.contigs.GC_content) == [50.0, 50.0]
+    # The hits of c1 and c2 (a contact between them, one within c1), counted on
+    # the contacts and never stored, their restriction sites (1 each, plus one
+    # in the contig data), and the RS normalization: 10 * sqrt(sites / hits).
+    assert list(mc.contigs.name) == ["c1", "c2"] and "Hit" not in mc.contigs.columns
+    assert list(mc.contigs.n_restriction_sites) == [1, 1] and list(mc.contigs.gc) == [50.0, 50.0]
     assert list(metacooler.read_weights(str(written), "metator_RS")) == pytest.approx([10 * (2 / 3) ** 0.5, 10 * 2**0.5])
     entry = mc.metadata["metator"]["network"]
     assert entry["normalization"] == "RS" and entry["version"] == __version__
@@ -2948,7 +2956,7 @@ def test_network_updates_its_map_in_place(stub_pipeline, tmp_path, run_cli):
         weights = [column for column in mc.bins().columns if column.startswith("metator_")]
         assert weights == ([] if normalization == "None" else [f"metator_{normalization}"])
         assert mc.metadata["metator"]["network"]["normalization"] == normalization
-        assert list(mc.contigs.Hit) == [3, 1]
+        assert list(mc.contigs.gc) == [50.0, 50.0] and "Hit" not in mc.contigs.columns
     assert metacool.stat().st_mode & 0o777 == 0o640
     assert not list(tmp_path.glob("*.lock")) and not [path for path in tmp_path.iterdir() if path.name.startswith(".")]
     # The map is the network that partition reads: the counts, without
@@ -3123,9 +3131,13 @@ def test_help_says_what_the_columns_of_the_map_stand_for(command):
     helps = {param.name: param.help for param in cli.commands[command].params if getattr(param, "help", None)}
     assert [name for name, text in helps.items() if "--start" in text] == []
     said = {
-        "depth": ["The Shotgun_coverage column of the map"],
-        "enzyme": ["The Restriction_site column of the map", "the enzymes that the metadata of the map gives"],
-        "normalization": ["The Restriction_site and Shotgun_coverage columns of the map", "the enzymes that its metadata gives"],
+        "depth": ["The depth column of the map", "Shotgun_coverage in a map of metaTOR 1.4.0"],
+        "enzyme": [
+            "The n_restriction_sites column of the map",
+            "Restriction_site in a map of metaTOR 1.4.0",
+            "the enzymes that the metadata of the map gives",
+        ],
+        "normalization": ["The n_restriction_sites and depth columns of the map", "the enzymes that its metadata gives"],
     }
     for name, words in said.items():
         for word in words:
@@ -3659,9 +3671,8 @@ STEP_MAP_ERRORS = {
     "a network of other contacts": (
         "{merged_map}",
         [],
-        "The Hit column of {merged_map} is not the hits of its contacts for 2 contig(s): 'c1', 'c2'. Its contacts changed "
-        "since metator network stored the network (a merge of maps keeps the contigs table of the first): run metator "
-        "network on the map again.",
+        "{merged_map} lacks the weights metator_length of the length normalization of its network, which an edit of the "
+        "map dropped since metator network stored them: run metator network on the map again.",
     ),
     "a collection": ("{collection}", [], "Cannot read the contact map {collection}: "),
     "a map without a partition": (
@@ -3773,10 +3784,10 @@ def test_step_on_a_map_refused(command, case, stub_pipeline, tmp_path, run_cli):
     if case == "a network with text in a column":
         names["text_map"] = _contig_map(tmp_path / "text.metacool", network=True)
         with h5py.File(names["text_map"], "r+") as group:
-            del group["contigs/GC_content"]
-            group["contigs/GC_content"] = np.array([b"high", b"low"])
+            del group["contigs/gc"]
+            group["contigs/gc"] = np.array([b"high", b"low"])
     if case == "a network of other contacts":
-        names["merged_map"] = _merged_map(tmp_path, "None")
+        names["merged_map"] = _merged_map(tmp_path, "length")
     if case == "a partition of another network":
         names["stale_map"] = _contig_map(tmp_path / "stale.metacool", network=True, partition=True)
         _store_contig_network(names["stale_map"], "None")

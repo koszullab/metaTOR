@@ -876,9 +876,9 @@ def test_contig_bins_each_within_a_bin_of_the_sequences():
 def test_scaffold_tables():
     """The contigs table of the map of the scaffolds: each sequence, its genome,
     the contigs of the assembly in it, and whether refine closed it; the mean
-    GC_content of its contigs, by their length (c has none), and the sum of
-    their Hit (the two parts of c sharing it); the other columns of the
-    contigs not carried. Its genomes table: the columns of the genomes of the
+    gc of its contigs, by their length (c has none), and the sum of their
+    n_restriction_sites (the two parts of c sharing it); the other columns of
+    the contigs not carried. Its genomes table: the columns of the genomes of the
     map but those metacooler computes, and the scaffolds of each MAG."""
     pieces, sequences = mtsc.sequence_pieces(CONTIGS, LAYOUT)
     mc = SimpleNamespace(
@@ -886,8 +886,8 @@ def test_scaffold_tables():
             {
                 "name": list("abcde"),
                 "length": CONTIGS["length"].tolist(),
-                "GC_content": [0.4, 0.6, float("nan"), 0.5, 0.3],
-                "Hit": [10, 30, 20, 5, 7],
+                "gc": [40.0, 60.0, float("nan"), 50.0, 30.0],
+                "n_restriction_sites": [10, 30, 20, 5, 7],
                 "markers_Bact105": ["x", "", "", "", ""],
             }
         ),
@@ -908,15 +908,15 @@ def test_scaffold_tables():
         columns=mtsc.SUMMARY_COLUMNS,
     )
     contigs, genomes = mtsc.scaffold_tables(mc, pieces, sequences, table, ["S2"])
-    assert list(contigs.columns) == ["contig_name", "genome_name", "assembly_contigs", "circular", "GC_content", "Hit"]
-    assert contigs.drop(columns="GC_content").values.tolist() == [
+    assert list(contigs.columns) == ["contig_name", "genome_name", "assembly_contigs", "circular", "gc", "n_restriction_sites"]
+    assert contigs.drop(columns="gc").values.tolist() == [
         ["S1", "G1", 2, 0, 40.0],
         ["S2", "G1", 1, 1, 20.0],
         ["S3", "G2", 1, 0, 7.0],
         ["d", "__unbinned__", 1, 0, 5.0],
     ]
-    assert contigs["GC_content"].tolist()[0] == pytest.approx(0.55)
-    assert pd.isna(contigs["GC_content"].tolist()[1]) and contigs["GC_content"].tolist()[2:] == [0.3, 0.5]
+    assert contigs["gc"].tolist()[0] == pytest.approx(55.0)
+    assert pd.isna(contigs["gc"].tolist()[1]) and contigs["gc"].tolist()[2:] == [30.0, 50.0]
     assert list(genomes.columns) == [
         "genome_name", "Completeness", "parent", "scaffolds", "scaffold_N50", "largest_scaffold", "circular_scaffolds",
         "scaffold_status",
@@ -1299,7 +1299,7 @@ def test_metator_scaffold(community, refine, tmp_path, run_cli):
     # The tables of the map are those of MAP: no column of the scaffolds.
     assert list(run.contigs.columns) == list(original.contigs.columns)
     assert list(run.genomes.columns) == list(original.genomes.columns)
-    assert run.derived_columns == {}
+    assert run.labels == original.labels
 
 
 def test_metator_scaffold_with_pairs(community, refine, tmp_path, run_cli):

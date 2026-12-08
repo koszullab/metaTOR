@@ -471,13 +471,14 @@ def run_enzymes(enzyme, metacool):
 def check_normalization(normalization, enzyme, depth, metacool, read=None):
     """The normalizations that need the restriction sites or the shotgun coverage
     of the contigs: measured on the assembly with --enzyme and --depth or read
-    from the Restriction_site and Shotgun_coverage columns of the contigs table
-    of the map of the run, metacool (see metator.network.contig_data_from_map);
-    None for the map that a run makes from pairs or BAM files, which has no
-    such column."""
+    from the n_restriction_sites and depth columns of the contigs table of the
+    map of the run, metacool, or those of a map of metaTOR 1.4.0 (see
+    metator.network.contig_data_from_map); None for the map that a run makes
+    from pairs or BAM files, which has no such column. read: the columns of
+    the map that the run read (see metator.network.contig_data_from_map)."""
     needs = [
-        (("RS", "theoritical_hit"), enzyme, "enzyme", "Restriction_site"),
-        (("abundance", "theoritical_hit"), depth, "depth", "Shotgun_coverage"),
+        (("RS", "theoritical_hit"), enzyme, "enzyme", "n_restriction_sites"),
+        (("abundance", "theoritical_hit"), depth, "depth", "depth"),
     ]
     for normalizations, given, option, column in needs:
         if normalization not in normalizations or given:
@@ -496,11 +497,11 @@ def check_normalization(normalization, enzyme, depth, metacool, read=None):
                 continue
             what = mtn.MAP_COLUMNS[column][2]
             message += f", as {metacool} gives no {what} (no {column} column with a valid value)."
-        elif column in read:
+        elif column in read or mtn.LEGACY_MAP_COLUMNS[column] in read:
             continue
         else:
             what = mtn.MAP_COLUMNS[column][2]
-            message += f", as the {column} column of {metacool} does not give every contig of the assembly its {what}."
+            message += f", as {metacool} does not give every contig of the assembly its {what} (its {column} column)."
         logger.error(message)
         raise ValueError
 
@@ -1678,8 +1679,8 @@ def network_options(normalization_short, assembly_help=ASSEMBLY_HELP):
             metavar="FILE",
             panel="Input",
             help="The depth.txt file from the shotgun reads used to made the assembly computed by "
-            "[cyan]jgi_summarize_bam_contig_depths[/] from the metabat2 pipeline. The Shotgun_coverage column of the map "
-            "gives the coverage without it, and --depth replaces it.",
+            "[cyan]jgi_summarize_bam_contig_depths[/] from the metabat2 pipeline. The depth column of the map gives the "
+            "coverage without it (Shotgun_coverage in a map of metaTOR 1.4.0), and --depth replaces it.",
         ),
         _option(
             "-e",
@@ -1689,8 +1690,8 @@ def network_options(normalization_short, assembly_help=ASSEMBLY_HELP):
             help="The restriction enzymes of the library, separated by a comma (HpaII,MluCI): their sites are counted on "
             "each contig of the assembly, and the metadata of the map that a run makes from pairs or BAM files records "
             "them. Without it, a run from a map takes the enzymes that the metadata of the map gives (hicstuff stores "
-            "them too), as if given with it. The Restriction_site column of the map gives the restriction sites when "
-            "neither gives enzymes.",
+            "them too), as if given with it. The n_restriction_sites column of the map gives the restriction sites when "
+            "neither gives enzymes (Restriction_site in a map of metaTOR 1.4.0).",
         ),
         _option(
             normalization_short,
@@ -1704,8 +1705,8 @@ def network_options(normalization_short, assembly_help=ASSEMBLY_HELP):
             panel="Network",
             help=f"Normalization of the contact counts, one of {', '.join(NORMALIZATIONS)}. [cyan]None[/] keeps the raw "
             "counts; [cyan]RS[/] and [cyan]theoritical_hit[/] need --enzyme, [cyan]abundance[/] and "
-            "[cyan]theoritical_hit[/] need --depth. The Restriction_site and Shotgun_coverage columns of the map, and "
-            "the enzymes that its metadata gives, stand for them (see --enzyme and --depth).",
+            "[cyan]theoritical_hit[/] need --depth. The n_restriction_sites and depth columns of the map, and the "
+            "enzymes that its metadata gives, stand for them (see --enzyme and --depth).",
         ),
     )
 
@@ -1895,10 +1896,11 @@ def network(
     libraries, one bin per contig, as metacooler create pairs does, in the
     output directory, named after the assembly.
 
-    The Restriction_site and Shotgun_coverage columns of the map, when they
-    give every contig a value, give the restriction sites and the coverage
-    of the contigs that --enzyme and --depth would measure; given, these
-    options replace them. Without --enzyme, the enzymes of the library that
+    The n_restriction_sites and depth columns of the map (Restriction_site
+    and Shotgun_coverage in a map of metaTOR 1.4.0), when they give every
+    contig a value, give the restriction sites and the coverage of the
+    contigs that --enzyme and --depth would measure; given, these options
+    replace them. Without --enzyme, the enzymes of the library that
     the metadata of the map gives (hicstuff stores them in its maps, and a
     run that makes its map from pairs or BAM files, those of --enzyme) are
     taken as if they were given with it, and the log says so.
@@ -1907,9 +1909,10 @@ def network(
     counts between two contigs: every pair counts, as in a contact map, but
     the pairs within a contig. The run stores it in the map, for
     [cyan]metator partition MAP[/] and [cyan]metator validation MAP[/] to
-    read: what it measured on each contig (GC_content, Hit, and
-    Shotgun_coverage and Restriction_site when it has them) in its contigs
-    table, and the normalization of the network as the weights
+    read: what it measured on each contig of the assembly (gc, and depth and
+    n_restriction_sites when it has them) in its contigs table, never the
+    hits of the contigs, counted on the contacts each time they are read,
+    and the normalization of the network as the weights
     metator_<normalization> of its bins, which replace those of an earlier
     network. The clusters of the map are kept: the partition of an earlier
     network too, with a warning, as [cyan]metator validation MAP[/] refuses
@@ -2451,8 +2454,8 @@ def pipeline(
     create pairs does, in the output directory, named after --prefix or
     after the assembly. The run reads its network from that map, and the
     restriction sites and the coverage of the contigs from its
-    Restriction_site and Shotgun_coverage columns, unless --enzyme and
-    --depth are given; without --enzyme, the enzymes of the library that the
+    n_restriction_sites and depth columns, unless --enzyme and --depth are
+    given; without --enzyme, the enzymes of the library that the
     metadata of the map gives (hicstuff stores them in its maps, and a run
     that makes its map from pairs or BAM files, those of --enzyme) are taken
     as if they were given with it. It writes the map of its clusters to the

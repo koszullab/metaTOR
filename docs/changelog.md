@@ -25,11 +25,18 @@ tools](other-tools.md) says what replaces each removed command. Below,
   `network_<i>.txt` and `hit_data_alignment.txt`. Dropped dependencies:
   hicstuff, bowtie2, bwa, samtools, pypairix and pyfastx.
 - **The map is the interface between the steps.**
-  - `network MAP` stores the contig values (`GC_content`, `Hit`,
-    `Shotgun_coverage`, `Restriction_site`), the normalization (bin weights
+  - `network MAP` stores the contig values (`gc`, `depth`,
+    `n_restriction_sites`), the normalization (bin weights
     `metator_<normalization>`) and its run. No `network.txt`;
     `contig_data_network.txt` goes to the temporary directory. The network is
-    summed in memory: `-t/--threads` no longer sorts it.
+    summed in memory: `-t/--threads` no longer sorts it. The map stores no
+    hits: each step counts them on its contacts, which no edit can leave
+    them out of step with, and the weights of `empirical_hit`, `length` and
+    `RS` depend on the contacts. The maps of 1.4.0 stored `GC_content`,
+    `Hit`, `Shotgun_coverage` and `Restriction_site` (the sites plus one): a
+    run reads the last two in place of `--depth` and `--enzyme`, and
+    `network` replaces all four. See [The network](formats.md#the-network).
+    ([#117](https://github.com/koszullab/metaTOR/pull/117))
   - `partition MAP` stores every core and overlapping cluster (rounds `core`,
     `overlapping`); no `contig_data_partition.txt` or `overlapping_bin/`.
     Removed: `-a/--assembly`, `-c/--contigs`, `-n/--network`, `-s/--size`.

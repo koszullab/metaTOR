@@ -130,10 +130,12 @@ MAP_SUFFIX = ".scaffolds.metacool"
 
 #: The columns of the contigs table of the map that each sequence of the map
 #: of the scaffolds has from those of its contigs: their mean, weighted by
-#: their length (MEAN_COLUMNS), or their sum (SUM_COLUMNS); a contig in parts
-#: shares its value between them by their length. The others are not carried.
-MEAN_COLUMNS = ("GC_content", "Shotgun_coverage")
-SUM_COLUMNS = ("Hit", "Restriction_site")
+#: their length (MEAN_COLUMNS), or their sum, rounded (SUM_COLUMNS); a contig
+#: in parts shares its value between them by their length. The others are
+#: not carried: the hits of each sequence are counted on the contacts of the
+#: map of the scaffolds (see metator.network.contig_hits).
+MEAN_COLUMNS = ("gc", "depth")
+SUM_COLUMNS = ("n_restriction_sites",)
 
 #: The columns of SUMMARY_FILE that the genomes table of the map of the
 #: scaffolds has, for each MAG, and their names there.
@@ -726,7 +728,8 @@ def scaffold_tables(mc, pieces, sequences, table, circular):
     the names of those it did, 1 or 0), and the columns of the contigs of the
     map that MEAN_COLUMNS and SUM_COLUMNS name; and the genomes table, the
     columns of that of the map but those metacooler computes (the size of each
-    genome and the contact quality), and those of the table of the MAGs
+    genome, the fingerprint of its contigs and the contact quality), and those
+    of the table of the MAGs
     (table: see scaffold) that GENOME_COLUMNS names, for the MAGs."""
     sizes = pieces["end"] - pieces["start"]
     contigs_table = pd.DataFrame(
@@ -749,12 +752,18 @@ def scaffold_tables(mc, pieces, sequences, table, circular):
         # contig that it is, for a sum.
         weights = sizes.to_numpy() * known if column in MEAN_COLUMNS else sizes.to_numpy() / lengths
         summed = pd.Series(np.where(known, values, 0.0) * weights).groupby(sequence, sort=False).sum()
-        if column in MEAN_COLUMNS:
-            summed = summed / pd.Series(weights).groupby(sequence, sort=False).sum()
+        # A mean, by length; a count, a whole number, as metator network reads
+        # it.
+        summed = summed / pd.Series(weights).groupby(sequence, sort=False).sum() if column in MEAN_COLUMNS else summed.round()
         # A sequence none of whose contigs has a value has none.
         summed = summed.where(pd.Series(known).groupby(sequence, sort=False).any())
         contigs_table[column] = summed[sequences.index].to_numpy()
-    computed = {"name", "length", "n_contigs", "n_bins", *GENOME_COLUMNS.values()}
+    from metacooler.schema import reserved_columns
+
+    # Those that metacooler computes for the genomes of the map of the
+    # scaffolds: their sizes, the fingerprint of their sequences and their
+    # contact quality.
+    computed = {*reserved_columns("genomes"), *GENOME_COLUMNS.values()}
     carried = [column for column in mc.genomes.columns if column not in computed and not column.startswith("qc_")]
     genomes_table = mc.genomes[carried].copy()
     genomes_table.insert(0, "genome_name", mc.genomes["name"].astype(str).to_numpy())

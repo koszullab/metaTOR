@@ -521,9 +521,12 @@ def test_map_network_takes_no_normalization_name(weights, tmp_path):
 
 @pytest.mark.parametrize("normalization", ["None", "length"])
 def test_map_whose_contacts_changed_since_its_network(normalization, tmp_path):
-    """The Hit column of a map must be the hits of its contacts: the maps of two
-    libraries with their networks, summed by metacooler merge, keep the contigs
-    table of the first, and its Hit, stale."""
+    """The hits of the contigs of a map are counted on its contacts each time its
+    network is read, never stored: the maps of two libraries with their
+    networks, summed by metacooler merge, have the hits of the summed contacts.
+    The weights of a normalization that reads the hits (length) depend on the
+    pixels, which merge sums: metacooler drops them, and the network is
+    refused, with the step to run again."""
     from click.testing import CliRunner
     from metacooler.cli.main import cli as metacooler_cli
 
@@ -534,23 +537,27 @@ def test_map_whose_contacts_changed_since_its_network(normalization, tmp_path):
     # network entry among it), as the docs have the libraries merged.
     result = CliRunner().invoke(metacooler_cli, ["merge", metacool, str(library), "-o", merged, "-q"])
     assert result.exit_code == 0, result.output
+    assert "Hit" not in metacooler.MetaCooler(merged).contigs.columns
+    if normalization == "None":
+        once = mtn.stored_network(metacool).table
+        assert list(mtn.stored_network(merged).table.Hit) == [2 * hit for hit in once.Hit]
+        return
     with pytest.raises(mtmc.MetacoolError) as error:
         mtn.stored_network(merged)
     assert str(error.value) == (
-        f"The Hit column of {merged} is not the hits of its contacts for 3 contig(s): 'a', 'b', 'c'. Its contacts "
-        "changed since metator network stored the network (a merge of maps keeps the contigs table of the first): "
-        "run metator network on the map again."
+        f"{merged} lacks the weights metator_length of the length normalization of its network, which an edit of the "
+        "map dropped since metator network stored them: run metator network on the map again."
     )
 
 
 def test_map_whose_network_column_was_dropped(tmp_path):
-    """A map whose Hit column an edit dropped since metator network stored it is
+    """A map whose gc column an edit dropped since metator network stored it is
     refused, with the step to run again."""
     metacool = _stored_network(tmp_path)
-    metacooler.annotate(metacool, drop=["contigs.Hit"], inplace=True)
+    metacooler.annotate(metacool, drop=["contigs.gc"], inplace=True)
     message = (
-        f"{metacool} has no Hit column in its contigs table, which metator network stores (an edit of the map dropped "
-        "it since): run metator network on the map again."
+        f"{metacool} has no gc column in its contigs table, which metator network stores (an edit of the map dropped "
+        "it since, or an earlier metaTOR stored the network): run metator network on the map again."
     )
     for read in (mtn.stored_network, mtn.map_contig_table):
         with pytest.raises(mtmc.MetacoolError) as error:
@@ -589,12 +596,12 @@ def test_weights_of_a_contig_that_differ_between_its_bins(tmp_path):
 
 
 def test_contigs_table_with_text_in_a_network_column(tmp_path):
-    """A contigs table whose GC_content holds text, which metator network stores
-    numbers in, is refused."""
+    """A contigs table whose gc holds text, which metator network stores numbers
+    in, is refused."""
     metacool = _stored_network(tmp_path)
     with h5py.File(metacool, "r+") as group:
-        del group["contigs/GC_content"]
-        group["contigs/GC_content"] = np.array([b"high", b"low", b"low"])
+        del group["contigs/gc"]
+        group["contigs/gc"] = np.array([b"high", b"low", b"low"])
     for read in (mtn.map_contig_table, mtn.stored_network):
         with pytest.raises(mtmc.MetacoolError, match=r"holds a value that is not a number in a column that metator network"):
             read(metacool)
@@ -664,8 +671,9 @@ def test_map_of_float_counts(tmp_path):
 
 
 # The restriction sites and the coverage of the contigs, read from the
-# Restriction_site and Shotgun_coverage columns of a map where --enzyme and
-# --depth measure none (metator.network.contig_data_from_map).
+# n_restriction_sites and depth columns of a map where --enzyme and --depth
+# measure none, or from the Restriction_site and Shotgun_coverage columns of a
+# map of metaTOR 1.4.0 (metator.network.contig_data_from_map).
 
 NORMALIZATIONS = ["None", "abundance", "length", "RS", "empirical_hit", "theoritical_hit"]
 
@@ -679,14 +687,15 @@ def _synthetic(metagenome_files):
     }
 
 
-def _map_with_columns(path, data):
-    """The map of the pairs of a data set, with the Restriction_site and
-    Shotgun_coverage columns that metaTOR stored in the maps it built (see
+def _map_with_columns(path, data, legacy=False):
+    """The map of the pairs of a data set, with the n_restriction_sites and depth
+    columns that metaTOR stores in its maps, or the Restriction_site and
+    Shotgun_coverage columns of a map of metaTOR 1.4.0 (legacy; see
     tests.maps.store_assembly_columns): measured on the assembly with the
     enzyme and the depth file of the data set."""
     metacool = make_metacool(path, data["pairs"], data["assembly"])
     contig_data = mtn.create_contig_data(str(data["assembly"]), data["depth"], data["enzyme"])
-    store_assembly_columns(metacool, contig_data)
+    store_assembly_columns(metacool, contig_data, legacy=legacy)
     return metacool
 
 
@@ -709,13 +718,15 @@ def _sites_and_coverage(contig_data):
     return {name: (data["RS"], data["coverage"]) for name, data in contig_data.items()}
 
 
+@pytest.mark.parametrize("legacy", [False, True], ids=["map", "map of 1.4.0"])
 @pytest.mark.parametrize("normalization", NORMALIZATIONS)
-def test_network_from_the_columns_of_a_map(metagenome_files, normalization, tmp_path):
-    """A map that holds the restriction sites and the coverage of its contigs
-    gives, without --enzyme and --depth, the contig data and the network that
-    they give."""
+def test_network_from_the_columns_of_a_map(metagenome_files, normalization, legacy, tmp_path):
+    """A map that holds the restriction sites and the coverage of its contigs, as
+    metaTOR stores them or as metaTOR 1.4.0 stored them, gives, without
+    --enzyme and --depth, the contig data and the network that they give."""
     data = _synthetic(metagenome_files)
-    metacool = _map_with_columns(tmp_path / "columns.metacool", data)
+    metacool = _map_with_columns(tmp_path / "columns.metacool", data, legacy)
+    columns = ["Restriction_site", "Shotgun_coverage"] if legacy else ["n_restriction_sites", "depth"]
     names = [str(name) for name in metacooler.MetaCooler(str(metacool)).contigs["name"]]
     contacts = mtn.contig_contacts(str(metacool))
     hits = mtn.contig_hits(contacts, len(names))
@@ -725,7 +736,8 @@ def test_network_from_the_columns_of_a_map(metagenome_files, normalization, tmp_
             contig_data = mtn.create_contig_data(str(data["assembly"]), data["depth"], data["enzyme"])
         else:
             contig_data = mtn.create_contig_data(str(data["assembly"]))
-            assert mtn.contig_data_from_map(str(metacool), contig_data) == ["Restriction_site", "Shotgun_coverage"]
+            assert mtn.map_columns(str(metacool)) == ["n_restriction_sites", "depth"]
+            assert mtn.contig_data_from_map(str(metacool), contig_data) == columns
         tables[how] = mtn.contig_data_table(contig_data, names, hits)
     pd.testing.assert_frame_equal(tables["map"], tables["options"])
     assert (tables["map"].Restriction_site >= 1).all() and (tables["map"].Shotgun_coverage > 0).all()
@@ -735,19 +747,37 @@ def test_network_from_the_columns_of_a_map(metagenome_files, normalization, tmp_
 
 def test_columns_of_a_map_read(tmp_path, logged):
     """The values of the map, as create_contig_data measures them: an int of
-    restriction sites, a float of coverage (from a column of integers too),
-    whatever the order of the contigs in the map."""
+    restriction sites plus one, a float of coverage (from a column of integers
+    too), whatever the order of the contigs in the map."""
     metacool = _small_map(tmp_path, {"a": 100, "b": 200, "c": 300}, PAIRS)
-    _annotated(metacool, tmp_path, {"Restriction_site": {"c": 7, "a": 1, "b": 3},
-                                    "Shotgun_coverage": {"b": 2, "c": 0, "a": 12}})  # fmt: skip
+    _annotated(metacool, tmp_path, {"n_restriction_sites": {"c": 6, "a": 0, "b": 2},
+                                    "depth": {"b": 2, "c": 0, "a": 12}})  # fmt: skip
     contig_data = _contig_data(tmp_path, {"c": 300, "a": 100, "b": 200})
-    assert mtn.map_columns(str(metacool)) == ["Restriction_site", "Shotgun_coverage"]
-    assert mtn.contig_data_from_map(str(metacool), contig_data) == ["Restriction_site", "Shotgun_coverage"]
+    assert mtn.map_columns(str(metacool)) == ["n_restriction_sites", "depth"]
+    assert mtn.contig_data_from_map(str(metacool), contig_data) == ["n_restriction_sites", "depth"]
     assert _sites_and_coverage(contig_data) == {"c": (7, 0.0), "a": (1, 12.0), "b": (3, 2.0)}
     assert [(type(data["RS"]), type(data["coverage"])) for data in contig_data.values()] == [(int, float)] * 3
     assert logged() == [
+        ("INFO", f"The restriction sites of the contigs: the n_restriction_sites column of {metacool}."),
+        ("INFO", f"The shotgun coverage of the contigs: the depth column of {metacool}."),
+    ]
+
+
+def test_columns_of_a_map_of_metator_1_4_0(tmp_path, logged):
+    """The columns of a map of metaTOR 1.4.0, Restriction_site (the sites plus
+    one) and Shotgun_coverage, are read where the map lacks those of metaTOR
+    2.0, and only then."""
+    metacool = _small_map(tmp_path, {"a": 100, "b": 200, "c": 300}, PAIRS)
+    _annotated(metacool, tmp_path, {"Restriction_site": {"c": 7, "a": 1, "b": 3},
+                                    "Shotgun_coverage": {"b": 2, "c": 0, "a": 12},
+                                    "depth": {"b": 4, "c": 1, "a": 6}})  # fmt: skip
+    contig_data = _contig_data(tmp_path, {"c": 300, "a": 100, "b": 200})
+    assert mtn.map_columns(str(metacool)) == ["n_restriction_sites", "depth"]
+    assert mtn.contig_data_from_map(str(metacool), contig_data) == ["Restriction_site", "depth"]
+    assert _sites_and_coverage(contig_data) == {"c": (7, 1.0), "a": (1, 6.0), "b": (3, 4.0)}
+    assert logged() == [
         ("INFO", f"The restriction sites of the contigs: the Restriction_site column of {metacool}."),
-        ("INFO", f"The shotgun coverage of the contigs: the Shotgun_coverage column of {metacool}."),
+        ("INFO", f"The shotgun coverage of the contigs: the depth column of {metacool}."),
     ]
 
 
@@ -756,8 +786,8 @@ def test_options_replace_the_columns_of_a_map(tmp_path, logged):
     they measure on the assembly, and a warning counts the contigs whose value
     in the map is another."""
     metacool = _small_map(tmp_path, {"a": 100, "b": 200, "c": 300}, PAIRS)
-    _annotated(metacool, tmp_path, {"Restriction_site": {"a": 1, "b": 3, "c": 7},
-                                    "Shotgun_coverage": {"a": 12.5, "b": 2.0, "c": 0.0}})  # fmt: skip
+    _annotated(metacool, tmp_path, {"n_restriction_sites": {"a": 0, "b": 2, "c": 6},
+                                    "depth": {"a": 12.5, "b": 2.0, "c": 0.0}})  # fmt: skip
     contig_data = _contig_data(tmp_path, {"a": 100, "b": 200, "c": 300})
     measured = {"a": (1, 12.5), "b": (2, 2.0), "c": (5, 0.0)}
     for name, (sites, coverage) in measured.items():
@@ -767,8 +797,8 @@ def test_options_replace_the_columns_of_a_map(tmp_path, logged):
     assert logged() == [
         (
             "WARNING",
-            f"--enzyme replaces the Restriction_site column of {metacool}: 2 contig(s) have other restriction sites "
-            "in it: 'b', 'c'.",
+            f"--enzyme replaces the n_restriction_sites column of {metacool}: 2 contig(s) have other restriction "
+            "sites in it: 'b', 'c'.",
         )
     ]
 
@@ -776,15 +806,27 @@ def test_options_replace_the_columns_of_a_map(tmp_path, logged):
 @pytest.mark.parametrize(
     "column, values, lacking",
     [
-        ("Restriction_site", {"a": 1, "b": 3}, "'c'"),
+        ("n_restriction_sites", {"a": 0, "b": 2}, "'c'"),
+        ("n_restriction_sites", {"a": 0, "b": -1, "c": 6}, "'b'"),
+        ("n_restriction_sites", {"a": 0, "b": 2.5, "c": -1}, "'b', 'c'"),
+        ("n_restriction_sites", {"a": "many", "b": 2, "c": 7}, "'a'"),
         ("Restriction_site", {"a": 1, "b": 0, "c": 7}, "'b'"),
-        ("Restriction_site", {"a": 1, "b": 2.5, "c": -1}, "'b', 'c'"),
-        ("Restriction_site", {"a": "many", "b": 2, "c": 7}, "'a'"),
+        ("depth", {"a": 1.5, "b": -0.5, "c": 7}, "'b'"),
+        ("depth", {"a": 1.5, "b": "nan", "c": "inf"}, "'b', 'c'"),
+        ("depth", {"a": 1.5, "c": 2}, "'b'"),
         ("Shotgun_coverage", {"a": 1.5, "b": -0.5, "c": 7}, "'b'"),
-        ("Shotgun_coverage", {"a": 1.5, "b": "nan", "c": "inf"}, "'b', 'c'"),
-        ("Shotgun_coverage", {"a": 1.5, "c": 2}, "'b'"),
     ],
-    ids=["missing", "zero sites", "not an integer", "text", "negative", "not finite", "missing coverage"],
+    ids=[
+        "missing",
+        "negative sites",
+        "not an integer",
+        "text",
+        "zero sites plus one (1.4.0)",
+        "negative",
+        "not finite",
+        "missing coverage",
+        "negative (1.4.0)",
+    ],
 )
 def test_columns_of_a_map_that_lack_contigs(column, values, lacking, tmp_path, logged):
     """A column that does not give every contig of the assembly a value (as
@@ -796,7 +838,9 @@ def test_columns_of_a_map_that_lack_contigs(column, values, lacking, tmp_path, l
     assert mtn.contig_data_from_map(str(metacool), contig_data) == []
     assert set(_sites_and_coverage(contig_data).values()) == {("-", "-")}
     what, option, valid = {
+        "n_restriction_sites": ("restriction sites", "--enzyme", "an integer of at least 0"),
         "Restriction_site": ("restriction sites", "--enzyme", "an integer of at least 1"),
+        "depth": ("shotgun coverage", "--depth", "a number of at least 0"),
         "Shotgun_coverage": ("shotgun coverage", "--depth", "a number of at least 0"),
     }[column]
     count = lacking.count("'") // 2
@@ -813,7 +857,7 @@ def test_columns_of_a_map_lacking_contigs_of_the_assembly(tmp_path, logged):
     """A map that lacks contigs of the assembly (a map made with a contig filter)
     cannot give them a value: its columns are not read."""
     metacool = _small_map(tmp_path, {"a": 100, "b": 200, "c": 300}, PAIRS)
-    _annotated(metacool, tmp_path, {"Restriction_site": {"a": 1, "b": 3, "c": 7}})
+    _annotated(metacool, tmp_path, {"n_restriction_sites": {"a": 0, "b": 2, "c": 6}})
     contig_data = _contig_data(tmp_path, {"z": 8, "a": 100, "b": 200, "c": 300})
     assert mtn.contig_data_from_map(str(metacool), contig_data) == []
     assert contig_data["a"]["RS"] == "-"
@@ -822,9 +866,9 @@ def test_columns_of_a_map_lacking_contigs_of_the_assembly(tmp_path, logged):
 
 
 def test_columns_of_a_map_without_values(tmp_path, logged):
-    """A column of ``-``, as metaTOR writes what it did not measure (a map made
-    from contig_data_final.txt, metacooler create pairs --contigs-format
-    metator), is as no column: no warning."""
+    """A column of ``-``, as metaTOR writes what it did not measure in its contig
+    data tables (a map made from contig_data_final.txt, metacooler create pairs
+    --contigs-format metator), is as no column: no warning."""
     metacool = _small_map(tmp_path, {"a": 100, "b": 200, "c": 300}, PAIRS)
     _annotated(metacool, tmp_path, {"Restriction_site": dict.fromkeys("abc", "-"),
                                     "Shotgun_coverage": dict.fromkeys("abc", "-")})  # fmt: skip
@@ -846,26 +890,26 @@ def test_columns_of_a_map_without_them(tmp_path, logged):
 
 def test_columns_of_an_mmetacool_entry(tmp_path):
     metacool = _small_map(tmp_path, {"a": 100, "b": 200, "c": 300}, PAIRS)
-    _annotated(metacool, tmp_path, {"Restriction_site": {"a": 1, "b": 3, "c": 7}})
+    _annotated(metacool, tmp_path, {"n_restriction_sites": {"a": 0, "b": 2, "c": 6}})
     collection = tmp_path / "maps.mmetacool"
     metacooler.create_mmetacool(collection, {"lib1": metacool})
     contig_data = _contig_data(tmp_path, {"a": 100, "b": 200, "c": 300})
     uri = f"{collection}::entries/lib1"
-    assert mtn.map_columns(uri) == ["Restriction_site"]
-    assert mtn.contig_data_from_map(uri, contig_data) == ["Restriction_site"]
+    assert mtn.map_columns(uri) == ["n_restriction_sites"]
+    assert mtn.contig_data_from_map(uri, contig_data) == ["n_restriction_sites"]
     assert [data["RS"] for data in contig_data.values()] == [1, 3, 7]
 
 
 def test_columns_of_a_map_with_a_contig_of_no_length(tmp_path, logged):
     """A contig of no length, which no map holds (metacooler leaves it out), does
     not keep the columns of the map from being read: it gets what the options
-    would give it: no site, so a Restriction_site of 1, and a coverage of 0."""
+    would give it: no site, so an RS of 1, and a coverage of 0."""
     metacool = _small_map(tmp_path, {"a": 100, "b": 200, "c": 300}, PAIRS)
-    _annotated(metacool, tmp_path, {"Restriction_site": {"a": 1, "b": 3, "c": 7},
-                                    "Shotgun_coverage": {"a": 1.5, "b": 2.0, "c": 0.5}})  # fmt: skip
+    _annotated(metacool, tmp_path, {"n_restriction_sites": {"a": 0, "b": 2, "c": 6},
+                                    "depth": {"a": 1.5, "b": 2.0, "c": 0.5}})  # fmt: skip
     contig_data = _contig_data(tmp_path, {"a": 100, "e": 0, "b": 200, "c": 300})
     assert contig_data["e"]["length"] == 0
-    assert mtn.contig_data_from_map(str(metacool), contig_data) == ["Restriction_site", "Shotgun_coverage"]
+    assert mtn.contig_data_from_map(str(metacool), contig_data) == ["n_restriction_sites", "depth"]
     assert _sites_and_coverage(contig_data) == {"a": (1, 1.5), "e": (1, 0.0), "b": (3, 2.0), "c": (7, 0.5)}
     assert [level for level, message in logged()] == ["INFO", "INFO"]
 
@@ -875,7 +919,7 @@ def test_columns_of_a_map_of_other_contigs(tmp_path, logged):
     before its columns are read: no warning about them (it named the contigs
     that its columns lacked, and only the network step said why)."""
     metacool = _small_map(tmp_path, {"a": 100, "b": 200, "c": 300}, PAIRS)
-    _annotated(metacool, tmp_path, {"Restriction_site": {"a": 1, "b": 3, "c": 7}})
+    _annotated(metacool, tmp_path, {"n_restriction_sites": {"a": 0, "b": 2, "c": 6}})
     contig_data = _contig_data(tmp_path, {"a": 100, "b": 200, "x": 300})
     with pytest.raises(mtmc.MetacoolError, match="is not a contact map of the contigs of the assembly: 1 of its contig"):
         mtn.contig_data_from_map(str(metacool), contig_data)

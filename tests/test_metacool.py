@@ -62,9 +62,11 @@ def _bin_names(metagenome):
     return {contig.name: names.get(contig.molecule, "ND") for contig in metagenome.contigs}
 
 
-# The contig columns of the map: those of contig_data_final.txt, as
-# write_contig_data writes it, but Restriction_site, which is - everywhere.
-CONTIG_COLUMNS = ["GC_content", "Hit", "Shotgun_coverage"]
+# The contig columns of the map: those that store the columns of
+# contig_data_final.txt, as write_contig_data writes it (see
+# metator.metacool.TABLE_COLUMNS), but n_restriction_sites, as Restriction_site
+# is - everywhere; never the hits (Hit), which the contacts give.
+CONTIG_COLUMNS = ["gc", "depth"]
 
 
 def write_contig_data(metagenome, path, final_bin=None):
@@ -102,9 +104,10 @@ def without_qc(columns):
 
 
 def assert_contig_columns(path, contig_data, columns=CONTIG_COLUMNS):
-    """The contigs table of the map (cooler's chroms) holds these columns of the
-    contig data, with their values and types, and no other: no bin, no pandas
-    index."""
+    """The contigs table of the map (cooler's chroms) holds these columns, with
+    the values and types of those of the contig data that they store (see
+    metator.metacool.TABLE_COLUMNS and map_values), and no other: no bin, no
+    pandas index, no hits."""
     contigs = metacooler.MetaCooler(str(path)).contigs
     assert without_qc(contigs.columns) == ["name", "length", "genome_id", *columns]
     has_qc = "qc" in cooler.Cooler(str(path)).info["metadata"]
@@ -113,9 +116,10 @@ def assert_contig_columns(path, contig_data, columns=CONTIG_COLUMNS):
     assert list(chroms.columns) == list(contigs.columns)
     table = pd.read_csv(contig_data, sep="\t", index_col="Name").loc[contigs.name]
     for column in columns:
-        assert contigs[column].dtype == table[column].dtype, column
-        assert contigs[column].tolist() == table[column].tolist(), column
-        assert chroms[column].tolist() == table[column].tolist(), column
+        values = mtmc.map_values(column, table[mtmc.TABLE_COLUMNS[column]])
+        assert contigs[column].dtype == values.dtype, column
+        assert contigs[column].tolist() == values.tolist(), column
+        assert chroms[column].tolist() == values.tolist(), column
 
 
 def write_bin_summary(metagenome, path):
@@ -611,7 +615,7 @@ def test_map_of_no_bin_from_a_map(source, metagenome, binning, tmp_path, logged)
     metacooler.validate(str(out), full=True)
     mc = metacooler.MetaCooler(str(out))
     assert list(mc.genomes.name) == ["__unbinned__"]
-    assert list(genomes_without_qc(out).columns) == ["name", "length", "n_contigs", "n_bins"]
+    assert list(genomes_without_qc(out).columns) == ["name", "length", "n_contigs", "n_bins", "fingerprint"]
     assert set(assignment(out).values()) == {"__unbinned__"} and len(mc.contigs) == len(metagenome.contigs)
     assert_contig_columns(out, contig_data)
     assert contig_contacts(out) == contig_contacts(metacool)
@@ -636,7 +640,7 @@ def test_map_of_the_bins_without_a_bin_summary(metagenome, binning, tmp_path, lo
 
     metacooler.validate(str(out), full=True)
     assert assignment(out) == {name: (bin_name if bin_name != "ND" else "__unbinned__") for name, bin_name in final_bin.items()}
-    assert list(genomes_without_qc(out).columns) == ["name", "length", "n_contigs", "n_bins"]
+    assert list(genomes_without_qc(out).columns) == ["name", "length", "n_contigs", "n_bins", "fingerprint"]
     assert_contig_columns(out, contig_data)
     assert [message for level, message in logged() if level == "WARNING"] == []
     assert set(tmp_path.iterdir()) - before == {out}
@@ -1159,7 +1163,7 @@ def test_map_of_the_bins_from_the_map_of_the_contigs(final, metagenome, metageno
     for table in ["bins", "pixels"]:
         pd.testing.assert_frame_equal(getattr(clr, table)()[:], getattr(ref, table)()[:])
     chroms, ref_chroms = clr.chroms()[:], ref.chroms()[:]
-    columns = ["GC_content", "Hit", "Shotgun_coverage", "Restriction_site"]
+    columns = ["gc", "depth", "n_restriction_sites"]
     assert list(ref_chroms.columns) == ["name", "length", "genome_id", *QC_CONTIG_COLUMNS, *columns]
     pd.testing.assert_frame_equal(chroms, ref_chroms)
     pd.testing.assert_frame_equal(metacooler.MetaCooler(str(outfile)).genomes, metacooler.MetaCooler(str(expected)).genomes)
@@ -1177,8 +1181,8 @@ def test_map_of_the_bins_from_the_map_of_the_contigs(final, metagenome, metageno
     # contig data added again, last.
     assert [entry["source"] for entry in metadata["reassign"]] == [str(outfile)]
     assert [(entry["added"], entry["dropped"]) for entry in metadata["annotate"]] == [
-        (["contigs.GC_content", "contigs.Shotgun_coverage", "contigs.Restriction_site"], []),
-        ([], ["contigs.GC_content", "contigs.Shotgun_coverage", "contigs.Restriction_site"]),
+        ([f"contigs.{column}" for column in columns], []),
+        ([], [f"contigs.{column}" for column in columns]),
         ([f"contigs.{column}" for column in columns], []),
     ]
     assert sorted(path.name for path in out.iterdir()) == ["cluster_summary.txt", "contig_data_final.txt", "metator.metacool"]
@@ -1388,7 +1392,7 @@ def test_map_of_the_bins_stores_the_normalization_of_the_network(normalization, 
     attrs = row["attrs"]
     assert (row["name"], row["method"], attrs["mode"], attrs["metator_version"]) == (name, "metator", normalization, __version__)
     columns = [f"contigs/{column}" for column in mtmc.NORMALIZATION_COLUMNS[normalization]]
-    assert attrs["depends_on"] == (["pixels"] if "contigs/Hit" in columns else []) + columns
+    assert attrs["depends_on"] == (["pixels"] if normalization in mtmc.HIT_NORMALIZATIONS else []) + columns
     expected = {
         pair: normalize_pair(contig_data, pair, count, normalization)
         for pair, count in contig_contacts(outfile).items()
@@ -1472,10 +1476,8 @@ def test_store_normalization_hands_its_weights_to_metacooler(metagenome, metagen
     version of metacooler: the weights of normalization_weights from the
     columns of the map, on each bin of the contig, and what they depend on."""
     outfile, _, contig_data = _contig_map_and_final_tables(metagenome, metagenome_inputs, tmp_path)
-    # The map of the contigs has no Hit column: add the hits of the run.
-    hits = pd.DataFrame({"Name": list(contig_data), "Hit": [data["hit"] for data in contig_data.values()]})
-    hits.to_csv(tmp_path / "hits.tsv", sep="\t", index=False)
-    metacooler.annotate(str(outfile), contigs_table=str(tmp_path / "hits.tsv"), contigs_table_format="Name", inplace=True)
+    # The hits of the contigs are not a column of the map: counted on its
+    # contacts, as the network step counts them.
     stored = {}
 
     def store_weights(uri, name, weights, **kwargs):
@@ -1493,7 +1495,7 @@ def test_store_normalization_hands_its_weights_to_metacooler(metagenome, metagen
         "uri": str(outfile),
         "name": "metator_length",
         "method": "metator",
-        "depends_on": ["pixels", "contigs/Hit"],
+        "depends_on": ["pixels"],
         "parameters": {"mode": "length", "metator_version": __version__},
         "force": True,
         # The map the weights were computed from: metacooler refuses them if
@@ -1504,8 +1506,8 @@ def test_store_normalization_hands_its_weights_to_metacooler(metagenome, metagen
     for normalization in ["None", "bogus"]:
         with pytest.raises(mtmc.MetacoolError, match=f"No weights for the normalization '{normalization}'"):
             mtmc.store_normalization(str(outfile), normalization)
-    metacooler.annotate(str(outfile), drop=["contigs.Shotgun_coverage", "contigs.Restriction_site"], inplace=True)
-    with pytest.raises(mtmc.MetacoolError, match="reads the Shotgun_coverage and Restriction_site column"):
+    metacooler.annotate(str(outfile), drop=["contigs.depth", "contigs.n_restriction_sites"], inplace=True)
+    with pytest.raises(mtmc.MetacoolError, match="reads the depth and n_restriction_sites column"):
         mtmc.store_normalization(str(outfile), "theoritical_hit")
 
 

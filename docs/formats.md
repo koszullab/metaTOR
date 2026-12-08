@@ -87,7 +87,7 @@ metacooler:
 
 - `network` and `pipeline` without `--enzyme` take them, joined by commas, as
   if they were given with it: they count their restriction sites on the
-  assembly, in place of the map's `Restriction_site` column, which `RS` and
+  assembly, in place of the map's `n_restriction_sites` column, which `RS` and
   `theoritical_hit` need. The run records them as its `enzyme` (the
   parameters of the `network` metadata entry, the `enzyme` of the report),
   and its log says where they come from:
@@ -103,7 +103,7 @@ metacooler:
 A map of chunks (`hicstuff pipeline -e 5000`, or reads that showed no
 enzyme), of MNase or DNase, of hicstuff 4.1.0 or earlier, that metacooler
 makes, or that metaTOR makes from pairs or BAM files without `--enzyme`, has
-no such key: a run from it reads the `Restriction_site` column, as before.
+no such key: a run from it reads the map's `n_restriction_sites` column.
 The maps that metaTOR writes from a map keep the key (the map of the
 clusters, the map of the scaffolds), so `metator scaffolds` finds the enzymes
 in the map of the clusters too.
@@ -125,10 +125,10 @@ keeps it), with `contig_data_partition.txt`, the table of the partition.
 | `ID` | network | The ID of the contig, from 1: its position in the map as the run read it, and its node in the network. `validation` and `pipeline` regroup the map, so join a table to another map's network by name (`metator.network.relabel_network`), not by ID. Validation tables only: `metator dump` leaves it out |
 | `Name` | network | Its name |
 | `Size` | network | Its length, in bp |
-| `GC_content` | network | Its GC content, in percent |
-| `Hit` | network | Its hits: the ends of the contacts of the map that lie on it (a contact within the contig counts twice) |
-| `Shotgun_coverage` | network | Its coverage, from the depth file or the map's `Shotgun_coverage` column (when it gives every contig a value); `-` otherwise |
-| `Restriction_site` | network | Its number of restriction sites plus one, from `--enzyme` (or [the enzymes of the library](#the-enzymes-of-the-library) that the metadata of the map gives) or the map's `Restriction_site` column (when it gives every contig a value); `-` otherwise |
+| `GC_content` | network | Its GC content, in percent: the map's `gc` column |
+| `Hit` | network | Its hits: the ends of the contacts of the map that lie on it (a contact within the contig counts twice), counted on the contacts of the map, which stores no hits |
+| `Shotgun_coverage` | network | Its coverage, from the depth file or the map's `depth` column (when it gives every contig a value); `-` otherwise |
+| `Restriction_site` | network | Its number of restriction sites plus one, from `--enzyme` (or [the enzymes of the library](#the-enzymes-of-the-library) that the metadata of the map gives) or the map's `n_restriction_sites` column, the sites themselves (when it gives every contig a value); `-` otherwise |
 | `Core_cluster_ID`, `Core_cluster_contigs`, `Core_cluster_size` | partition | Its core cluster: ID, number of contigs and size in bp |
 | `Overlapping_cluster_ID`, `Overlapping_cluster_contigs`, `Overlapping_cluster_size` | partition | Its overlapping cluster, likewise |
 | `Recursive_cluster_ID`, `Recursive_cluster_contigs`, `Recursive_cluster_size` | validation | Its recursive cluster, likewise; `00000`, `-`, `-` when its cluster was not partitioned again |
@@ -153,7 +153,28 @@ keeps it), with `contig_data_partition.txt`, the table of the partition.
 ## The network
 
 `metator network` stores the network in the map (see
-[Building the network](guides/network.md#building-the-network)).
+[Building the network](guides/network.md#building-the-network)): what it
+measured on each contig, in the contigs table, and the weights of its
+normalization, in the bins table.
+
+| Column of the contigs table | What it holds |
+|---|---|
+| `gc` | Its GC content, in percent |
+| `depth` | Its coverage, from the depth file or the map's own column (a run without either has none) |
+| `n_restriction_sites` | Its number of restriction sites, from `--enzyme`, [the enzymes of the library](#the-enzymes-of-the-library) or the map's own column (a run without any has none) |
+
+The map stores no hits: each step counts them on the contacts of the map
+when it needs them, so they follow the map through any edit. The
+normalizations that read them (`empirical_hit`, `length`, `RS`) record that
+their weights depend on the contacts (`pixels`), and those that read a
+column of the contigs table depend on it too: metacooler drops the weights
+when an edit changes what they were computed from. A map that metaTOR 1.4.0
+wrote stores the contig data under the names of the tables
+(`GC_content`, `Hit`, `Shotgun_coverage`, `Restriction_site`): a run reads
+its `Shotgun_coverage` and `Restriction_site` columns in place of `depth`
+and `n_restriction_sites`, and `metator network` replaces all four with
+those above.
+
 [`metator dump`](cli.md#dump) writes it as `network.txt`, without a header,
 one line per pair of contigs in contact, in map order (each contig, then the
 contigs after it):
@@ -557,8 +578,9 @@ as it reads the map. A run that scaffolds no MAG writes none.
   holds its middle, as refine counts the contacts of the contigs. Either way,
   it holds every pair, or every contact of the map.
 - **Its genomes**: those of the map, in their order, with the columns of
-  their table (but those that metacooler computes: the size of each genome
-  and the contact quality, `qc_*`), those of `scaffolds.txt` for each MAG, and
+  their table (but those that metacooler computes: the size of each genome,
+  the fingerprint of its contigs and the contact quality, `qc_*`), those of
+  `scaffolds.txt` for each MAG, and
   their [dendrograms](#dendrograms), computed anew, when the map has some.
 
 Its contigs table has, for each sequence:
@@ -567,8 +589,11 @@ Its contigs table has, for each sequence:
 |---|---|
 | `assembly_contigs` | The contigs of the assembly in it |
 | `circular` | `1` for a scaffold that refine closed into a circle, else `0` |
-| `GC_content`, `Shotgun_coverage` | Those of its contigs (where the map has them), their mean weighted by their length; missing when none of them has one |
-| `Hit`, `Restriction_site` | Those of its contigs (where the map has them), summed; a contig in two pieces shares its own between them by their length |
+| `gc`, `depth` | Those of its contigs (where the map has them), their mean weighted by their length; missing when none of them has one |
+| `n_restriction_sites` | Those of its contigs (where the map has them), summed and rounded; a contig in two pieces shares its own between them by their length |
+
+Its hits, as those of any map, are counted on its contacts (see
+[The network](#the-network)).
 
 Its genomes table has, for each MAG, these columns of `scaffolds.txt`, empty
 for the other genomes:

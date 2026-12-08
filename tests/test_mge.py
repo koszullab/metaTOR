@@ -197,10 +197,10 @@ def clusters_map(metagenome, metagenome_files, tmp_path_factory):
     from its pairs, one bin per contig, as metator validation writes it: one
     genome per genome of the community, its final clusters, the MGE contigs in
     none; the contact statistics of its reads (the QC block, from the pairs, at
-    1001 bp); the network that metator network stores (GC_content, Hit, the
-    weights of empirical_hit); and the clustering rounds of the run,
-    overlapping and final (with columns of text, decimals, whole numbers and
-    booleans)."""
+    1001 bp); the network that metator network stores (the gc, depth and
+    n_restriction_sites columns, the weights of empirical_hit); and the
+    clustering rounds of the run, overlapping and final (with columns of text,
+    decimals, whole numbers and booleans)."""
     return _clusters_map(metagenome, metagenome_files, tmp_path_factory.mktemp("clusters_map"))
 
 
@@ -237,8 +237,12 @@ def hosted_run(hosted_map, metagenome_inputs, tmp_path):
 
 
 def test_mge_binning(metagenome, clusters_map):
-    """The two contigs of the phage form one MGE cluster, the plasmid another."""
+    """The two contigs of the phage form one MGE cluster, the plasmid another;
+    each with its length, its GC content (the mean of its contigs, by their
+    length) and its hits (counted on the contacts of the map)."""
     import metacooler
+
+    import metator.network as mtn
 
     metacool, _ = clusters_map
     summary, bins = mtm.mge_binning(str(metacool), _mge_contigs(metagenome))
@@ -246,14 +250,15 @@ def test_mge_binning(metagenome, clusters_map):
     assert found == {frozenset(c.name for c in mge.contigs) for mge in metagenome.mges}
     assert list(summary.BinName) == [f"MetaTOR_MGE_{key:05d}" for key in bins]
     contigs = metacooler.MetaCooler(str(metacool)).contigs.set_index("name")
+    hits = pd.Series(mtn.contig_hits(mtn.contig_contacts(str(metacool)), len(contigs)), index=contigs.index)
     assert list(summary.columns) == ["BinName", "BinLength", "GC", "Hit", "BinningScore", "ContigsNumber", "Contigs"]
     for row in summary.to_dict("records"):
         members = str(row["Contigs"]).split(",")
         expected = [str(c) for c in bins[int(str(row["BinName"])[-5:])]["Contigs"]]
         assert members == sorted(members, key=lambda name: (-contigs.loc[name, "length"], name)) == expected
         assert row["BinLength"] == contigs.loc[members, "length"].sum() and row["ContigsNumber"] == len(members)
-        assert row["Hit"] == contigs.loc[members, "Hit"].sum()
-        weighted = (contigs.loc[members, "GC_content"] * contigs.loc[members, "length"]).sum()
+        assert row["Hit"] == hits[members].sum()
+        weighted = (contigs.loc[members, "gc"] * contigs.loc[members, "length"]).sum()
         assert row["GC"] == pytest.approx(weighted / row["BinLength"])
     assert summary.BinningScore.notna().sum() == 1  # only the phage was associated
     assert summary.BinningScore.max() > 0.8
@@ -598,7 +603,7 @@ def test_mge_stores_its_clusters_in_the_map(output, mge_run, tmp_path, monkeypat
     assert entry["command"] == f"metator mge {' '.join([str(source), *args, *map(str, options)])}"
     assert entry["parameters"]["map"] == str(source) and entry["parameters"]["threshold_bin"] == 0.8
     run = mc.metadata["metator"]["mge"]
-    read = {"contigs": ["GC_content", "Hit", "qc_intra_contig_long"], "metadata": ["qc"]}
+    read = {"contigs": ["gc", "qc_intra_contig_long"], "metadata": ["qc"]}
     assert run == {key: entry[key] for key in ["version", "command", "parameters"]} | {"read": read} and entry["read"] == read
     _check_binning_rounds(held, mc)
     assert _outside_clusters(written, "mge") == before
@@ -844,7 +849,7 @@ def _cannot_cluster(metacool, case):
     elif case == "contact statistics at 10 kb":
         _edit_metadata(metacool, lambda metadata: metadata["qc"].update(distance_threshold=10_000))
     elif case == "a map without the network":
-        metacooler.annotate(str(metacool), drop=["contigs.Hit"], inplace=True)
+        metacooler.annotate(str(metacool), drop=["contigs.gc"], inplace=True)
 
 
 # How to make a map that mge reads, as its refusals say.
@@ -919,7 +924,7 @@ MGE_MAP_ERRORS = {
     ),
     "a map without the network": (
         ["{map}"],
-        "{map} lacks the Hit column(s) of its contigs table that metator network stores: run metator network on the "
+        "{map} lacks the gc column(s) of its contigs table that metator network stores: run metator network on the "
         "map first (or pipeline), or give the map that such a run wrote in its output directory (network, pipeline "
         "or validation).",
     ),
@@ -1149,10 +1154,12 @@ def _assignment(mc):
 def _values(mc):
     """The values of the genomes of the map mc, indexed by their names: its
     genomes table without the columns that metacooler computes (their
-    length, contigs, bins and contacts)."""
+    length, contigs, bins, the fingerprint of their contigs, and their
+    contacts)."""
+    from metacooler.schema import reserved_columns
+
     genomes = mc.genomes.set_index(mc.genomes["name"].astype(str).rename(None))
-    computed = [column for column in genomes.columns if column in ("name", "length", "n_contigs", "n_bins")]
-    return genomes.drop(columns=computed + [column for column in genomes.columns if column.startswith("qc_")])
+    return genomes.drop(columns=[column for column in genomes.columns if column in reserved_columns("genomes")])
 
 
 def _with_mge_genomes(assignment, summary):

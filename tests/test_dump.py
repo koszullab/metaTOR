@@ -254,7 +254,9 @@ def test_dump_follows_clusters_edited_after_the_run(copied, run, tmp_path):
     reassign) is dumped as its genomes are: the moved contig in its new
     cluster in contig_data_final.txt and binning.txt, every other column as
     the run wrote it; the summary is the run's, the values that the genomes
-    table carried over."""
+    table carried over, but for the two clusters whose contigs changed, whose
+    values metacooler reassign emptied: computed from their old contigs, they
+    no longer describe them."""
     genomes = _genomes(metacooler.MetaCooler(str(copied)))
     binned = sorted(name for name, genome in genomes.items() if genome != "__unbinned__")
     moved = next(name for name in binned if list(genomes.values()).count(genomes[name]) > 1)
@@ -264,7 +266,11 @@ def test_dump_follows_clusters_edited_after_the_run(copied, run, tmp_path):
     metacooler.reassign(str(copied), assignment, inplace=True)
     mtd.dump(str(copied), str(tmp_path / "out"))
     kept = run["kept"]
-    assert (tmp_path / "out" / "cluster_summary.txt").read_bytes() == (kept / "cluster_summary.txt").read_bytes()
+    summary, written = _summary(tmp_path / "out" / "cluster_summary.txt"), _summary(kept / "cluster_summary.txt")
+    changed = sorted({genomes[moved], other})
+    assert (list(summary.index), list(summary.columns)) == (list(written.index), list(written.columns))
+    pd.testing.assert_frame_equal(summary.drop(index=changed), written.drop(index=changed))
+    assert (summary.loc[changed] == "").all().all()
     assert _binning(tmp_path / "out" / "binning.txt") == assignment
     dumped = _table(tmp_path / "out" / "contig_data_final.txt").set_index("Name")
     expected = _table(kept / "contig_data_final.txt").set_index("Name")[list(dumped.columns)].loc[dumped.index]
@@ -410,8 +416,8 @@ def test_dump_refuses_a_map_replaced_as_it_reads_its_contacts(copied, run, tmp_p
     metacooler.reassign(str(other), {name: f"bin_{i % 3}" for i, name in enumerate(names)}, inplace=True)
     map_contig_table = mtn.map_contig_table
 
-    def then_replaced(metacool, mc=None):
-        table = map_contig_table(metacool, mc)
+    def then_replaced(metacool, mc=None, contacts=None):
+        table = map_contig_table(metacool, mc, contacts)
         os.replace(other, copied)
         return table
 

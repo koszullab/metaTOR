@@ -343,22 +343,14 @@ def stored_hosts(metacool, mc):
     Returns
     -------
     Hosts, or None
-        None for a map without hosts (see metator.metacool.holds_hosts).
-
-    Raises
-    ------
-    metator.metacool.MetacoolError
-        If the link set no longer matches the map: a program that does not
-        know the link sets of metacooler moved the MGE clusters or the genomes
-        that it links since (metacooler says what to do)."""
-    from metacooler.schema import MetaCoolerFormatError
-
+        None for a map without hosts (see metator.metacool.holds_hosts): a
+        link set that no longer matches the map, which a program that does not
+        know the link sets of metacooler kept as it was while it moved the MGE
+        clusters or the genomes that it links, is one that metacooler does not
+        show, and says so."""
     if not mtmc.holds_hosts(mc):
         return None
-    try:
-        links = mc.links(mtmc.HOST_LINKS)
-    except MetaCoolerFormatError as error:
-        raise mtmc.MetacoolError(f"Cannot read the hosts of the MGE clusters of {metacool}: {error}") from error
+    links = mc.links(mtmc.HOST_LINKS)
     parameters = mc.link_sets[mtmc.HOST_LINKS]["parameters"]
     mges, mags = map_units(mc)
     pairs = _ordered(links.rename(columns={"source": "mge", "target": "mag"}), mges, mags)

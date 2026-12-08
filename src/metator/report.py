@@ -398,10 +398,14 @@ def collect(metacool, mc, layout, stored):
     total = int(lengths.sum())
     n50, l50 = _n50(lengths)
     n90 = int(np.sort(lengths)[::-1][np.argmax(np.cumsum(np.sort(lengths)[::-1]) >= 0.9 * total)]) if total else 0
-    gc = pd.to_numeric(contigs["GC_content"], errors="coerce").to_numpy() if "GC_content" in contigs else None
-    coverage = pd.to_numeric(contigs["Shotgun_coverage"], errors="coerce").to_numpy() if "Shotgun_coverage" in contigs else None
+    # What metator network measured on each contig, in the order of the map, as
+    # the contig data of the network holds it (see
+    # metator.network.map_contig_table): the shotgun coverage is - (NaN) where
+    # the run had none.
+    gc = pd.to_numeric(stored.table["GC_content"], errors="coerce").to_numpy()
+    coverage = pd.to_numeric(stored.table["Shotgun_coverage"], errors="coerce").to_numpy()
     gc_pct = None
-    if gc is not None and (~np.isnan(gc)).any():
+    if (~np.isnan(gc)).any():
         known = ~np.isnan(gc)
         gc_pct = float(np.average(gc[known], weights=lengths[known]))
     report.sections["contigs"] = {
@@ -413,7 +417,7 @@ def collect(metacool, mc, layout, stored):
         "contig_max_bp": int(lengths.max()) if len(lengths) else 0,
         "contig_median_bp": float(np.median(lengths)) if len(lengths) else None,
         "gc_pct": gc_pct,
-        "coverage_median": float(np.nanmedian(coverage)) if coverage is not None and (~np.isnan(coverage)).any() else None,
+        "coverage_median": float(np.nanmedian(coverage)) if (~np.isnan(coverage)).any() else None,
         "in_final_clusters_contigs": int(in_final.sum()),
         "in_final_clusters_bp": int(lengths[in_final].sum()),
         "in_final_clusters_pct": _percent(int(lengths[in_final].sum()), total),
@@ -662,10 +666,11 @@ def _plot_data(report, names, lengths, genome_of, mags, mge_of, gc, coverage, co
     the MAGs, summed over the network of the map (at most MAX_HEATMAP_MAGS)."""
     category = np.where(np.isin(genome_of, mags), "MAG", np.where(genome_of == mtmc.UNBINNED_GENOME, "unbinned", "MGE"))
     category = np.where([name in mge_of for name in names], "MGE", category)
-    if coverage is not None and (~np.isnan(coverage)).any():
+    if (~np.isnan(coverage)).any():
         depth, depth_label = coverage, "Shotgun coverage"
     else:
-        hits = pd.to_numeric(contigs["Hit"], errors="coerce").to_numpy() if "Hit" in contigs else np.full(len(names), np.nan)
+        # Counted on the contacts of the map (see metator.network.contig_hits).
+        hits = stored.table["Hit"].to_numpy(dtype=float)
         depth, depth_label = 1000 * hits / np.maximum(lengths, 1), "Hi-C hits per kb"
     shown = np.argsort(np.where(category == "unbinned", 1, 0) * 10**15 - lengths, kind="stable")[:MAX_PLOTTED_CONTIGS]
     plotted = {
@@ -673,7 +678,7 @@ def _plot_data(report, names, lengths, genome_of, mags, mge_of, gc, coverage, co
         "length": lengths[shown].tolist(),
         "genome": genome_of[shown].tolist(),
         "category": category[shown].tolist(),
-        "gc": None if gc is None else [None if math.isnan(value) else float(value) for value in gc[shown]],
+        "gc": [None if math.isnan(value) else float(value) for value in gc[shown]],
         "depth": [None if math.isnan(value) else float(value) for value in np.asarray(depth, dtype=float)[shown]],
         "depth_label": depth_label,
         "shown": len(shown),

@@ -678,13 +678,14 @@ def test_pipeline_recovers_the_genomes(metagenome, metagenome_inputs, tmp_path, 
     assert sorted(mc.genomes.name) == sorted(summary.index)
     assert mc.genomes.set_index("name").Completeness[summary.index].to_numpy() == pytest.approx(summary.Completeness.to_numpy())
     # What metaTOR measured on each contig (with a depth file and an
-    # enzyme: the four columns), not its bins, then its marker genes.
-    columns = ["GC_content", "Hit", "Shotgun_coverage", "Restriction_site"]
+    # enzyme: the three columns; never the hits, which the contacts give),
+    # not its bins, then its marker genes.
+    columns = mtmc.CONTIG_COLUMNS
     stored = [column for column in mc.contigs.columns if not column.startswith("qc_")]
     assert stored == ["name", "length", "genome_id", *columns, *mtmc.MARKER_COLUMNS]
-    measured = final.set_index("Name").loc[mc.contigs.name, columns]
+    measured = final.set_index("Name").loc[mc.contigs.name]
     for column in columns:
-        assert mc.contigs[column].tolist() == measured[column].tolist(), column
+        assert mc.contigs[column].tolist() == mtmc.map_values(column, measured[mtmc.TABLE_COLUMNS[column]]).tolist(), column
     # Clean-up: no pyfastx index, no intermediate table in the output
     # directory (the tables of the validation stay in the temporary
     # directory, kept here as -N keeps it: see _keep_the_tables, and metator
@@ -933,8 +934,7 @@ def test_pipeline_from_a_metacool(metagenome, metagenome_inputs, tmp_path, monke
     # of the first run: those of the network, then the marker genes, which
     # the second run finds again in the same clusters.
     chroms, ref_chroms = _whole(clr.chroms()), _whole(ref.chroms())
-    columns = ["name", "length", "genome_id", "GC_content", "Hit", "Shotgun_coverage", "Restriction_site",
-               *mtmc.MARKER_COLUMNS]  # fmt: skip
+    columns = ["name", "length", "genome_id", *mtmc.CONTIG_COLUMNS, *mtmc.MARKER_COLUMNS]
     for table in [chroms, ref_chroms]:
         assert [column for column in table.columns if not column.startswith("qc_")] == columns
     pd.testing.assert_frame_equal(chroms[ref_chroms.columns], ref_chroms)
@@ -1006,15 +1006,15 @@ def test_pipeline_from_the_columns_of_a_metacool(metagenome, metagenome_inputs, 
     """From a map of the contigs whose contigs table holds what metaTOR measures
     with a depth file and an enzyme (see tests.maps.contig_map), a run without
     --depth and --enzyme reads the restriction sites and the coverage of the
-    contigs from its Restriction_site and Shotgun_coverage columns
-    (theoritical_hit needs both): the same network, tables and clusters as with
+    contigs from its n_restriction_sites and depth columns (theoritical_hit
+    needs both): the same network, tables and clusters as with
     them, byte for byte, and the map of its clusters stores them back."""
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
     common = ["-a", str(metagenome_inputs["assembly"]), "-m", "theoritical_hit", "-s", "50000", "-i", "10", "-j", "5",
               "-T", str(tmp_path / "tmp")]  # fmt: skip
     options = ["-d", str(metagenome_inputs["depth"]), "-e", "DpnII"]
     metacool = _contig_map(metagenome_inputs, tmp_path / "contigs.metacool")
-    columns = metacooler.MetaCooler(str(metacool)).contigs[["name", "Restriction_site", "Shotgun_coverage"]]
+    columns = metacooler.MetaCooler(str(metacool)).contigs[["name", "n_restriction_sites", "depth"]]
     runs = {"options": options, "map": []}
     for name, given in runs.items():
         random.seed(0)
@@ -1030,7 +1030,7 @@ def test_pipeline_from_the_columns_of_a_metacool(metagenome, metagenome_inputs, 
     pd.testing.assert_frame_equal(networks[0], networks[1])
     assert "SG_abundance" in pd.read_csv(_kept(by_map) / "cluster_summary.txt", sep="\t").columns
     (log,) = logs(by_map, "pipeline")
-    assert f"INFO :: The shotgun coverage of the contigs: the Shotgun_coverage column of {metacool}." in log.read_text()
+    assert f"INFO :: The shotgun coverage of the contigs: the depth column of {metacool}." in log.read_text()
     # Stored back: the map of the bins holds the values that the run read.
     for written in [by_map / metacool.name, by_options / metacool.name]:
         metacooler.validate(str(written), full=True)
@@ -1100,12 +1100,12 @@ def test_pipeline_from_a_filtered_metacool(metagenome, metagenome_inputs, tmp_pa
     # What metaTOR measured on the contigs of the map, which
     # contig_data_final.txt lists: metacooler annotate read the network's
     # table, as the history of the map says, then the marker genes.
-    columns = ["GC_content", "Hit", "Shotgun_coverage", "Restriction_site"]
+    columns = mtmc.CONTIG_COLUMNS
     stored = [column for column in mc.contigs.columns if not column.startswith("qc_")]
     assert stored == ["name", "length", "genome_id", *columns, *mtmc.MARKER_COLUMNS]
-    measured = final.set_index("Name").loc[mc.contigs.name, columns]
+    measured = final.set_index("Name").loc[mc.contigs.name]
     for column in columns:
-        assert mc.contigs[column].tolist() == measured[column].tolist(), column
+        assert mc.contigs[column].tolist() == mtmc.map_values(column, measured[mtmc.TABLE_COLUMNS[column]]).tolist(), column
     assert "Contigs table" not in log.read_text()
     assert mc.metadata["annotate"][-2]["contigs_table"].endswith("contig_data_network.txt")
     assert mc.metadata["annotate"][-1]["contigs_table"].endswith(mtmc.MARKERS_FILE)
@@ -1384,8 +1384,8 @@ def test_steps_on_a_map_give_the_map_of_pipeline(metagenome, metagenome_inputs, 
     # The network, and nothing else.
     before, after = walk(contig_map), walk(metacool)
     changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
-    columns = {f"/contigs/{column}" for column in ["GC_content", "Hit", "Shotgun_coverage", "Restriction_site"]}
-    assert {"/", "/bins", "/bins/metator_empirical_hit", "/contigs", "/contigs/Hit"} <= changed
+    columns = {f"/contigs/{column}" for column in mtmc.CONTIG_COLUMNS}
+    assert {"/", "/bins", "/bins/metator_empirical_hit"} <= changed
     assert changed <= {"/", "/bins", "/bins/metator_empirical_hit", "/contigs", *columns}
     mc = metacooler.MetaCooler(str(metacool))
     assert mc.metadata["metator"]["network"]["parameters"]["normalization"] == "empirical_hit"
@@ -1441,7 +1441,7 @@ def test_steps_on_a_map_give_the_map_of_pipeline(metagenome, metagenome_inputs, 
     # network MAP stored, once it regrouped the map, which put the network
     # before the QC columns (see metator.metacool.write_map); pipeline
     # stores it once, after its regroup. The network comes last in both.
-    network = [f"contigs.{column}" for column in ["GC_content", "Hit", "Shotgun_coverage", "Restriction_site"]]
+    network = [f"contigs.{column}" for column in mtmc.CONTIG_COLUMNS]
     annotated = {name: _annotated(objects) for name, objects in found.items()}
     markers = [f"contigs.{column}" for column in mtmc.MARKER_COLUMNS]
     assert annotated["steps"][:-3] == annotated["pipeline"][:-1] and annotated["steps"][-1] == annotated["pipeline"][-1]
@@ -1452,7 +1452,7 @@ def test_steps_on_a_map_give_the_map_of_pipeline(metagenome, metagenome_inputs, 
     ]
     assert annotated["pipeline"][-2]["added"] == network and annotated["pipeline"][-1]["added"] == markers
     columns = list(metacooler.MetaCooler(str(written["steps"])).contigs.columns)
-    assert columns[-6:] == [name[8:] for name in network + markers]
+    assert columns[-len(network + markers) :] == [name[8:] for name in network + markers]
     # What differs: the command lines and their parameters, those of
     # pipeline, and of network and validation.
     metator = {name: _metator_metadata(objects) for name, objects in found.items()}

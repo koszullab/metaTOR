@@ -28,13 +28,17 @@ data**, and stores it in the contigs table of the map:
 
 | Column | What it is |
 |---|---|
-| `GC_content` | Its GC content |
-| `Hit` | Its **hits**: the ends of contacts that lie on it (a contact within the contig counts twice) |
-| `Restriction_site` | Its restriction fragments (sites + 1), with `--enzyme` |
-| `Shotgun_coverage` | Its shotgun coverage, with `--depth` |
+| `gc` | Its GC content, in percent |
+| `n_restriction_sites` | Its restriction sites, with `--enzyme` |
+| `depth` | Its shotgun coverage, with `--depth` |
 
-Without `--enzyme` or `--depth`, the `Restriction_site` and
-`Shotgun_coverage` columns already in the map are used (see
+The **hits** of a contig are the ends of contacts that lie on it (a contact
+within the contig counts twice). The map does not store them: each step
+counts them on its contacts, so they are those of the map, whatever edit it
+went through.
+
+Without `--enzyme` or `--depth`, the `n_restriction_sites` and `depth`
+columns already in the map are used (see
 [Starting from a contact map](metacool.md#starting-from-a-contact-map)).
 Contigs of the assembly missing from the map have no contacts and appear in
 no table.
@@ -79,6 +83,6 @@ it) gets no weight, and so no edges.
 | `RS` | 0.01 × √(hits<sub>A</sub>/RS<sub>A</sub> × hits<sub>B</sub>/RS<sub>B</sub>), RS being the restriction fragments | `--enzyme` |
 | `theoritical_hit` | The geometric mean of the hits expected from coverage, length and restriction sites | `--depth`, `--enzyme` |
 
-The `Shotgun_coverage` and `Restriction_site` columns of the map can stand
-for `--depth` and `--enzyme`. `empirical_hit` needs no model of the library
+The `depth` and `n_restriction_sites` columns of the map can stand for
+`--depth` and `--enzyme`. `empirical_hit` needs no model of the library
 and works best in our benchmarks.

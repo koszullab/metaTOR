@@ -255,12 +255,11 @@ def test_pipeline(a_map, tmp_path, run_cli):
     sections, tables = mtr.read_txt(out / txt)
     assert sections["clusters"]["final_clusters"] == str(len(mags)) and sorted(tables["mags"]["name"]) == mags
     assert (out / html).is_file() and (out / mqc).is_file()
-    # The contig columns but Shotgun_coverage, which is - without a depth
-    # file, then the marker genes of the contigs.
+    # The contig columns but depth, which a run without a depth file does not
+    # measure, then the marker genes of the contigs.
     contigs = metacooler.MetaCooler(str(metacool)).contigs
     assert [column for column in contigs.columns if not column.startswith("qc_")] == [
-        "name", "length", "genome_id", "GC_content", "Hit", "Restriction_site", "markers_Bact105",
-        "markers_Arch131"]  # fmt: skip
+        "name", "length", "genome_id", "gc", "n_restriction_sites", "markers_Bact105", "markers_Arch131"]  # fmt: skip
 
 
 def test_network_from_a_metacool(a_map, tmp_path, run_cli):
@@ -297,7 +296,7 @@ def test_network_from_a_metacool(a_map, tmp_path, run_cli):
 def test_network_from_the_columns_of_a_metacool(tmp_path, run_cli):
     """metator network MAP, from a map of the contigs with the columns that
     metaTOR measures with a depth file and an enzyme: without --depth and
-    --enzyme, its Restriction_site and Shotgun_coverage columns give the
+    --enzyme, its n_restriction_sites and depth columns give the
     network and the contig data that they give (theoritical_hit needs both),
     byte for byte."""
     contig_data = mtn.create_contig_data(global_args["FASTA"], global_args["DEPTH"], "HindIII,DpnII")
@@ -312,17 +311,17 @@ def test_network_from_the_columns_of_a_metacool(tmp_path, run_cli):
     pd.testing.assert_frame_equal(mtn.map_contig_table(str(maps["map"])), mtn.map_contig_table(str(maps["options"])))
     for path in maps.values():
         stored = metacooler.MetaCooler(str(path)).metadata["metator"]["network"]
-        assert stored["read"] == {"contigs": ["Restriction_site", "Shotgun_coverage"] if path == maps["map"] else []}
+        assert stored["read"] == {"contigs": ["n_restriction_sites", "depth"] if path == maps["map"] else []}
     (log,) = logs(tmp_path / "map", "network")
     logged = log.read_text()
-    for what, column in [("restriction sites", "Restriction_site"), ("shotgun coverage", "Shotgun_coverage")]:
+    for what, column in [("restriction sites", "n_restriction_sites"), ("shotgun coverage", "depth")]:
         assert f"INFO :: The {what} of the contigs: the {column} column of {inputs['map']}." in logged
 
 
 def test_network_from_the_enzymes_of_a_metacool(tmp_path, run_cli):
     """metator network MAP, from a map whose metadata holds the enzymes of the
     library, as hicstuff stores them (see tests.maps.contig_map), and no
-    Restriction_site column: without --enzyme, the run takes them as if they
+    n_restriction_sites column: without --enzyme, the run takes them as if they
     were given with it, and says so. The restriction sites of the contigs, and
     the RS normalization, which needs them, are those of --enzyme DpnII, byte
     for byte; and --enzyme wins over the enzymes of a map."""
@@ -482,7 +481,7 @@ def test_spinglass_is_rejected_before_any_work(tmp_path, monkeypatch, run_cli):
 
 
 # Argument checks: each command refuses inconsistent options before working.
-# The map of the subset has no Restriction_site or Shotgun_coverage column.
+# The map of the subset has no n_restriction_sites or depth column.
 
 NETWORK_ERRORS = {
     "RS without enzyme": ["-n", "RS"],

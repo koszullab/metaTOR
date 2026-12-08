@@ -24,7 +24,7 @@ the genomes.
 | Bins and contacts | Those of the input map, at its bin size: the raw contacts, without the filters and the normalization of the network |
 | Genomes | One per final cluster, and `__unbinned__` for the other contigs (all of them, for a run with no final cluster). The contigs come genome by genome, the longest first |
 | Genomes table | The columns of `cluster_summary.txt` (completeness, redundancy, abundances...), the length, contig and bin counts of each genome, and its contact statistics (`qc_*`) |
-| Contigs table | The network columns `GC_content`, `Hit`, `Shotgun_coverage` and `Restriction_site` (the last two when the run had them), the contact statistics within each contig (`qc_intra_contig_short`, `qc_intra_contig_long`), miComplete's marker genes on each contig (`markers_Bact105`, `markers_Arch131`: see [Marker genes of the contigs](../formats.md#marker-genes-of-the-contigs)). The genome of a contig is its final cluster, and the contigs keep their order |
+| Contigs table | The network columns `gc`, `depth` and `n_restriction_sites` (the last two when the run had them; see [The network](../formats.md#the-network)), the contact statistics within each contig (`qc_intra_contig_short`, `qc_intra_contig_long`), miComplete's marker genes on each contig (`markers_Bact105`, `markers_Arch131`: see [Marker genes of the contigs](../formats.md#marker-genes-of-the-contigs)). The genome of a contig is its final cluster, and the contigs keep their order |
 | Bins table | The weights of the normalization, `metator_<normalization>` (`--normalization`, `empirical_hit` by default; none for `None`), stored as `cooler` stores balancing weights |
 | Clustering rounds | Every cluster of every round: see [Clustering rounds](#clustering-rounds) |
 | Link sets | Once `metator host` ran, `mge_hosts`: every MGE cluster of the round `mge` and MAG in contact, the rows of `mge_hosts.txt` (see [The hosts in the map](../formats.md#the-hosts-in-the-map)) |
@@ -34,10 +34,11 @@ the genomes.
 **The normalization.** The normalized contact of two bins is their raw count
 times both weights. Summed by pair of contigs, these are the edges of the
 network that `partition` and `validation` read (edges of weight 0 are
-dropped). The weights are computed from the `Hit`, `Shotgun_coverage` and
-`Restriction_site` columns: metacooler drops them when an edit changes one
-of these, and `partition` and `validation` then refuse the map until
-`metator network` stores them again.
+dropped). The weights are computed from the hits of the contigs, counted
+on the contacts, and the `depth` and `n_restriction_sites` columns:
+metacooler drops them when an edit changes the contacts or one of these, and
+`partition` and `validation` then refuse the map until `metator network`
+stores them again.
 
 **The metadata.** Each entry of the `metator` key holds the version of
 metaTOR, the command line and parameters of the run that made it (the step,
@@ -120,8 +121,9 @@ own names never are (`--prefix` takes letters, digits, `_` and `-`).
 A run whose `partition` and `validation` were not given the map (metaTOR 1.x)
 has no map of its clusters. `metacooler reassign` writes it from the map of
 the contigs, `contig_data_final.txt` and the summary of the clusters
-(`bin_summary.txt` for 1.x), and `metacooler annotate` adds the columns that
-metaTOR measured on the contigs (see [Other tools](../other-tools.md)).
+(`bin_summary.txt` for 1.x), and `metator network` stores the columns that
+metaTOR measures on the contigs, and the network (see
+[Other tools](../other-tools.md)).
 `--contigs-format metator` reads the cluster of each contig in
 `Final_cluster`, then in 1.x's `Final_bin`.
 
@@ -129,9 +131,8 @@ metaTOR measured on the contigs (see [Other tools](../other-tools.md)).
 metacooler reassign sample.metacool --contigs binning/contig_data_final.txt \
     --contigs-format metator --genomes binning/bin_summary.txt \
     --genomes-format 1 -o binning/clusters.metacool
-metacooler annotate binning/clusters.metacool --contigs binning/contig_data_final.txt \
-    --contigs-format Name --inplace \
-    --columns contigs.GC_content,contigs.Hit,contigs.Shotgun_coverage,contigs.Restriction_site
+metator network binning/clusters.metacool -a assembly.fa -d depth.txt -e DpnII \
+    -o binning --inplace
 ```
 
 ## Starting from a contact map
@@ -165,9 +166,10 @@ collection rather than one of its entries), is refused before any work.
   abundance of a cluster is its share of the sequenced bases of the contigs
   of the map.
 - **Restriction sites and coverage** can come from the map: its
-  `Restriction_site` and `Shotgun_coverage` columns, which metaTOR stores
-  with `--enzyme` and `--depth`. A run from such a map needs neither option,
-  and gives the same network and tables.
+  `n_restriction_sites` and `depth` columns, which metaTOR stores with
+  `--enzyme` and `--depth` (or the `Restriction_site` and `Shotgun_coverage`
+  columns of a map that metaTOR 1.4.0 wrote). A run from such a map needs
+  neither option, and gives the same network and tables.
     - `--enzyme` and `--depth` fill in a missing column, or replace one, with
       a warning that counts the contigs whose value differs. The `network`
       metadata entry records which columns were read (`read`).
@@ -216,7 +218,7 @@ metator scaffolds binning/sample.metacool -a assembly.fa -o binning
 
 | Step | What it stores in the map |
 |---|---|
-| `network MAP` | The network: the `GC_content`, `Hit`, `Shotgun_coverage` and `Restriction_site` columns, the weights of its normalization, and the `network` metadata entry, replacing those of an earlier network. Clusters and genomes are left as they were |
+| `network MAP` | The network: the `gc`, `depth` and `n_restriction_sites` columns, the weights of its normalization, and the `network` metadata entry, replacing those of an earlier network. Clusters and genomes are left as they were |
 | `partition MAP` | The rounds `core` and `overlapping`, replacing the rounds the map held, and the `partition` metadata entry. No miComplete columns, no table, no FASTA file. Genomes and contigs are left as they were until `validation` |
 | `validation MAP` | The map of the clusters, as `pipeline MAP` writes it: the final clusters as genomes, every round, the miComplete columns of the overlapping clusters it checked, and the network again, with the contigs grouped by cluster. The FASTA files of the overlapping clusters that reach `--size` go to its temporary directory, for miComplete |
 | `markers MAP` | The marker genes of each contig, found in its final cluster: the columns `markers_Bact105` and `markers_Arch131` and the `markers` metadata entry, with the binning they were found in, which every later run keeps but `markers` and `pipeline`, which find them again (one that regroups the contigs says that they predate its genomes) |
