@@ -299,6 +299,15 @@ tools](other-tools.md) says what replaces each removed command. Below,
   `metator.metacool.map_enzymes` reads it. See
   [The enzymes of the library](formats.md#the-enzymes-of-the-library).
   ([#116](https://github.com/koszullab/metaTOR/pull/116))
+- **`pipeline --no-host`** leaves out the step `host` of a run with `--mges`
+  (`[5/7] mge`, then `[6/7] dendrogram` and `[7/7] export`): the map of the
+  clusters holds the MGE clusters of the step `mge` without hosts, the run
+  writes neither `tables/mge_hosts.txt` nor `plots/mge_hosts.pdf`, and its log
+  says that `metator host` finds them later. From a map that holds hosts, the
+  run warns that the map of its clusters no longer holds them, as a run
+  without `--mges` does. `--mge-min-share` and `--mge-min-contigs`, the
+  thresholds of the step, are refused with it (a usage error).
+  ([#116](https://github.com/koszullab/metaTOR/pull/116))
 
 ### Changed
 - The validation runs Prodigal and HMMER through pyrodigal and pyhmmer:

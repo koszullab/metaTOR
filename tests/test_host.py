@@ -511,6 +511,22 @@ def test_runs_that_replace_what_the_hosts_describe_drop_them(writer, why, host_r
         assert messages.index(warning[1]) > max(i for i, message in enumerate(messages) if " is written: " in message)
 
 
+@pytest.mark.parametrize("hosts_follow", [False, True], ids=["pipeline --mges --no-host", "pipeline --mges"])
+def test_a_pipeline_warns_that_it_drops_the_hosts_unless_it_finds_them_again(hosts_follow, host_run, run_cli, logged):
+    """The map of the clusters of a pipeline --mges run, written from a map that
+    holds hosts, drops them, as a validation does: it warns of it unless its
+    step host finds them again (hosts_follow), but with --no-host, where no
+    step does; its step mge stores the round mge again (mge_follows) either
+    way."""
+    metacool, out, _ = host_run
+    run_cli("host", metacool, "--inplace", "-o", out)
+    clusters = mtmc.FinalClusters({"G1a": "metator_00001_00000"}, None, None, {})
+    mtmc.write_map(str(metacool), str(metacool), clusters=clusters, force=True, mge_follows=True, hosts_follow=hosts_follow)
+    assert _hosts_held(metacool) == (False, [])
+    dropped = [message for level, message in logged() if level == "WARNING" and "hosts of the MGE clusters" in message]
+    assert dropped == ([] if hosts_follow else [_dropped(f"{metacool} no longer holds", "its genomes", metacool)[1]])
+
+
 # The mock metagenome: metator mge, then metator host, find each MGE its host
 # genome.
 

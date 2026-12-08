@@ -1543,6 +1543,7 @@ def write_map(
     force=False,
     planned=None,
     mge_follows=False,
+    hosts_follow=False,
     markers_follow=False,
     dendrograms_follow=False,
     scaffolds_follow=False,
@@ -1552,7 +1553,8 @@ def write_map(
     map so, and pipeline writes what its three steps store, in one map, as the
     steps one by one write it (then its step markers stores the marker genes
     of the contigs in it, and, with --mges, its steps mge and host the round
-    mge and the hosts, as markers, mge and host do).
+    mge and the hosts, as markers, mge and host do; with --no-host, it has no
+    step host).
 
     Everything goes into one edit session (see _staged_edit), validated once
     and renamed once; on any failure outfile is left as it was. In order: the
@@ -1632,10 +1634,14 @@ def write_map(
         wrote it), rather than written from another map than the one that the
         run worked on.
     mge_follows : bool
-        Whether the run stores the round mge and the hosts of its MGE clusters
-        in the map once it is written (pipeline --mges, in its steps mge and
-        host): the warnings of what the map no longer holds leave them out,
-        which the run makes again.
+        Whether the run stores the round mge in the map once it is written
+        (pipeline --mges, in its step mge): the warning of the rounds that the
+        map no longer holds leaves it out, which the run makes again.
+    hosts_follow : bool
+        Whether the run stores the hosts of the MGE clusters in the map once
+        it is written (pipeline --mges, in its step host, but with
+        --no-host): the warning that the map no longer holds those that it
+        held is left out, which the run finds again.
     markers_follow : bool
         Whether the run says later what becomes of the marker genes of the
         contigs that the map holds, which this write does not say then: it
@@ -1791,7 +1797,7 @@ def write_map(
     _warn_dropped_rounds(
         [entry for entry in later if not (mge_follows and entry["name"] == mtcl.MGE)], metacool, outfile, in_place
     )
-    if dropped_hosts and not mge_follows:
+    if dropped_hosts and not hosts_follow:
         _warn_dropped_hosts(metacool, outfile, in_place, replaced)
     if found_in is not None and _regrouped(contigs, clusters, genomes) != found_in:
         _log_markers_predate(metacool, outfile, in_place)

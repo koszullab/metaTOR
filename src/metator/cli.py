@@ -987,9 +987,9 @@ def log_stage(number, name, what, stages=4):
     """The first line of the log of a step of a pipeline run, one of its stages:
     network, partition, validation, markers, dendrogram and export; one more
     first from pairs or BAM files (the map), two more after markers with
-    --mges (mge, host), and scaffold before export when the run has it: which
-    step, its name, and what it does, so that the log of the run reads step
-    by step."""
+    --mges (mge, host; mge only with --no-host), and scaffold before export
+    when the run has it: which step, its name, and what it does, so that the
+    log of the run reads step by step."""
     logger.info(f"[{number}/{stages}] {name}: {what}")
 
 
@@ -2240,7 +2240,8 @@ def validation(
     panel="MGE",
     help="The MGE contigs, one name per line, as metator mge reads them: after the validation, the run goes on with two "
     "more steps, mge, which clusters them as metator mge --reassign does, each MGE cluster a genome of the map, and "
-    "host, which finds their hosts as metator host does. Without it, the run has no steps mge and host.",
+    "host, which finds their hosts as metator host does (but with --no-host). Without it, the run has no steps mge and "
+    "host.",
 )
 @_option(
     "--mge-threshold-bin",
@@ -2269,6 +2270,16 @@ def validation(
     metavar="INT",
     panel="Hosts",
     help=f"{MIN_CONTIGS_HELP} The step host, as --min-contigs of metator host.",
+)
+@_option(
+    "--no-host",
+    is_flag=True,
+    panel="Hosts",
+    help="Leave out the step host of a run with --mges, which finds the MAGs that host the MGE clusters as metator host "
+    "does: the map of the clusters holds the MGE clusters of the step mge, without hosts; the run writes neither "
+    f"{mto.TABLES_DIR}/{mth.HOSTS_FILE} nor {mtf.PLOT_DIR}/{mth.PLOT_FILE}, and the cool file of each MAG holds none of "
+    "the MGE clusters. metator host MAP stores the hosts later. The thresholds of the step, --mge-min-share and "
+    "--mge-min-contigs, are refused with it. Without --mges, the run has no step host anyway.",
 )
 @_option(
     "--no-dendrograms",
@@ -2345,6 +2356,7 @@ def pipeline(
     mge_threshold_bin,
     mge_min_share,
     mge_min_contigs,
+    no_host,
     no_dendrograms,
     no_scaffold,
     scaffold,
@@ -2402,14 +2414,16 @@ def pipeline(
     mge clusters the MGE contigs, makes each MGE cluster a genome of the map,
     its contigs out of the final clusters that held them, and writes them to
     fasta/mges; host finds the MAGs that host the MGE clusters, and writes
-    tables/mge_hosts.txt and plots/mge_hosts.pdf. A run that stops in one of
-    them leaves the map of the clusters of the validation, which metator mge
-    --reassign and metator host complete. What they would refuse is refused
-    before any work: a map without the contact statistics of the reads of
-    its contigs at 1001 bp (the map that the run makes from pairs or BAM
-    files has them), a list none of whose contigs is in the map (from pairs
-    or BAM files, in the assembly, before the run makes its map), and the
-    MGE files of an earlier version in the output directory.
+    tables/mge_hosts.txt and plots/mge_hosts.pdf. --no-host leaves out the
+    step host: the map holds the MGE clusters without hosts, which metator
+    host finds later. A run that stops in one of them leaves the map of the
+    clusters of the validation, which metator mge --reassign and metator host
+    complete. What they would refuse is refused before any work: a map
+    without the contact statistics of the reads of its contigs at 1001 bp
+    (the map that the run makes from pairs or BAM files has them), a list
+    none of whose contigs is in the map (from pairs or BAM files, in the
+    assembly, before the run makes its map), and the MGE files of an earlier
+    version in the output directory.
 
     Then, once no step regroups the contigs again, as [cyan]metacooler
     dendrogram MAP[/] does, the step dendrogram clusters the genomes of the
@@ -2436,15 +2450,26 @@ def pipeline(
     --mges; cool, a cool file per MAG, with the MGE clusters that it hosts,
     as [cyan]metacooler extract[/] writes it, balanced as
     [cyan]cooler balance[/] balances it; tables, the tables of
-    [cyan]metator dump[/] (and mge_hosts.txt with --mges); plots; and, last,
-    the report of the run, <name>.report.txt, <name>.report.html and
-    <name>.report_mqc.yaml (<name>: the map without .metacool), as
-    [cyan]metator report[/] writes it.
+    [cyan]metator dump[/] (and mge_hosts.txt with --mges, but --no-host);
+    plots; and, last, the report of the run, <name>.report.txt,
+    <name>.report.html and <name>.report_mqc.yaml (<name>: the map without
+    .metacool), as [cyan]metator report[/] writes it.
     """
     if scaffold and no_scaffold:
         raise click.UsageError(
             "--scaffold requires the step scaffold, and --no-scaffold leaves it out: give one of them, or neither (the "
             "run then has the step whenever it can scaffold)."
+        )
+    # The thresholds of the step host, given with --no-host, which leaves the
+    # step out: they would go unused.
+    thresholds = [
+        f"--{name.replace('_', '-')}" for name in ("mge_min_share", "mge_min_contigs") if given_on_the_command_line(name)
+    ]
+    if no_host and thresholds:
+        several = len(thresholds) > 1
+        raise click.UsageError(
+            f"{' and '.join(thresholds)} {'are thresholds' if several else 'is a threshold'} of the step host, which "
+            f"--no-host leaves out: give {'them' if several else 'it'} or --no-host, not both."
         )
     # The directories that the run makes anew in its output directory (see
     # metator.outputs): fasta/mges with --mges only, and scaffolds but with
@@ -2540,15 +2565,17 @@ def pipeline(
         # made in the output directory from the contig data measured on the
         # assembly, which the run then updates in place; markers after the
         # validation, but with --no-markers; with --mges, two more after it:
-        # mge and host; dendrogram, but with --no-dendrograms; scaffold, when
-        # the run has it (see above); and export, last. With --mges, the MGE
-        # contigs are checked against the contigs of the assembly, which the
-        # map has, before the run makes it.
+        # mge and host, but with --no-host (mge only); dendrogram, but with
+        # --no-dendrograms; scaffold, when the run has it (see above); and
+        # export, last. With --mges, the MGE contigs are checked against the
+        # contigs of the assembly, which the map has, before the run makes
+        # it.
         step = 0 if inputs.kind == mti.MAP else 1
         markers_step = 0 if no_markers else 1
+        mge_steps = 0 if mges_list is None else 1 if no_host else 2
         dendrogram_step = 0 if no_dendrograms else 1
         scaffold_step = 1 if scaffold else 0
-        stages = step + 3 + markers_step + (2 if mges_list is not None else 0) + dendrogram_step + scaffold_step + 1
+        stages = step + 3 + markers_step + mge_steps + dendrogram_step + scaffold_step + 1
         contig_data = None
         if planned is None:
             log_stage(1, "map", f"the contact map of the contigs, from {inputs.describe()}", stages)
@@ -2607,7 +2634,8 @@ def pipeline(
         # The map of the clusters, written once: what the three steps store,
         # as they store it one by one (see metator.metacool.write_map). With
         # --mges, the steps mge and host store the round mge and the hosts of
-        # the MGE clusters in it again.
+        # the MGE clusters in it again (with --no-host, the round mge only:
+        # the map no longer holds the hosts that it held, which the run says).
         write_map(
             map,
             metacool_file,
@@ -2622,6 +2650,7 @@ def pipeline(
             ),
             clusters=final,
             mge_follows=mges_list is not None,
+            hosts_follow=mges_list is not None and not no_host,
             # The step markers finds the marker genes of the contigs again;
             # with --no-markers, the map keeps those that it held, which the
             # step mge, the last to regroup the contigs, says predate them.
@@ -2650,6 +2679,7 @@ def pipeline(
                 step + 4,
                 stages,
                 mges=mges_list is not None,
+                host=not no_host,
                 dendrograms=not no_dendrograms,
                 scaffold=scaffold,
             )
@@ -2673,9 +2703,15 @@ def pipeline(
                 step + 3 + markers_step,
                 stages,
                 markers=not no_markers,
+                host=not no_host,
                 dendrograms=not no_dendrograms,
                 scaffold=scaffold,
             )
+            if no_host:
+                logger.info(
+                    "--no-host: the run has no step host, which finds the MAGs that host the MGE clusters: metator host "
+                    f"{metacool_file} stores them in the map of the clusters."
+                )
 
         # The dendrograms of the genomes and of the contigs of each genome, as
         # metacooler dendrogram computes them, from the map as its steps left
@@ -2773,7 +2809,9 @@ def _outputs_of_the_run(scaffold=False):
     return f"{SCAFFOLD_COMMAND} and metator export" if scaffold else "metator export"
 
 
-def run_markers_step(metacool, assembly, threads, tmp_dir, step=4, stages=5, mges=False, dendrograms=False, scaffold=False):
+def run_markers_step(
+    metacool, assembly, threads, tmp_dir, step=4, stages=5, mges=False, host=True, dendrograms=False, scaffold=False
+):
     """The step markers of a pipeline run, its step step, after the validation,
     on the map of its clusters, metacool, which it updates in place: the
     marker genes of its contigs, found in its final clusters, from the
@@ -2781,10 +2819,10 @@ def run_markers_step(metacool, assembly, threads, tmp_dir, step=4, stages=5, mge
     as metator markers finds them (see run_markers; tmp_dir: the temporary
     directory of the run). A run that stops in it says what the map holds
     then, which metator markers completes, then, with --mges (mges), metator
-    mge --reassign and metator host, and metacooler dendrogram but with
-    --no-dendrograms (dendrograms), then metator export, the last step of the
-    run (see run_export), and metator scaffold too when the run has its step
-    scaffold (scaffold)."""
+    mge --reassign and metator host (but with --no-host: host False), and
+    metacooler dendrogram but with --no-dendrograms (dendrograms), then
+    metator export, the last step of the run (see run_export), and metator
+    scaffold too when the run has its step scaffold (scaffold)."""
     log_stage(step, "markers", "the marker genes of the contigs, as miComplete finds them in their clusters", stages)
     try:
         # The map as the validation wrote it, opened by run_markers.
@@ -2792,7 +2830,7 @@ def run_markers_step(metacool, assembly, threads, tmp_dir, step=4, stages=5, mge
     except BaseException:
         finish = _one_after_the_other(
             ["metator markers"]
-            + (["metator mge --reassign", "metator host"] if mges else [])
+            + (["metator mge --reassign", *(["metator host"] if host else [])] if mges else [])
             + ([DENDROGRAM_COMMAND] if dendrograms else [])
         )
         logger.info(
@@ -2815,24 +2853,25 @@ def run_mge_steps(
     step=4,
     stages=7,
     markers=True,
+    host=True,
     dendrograms=False,
     scaffold=False,
 ):
-    """The steps mge and host of a pipeline run with --mges, the last two of its
-    stages before export, after its step step (markers; the validation with
-    --no-markers: markers False), on the map of its clusters,
-    metacool, which they update in place, each as the run reads it once the
-    step before wrote it: mge clusters the MGE contigs (mges_list, the
-    contigs of the list mges) of the map, as metator mge --reassign does (see
-    run_mge: each MGE cluster a genome of the map, its contigs out of the
-    final clusters that held them), and host finds the MAGs that host the
-    MGE clusters, as metator host does (see run_host): their outputs go to
-    outdir, as theirs (fasta/mges; tables/mge_hosts.txt and
-    plots/mge_hosts.pdf). A run that stops in one of them says what the map
-    holds then, which metator mge and metator host complete, and metacooler
-    dendrogram but with --no-dendrograms (dendrograms), then metator export,
-    the last step of the run (see run_export), and metator scaffold too when
-    the run has its step scaffold (scaffold)."""
+    """The steps mge and host of a pipeline run with --mges, after its step
+    step (markers; the validation with --no-markers: markers False), on the
+    map of its clusters, metacool, which they update in place, each as the
+    run reads it once the step before wrote it: mge clusters the MGE contigs
+    (mges_list, the contigs of the list mges) of the map, as metator mge
+    --reassign does (see run_mge: each MGE cluster a genome of the map, its
+    contigs out of the final clusters that held them), and host, but with
+    --no-host (host False), finds the MAGs that host the MGE clusters, as
+    metator host does (see run_host): their outputs go to outdir, as theirs
+    (fasta/mges; tables/mge_hosts.txt and plots/mge_hosts.pdf). A run that
+    stops in one of them says what the map holds then, which metator mge and
+    metator host (but with --no-host) complete, and metacooler dendrogram but
+    with --no-dendrograms (dendrograms), then metator export, the last step
+    of the run (see run_export), and metator scaffold too when the run has
+    its step scaffold (scaffold)."""
     name = "mge"
     try:
         step += 1
@@ -2849,9 +2888,10 @@ def run_mge_steps(
             reassign=True,
             scaffolds_follow=scaffold,
         )
-        step, name = step + 1, "host"
-        log_stage(step, name, "the MAGs that host the MGE clusters, from the network of the map", stages)
-        run_host(metacool, metacool, open_input_map(metacool), min_share, min_contigs, outdir)
+        if host:
+            step, name = step + 1, "host"
+            log_stage(step, name, "the MAGs that host the MGE clusters, from the network of the map", stages)
+            run_host(metacool, metacool, open_input_map(metacool), min_share, min_contigs, outdir)
     except BaseException:
         # What the map holds then: the clusters of the run, the marker genes of
         # its contigs (but with --no-markers), and the MGE clusters once the
@@ -2864,7 +2904,7 @@ def run_mge_steps(
         }[name, markers]
         finish = _one_after_the_other(
             (["metator mge --reassign"] if name == "mge" else [])
-            + ["metator host"]
+            + (["metator host"] if host else [])
             + ([DENDROGRAM_COMMAND] if dendrograms else [])
         )
         logger.info(

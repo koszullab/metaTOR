@@ -1755,6 +1755,66 @@ def test_pipeline_with_mges_again_on_the_map_it_wrote(metagenome, metagenome_inp
     assert mc.dendrogram() is not None
 
 
+def test_pipeline_with_mges_without_host(metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli):
+    """pipeline MAP --mges --no-host has the step mge, and not the step host: its
+    log marks seven steps, and says, where the step host would be, what
+    finds the hosts later. The map of its clusters holds the MGE clusters of
+    the step mge, each a genome of the map, without hosts (no host entry in
+    its metator metadata, no host column in its round mge or its genomes
+    table); the run writes fasta/mges, and neither tables/mge_hosts.txt nor
+    plots/mge_hosts.pdf; the cool file of each MAG holds its contigs, and none
+    of the MGE clusters; and the report of the run has the MGE clusters,
+    without hosts."""
+    monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
+    metacool = _contig_map(metagenome_inputs, tmp_path / "contigs.metacool")
+    mges = _mge_list(metagenome, tmp_path / "mges.txt")
+    out = tmp_path / "out"
+    random.seed(0)
+    run_cli("pipeline", metacool, "-a", metagenome_inputs["assembly"], "-o", out, "-T", tmp_path / "tmp", "-s", "20000",
+            "-i", "10", "-j", "5", "--mges", mges, "--no-host")  # fmt: skip
+    (log,) = logs(out, "pipeline")
+    logged = log.read_text()
+    names = ["network", "partition", "validation", "markers", "mge", "dendrogram", "export"]
+    assert re.findall(r" :: INFO :: \[([0-9])/([0-9])\] ([a-z]+): ", logged) == [
+        (str(number), "7", name) for number, name in enumerate(names, start=1)
+    ]
+    written = out / metacool.name
+    said = (
+        "INFO :: --no-host: the run has no step host, which finds the MAGs that host the MGE clusters: metator host "
+        f"{written} stores them in the map of the clusters.\n"
+    )
+    assert logged.index("[5/7] mge") < logged.index(said) < logged.index("[6/7] dendrogram")
+    assert "The run stopped" not in logged and "WARNING :: " not in logged.replace("WARNING :: Every bin of ", "")
+    # The map: the MGE clusters, each a genome, without hosts.
+    mc = metacooler.MetaCooler(str(written))
+    assert [entry["name"] for entry in mc.cluster_rounds][-1] == mtcl.MGE
+    assert set(mc.metadata["metator"]) == {"network", "partition", "validation", "markers", "mge"}
+    assert not mtmc.holds_hosts(mc)
+    assert not {*mtmc.HOST_CLUSTER_COLUMNS, *mtmc.HOST_GENOME_COLUMNS} & {*mc.clusters.columns, *mc.genomes.columns}
+    clusters = sorted(set(mc.cluster_members(mtcl.MGE)["cluster"]))
+    genomes = mc.genomes
+    assert clusters and sorted(genomes.name[genomes.mge == "True"]) == clusters
+    # The outputs: fasta/mges, no table or plot of the hosts, and the cool
+    # file of each MAG, its contigs only.
+    assert sorted(path.name for path in (out / "fasta" / "mges").iterdir()) == sorted(
+        f"{cluster}{suffix}" for cluster in clusters for suffix in (".fa", ".stitched.fa")
+    )
+    assert sorted(path.name for path in (out / "tables").iterdir()) == sorted(mtd.TABLES)
+    assert not (out / "plots" / "mge_hosts.pdf").exists()
+    genome_of = dict(zip(mc.contigs["name"], genomes["name"].to_numpy()[mc.contigs["genome_id"].to_numpy()], strict=True))
+    mags = list(genomes.name[genomes.mge == "False"])
+    assert sorted(path.name for path in (out / "cool").iterdir()) == sorted(f"{mag}.cool" for mag in mags)
+    for mag in mags:
+        contigs = sorted(name for name, genome in genome_of.items() if genome == mag)
+        assert sorted(cooler.Cooler(str(out / "cool" / f"{mag}.cool")).chromnames) == contigs
+    # The report: the MGE clusters, without hosts; the steps of the run, without
+    # host.
+    sections, tables = mtr.read_txt(out / "contigs.report.txt")
+    assert sections["run"]["steps"] == "network,partition,validation,markers,mge,dendrogram"
+    assert sections["mges"]["mge_clusters"] == str(len(clusters)) and "hosts" not in sections and "hosts" not in tables
+    assert list(tables["mge_clusters"]["name"]) == clusters and tables["mge_clusters"]["n_hosts"].isna().all()
+
+
 @pytest.mark.parametrize("step", [4, 5, 6], ids=["markers", "mge", "host"])
 def test_pipeline_stopped_in_an_mge_step_keeps_its_clusters(step, metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli):
     """A pipeline run with --mges that stops in its step 4, markers, leaves the

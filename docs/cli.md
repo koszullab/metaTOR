@@ -32,7 +32,7 @@ with instaGRAAL.
 | Several enzymes | Comma-separated: `DpnII,HinfI`. A map that hicstuff made, or that a run made from pairs or BAM files with `--enzyme`, records the enzymes of its library, which a run from it takes without `--enzyme` (see [The enzymes of the library](formats.md#the-enzymes-of-the-library)). |
 | `-F, --force` | Replace what an earlier run of the command wrote in the output directory (map, folders, cluster plots, tables, report); without it, the command refuses. Outputs of earlier versions (1.x, development builds of 2.0: `final_clusters/`, `plot/`, `mges_binned.fa`…) are always refused and never removed. A run that updates its map in place first warns of the clusters it replaces. |
 | `-T, --tmpdir`, `-N, --no-clean-up` | Each run works in its own directory inside `-T`, removed at the end unless `-N` is given or the run fails; the log names it. |
-| Log files | `<name>.metator_<date>.log`, the date as `%Y%m%d%H%M%S` (`sample.metator_20261123225838.log`), in the output directory (`mge`: in the current directory; `scaffold` writes none, and logs to the terminal). It opens with the version, command line and options, and ends with the files written and the run time. `pipeline` numbers its steps: `[1/6] network` … `[4/6] markers`, `[5/6] dendrogram`, `[6/6] export`, plus `map` first from pairs or BAM files, `mge` and `host` before `dendrogram` with `--mges`, and `scaffold` before `export` whenever the run can scaffold (see [`pipeline`](#pipeline)); no `markers` with `--no-markers`, no `dendrogram` with `--no-dendrograms`, no `scaffold` with `--no-scaffold`. |
+| Log files | `<name>.metator_<date>.log`, the date as `%Y%m%d%H%M%S` (`sample.metator_20261123225838.log`), in the output directory (`mge`: in the current directory; `scaffold` writes none, and logs to the terminal). It opens with the version, command line and options, and ends with the files written and the run time. `pipeline` numbers its steps: `[1/6] network` … `[4/6] markers`, `[5/6] dendrogram`, `[6/6] export`, plus `map` first from pairs or BAM files, `mge` and `host` before `dendrogram` with `--mges`, and `scaffold` before `export` whenever the run can scaffold (see [`pipeline`](#pipeline)); no `markers` with `--no-markers`, no `host` with `--no-host`, no `dendrogram` with `--no-dendrograms`, no `scaffold` with `--no-scaffold`. |
 | Random numbers | Louvain and Leiden (`partition`, `pipeline`, the recursive partition of `validation`) and `mge --random` draw new random numbers at each run, so two runs give close but not identical clusters. `--seed S` makes a run reproducible for the same map, options, igraph and metaTOR; `pipeline --seed S` gives the clusters of `partition --seed S` then `validation --seed S`. The map records the seed. |
 
 ### Files of a run { #files }
@@ -45,7 +45,7 @@ Besides its map and its log, a run writes:
 | `fasta/mags/` | `pipeline` | Each MAG (the genomes of the map but the MGE genomes) as its contigs, `<MAG>.fa`, and stitched, `<MAG>.stitched.fa` (one record, contigs joined by 200 `N`). |
 | `fasta/mges/` | `mge`, `pipeline --mges` | Each MGE cluster, the same two ways (`fasta/mges_random/` for `mge --random`). |
 | `cool/` | `pipeline` | One balanced cool file per MAG, with the MGE clusters it hosts. |
-| `tables/` | `pipeline`; `host` | The tables of [`dump`](#dump), and `mge_hosts.txt` (`host`, `pipeline --mges`). |
+| `tables/` | `pipeline`; `host` | The tables of [`dump`](#dump), and `mge_hosts.txt` (`host`, `pipeline --mges` but with `--no-host`). |
 | `plots/` | `validation`, `host`, `pipeline` | PDF plots of the clusters and of the hosts. |
 | `<name>.report.txt`, `<name>.report.html`, `<name>.report_mqc.yaml` | `pipeline` | The report of the run. |
 | `scaffolds/` | `scaffold`, `pipeline` | The scaffolds of each MAG, their table, `scaffolds.txt`, and the map of the scaffolds, `<name>.scaffolds.metacool` (see [`scaffold`](#scaffold)). |
@@ -100,8 +100,9 @@ pairs or BAM files to make it from.
 ### `pipeline` { #pipeline }
 
 Run `network`, `partition`, `validation` and `markers` in one command; with
-`--mges`, then `mge` and `host`; then `dendrogram` and `scaffold`; last,
-`export`. **Guide:** [Running the pipeline](guides/pipeline.md).
+`--mges`, then `mge` and `host` (`mge` only with `--no-host`); then
+`dendrogram` and `scaffold`; last, `export`. **Guide:**
+[Running the pipeline](guides/pipeline.md).
 
 ```console
 metator pipeline [OPTIONS] INPUT...
@@ -128,6 +129,10 @@ metator pipeline [OPTIONS] INPUT...
   refuse (an unreadable list, a list with no contig in the map, a map without
   the read contact statistics that `mge` needs) is refused before any work. If
   the run stops in one of them, the log says what to run to finish the map.
+  `--no-host` leaves out the step `host`: the map of the clusters holds the
+  MGE clusters without hosts, the run writes neither `tables/mge_hosts.txt`
+  nor `plots/mge_hosts.pdf`, and the cool file of a MAG holds none of the MGE
+  clusters; `host` finds the hosts later.
 - **Dendrogram**: as `metacooler dendrogram`, clusters the genomes of the map
   of the clusters hierarchically, from the contacts between them, and the
   contigs of each genome, from the contacts within it, and stores the trees in
@@ -170,10 +175,11 @@ metator pipeline [OPTIONS] INPUT...
 | `-P, --rec-overlap` | `90` | Overlap threshold (%) of the recursive partition. |
 | `--seed` | none | Seed of the partition and the recursive partition (see [Conventions](#conventions)). |
 | `--no-markers` | off | Leave out the step `markers`: the map of the clusters gets no marker genes of its contigs, and costs less to read; a map that held those of an earlier run keeps them. |
-| `--mges` | none | The MGE contigs, one name per line: adds the steps `mge` and `host`. |
+| `--mges` | none | The MGE contigs, one name per line: adds the steps `mge` and `host` (`mge` only with `--no-host`). |
 | `--mge-threshold-bin` | `0.8` | `--threshold-bin` of the step `mge`. |
 | `--mge-min-share` | `10` | `--min-share` of the step `host`. |
 | `--mge-min-contigs` | `5` | `--min-contigs` of the step `host`. |
+| `--no-host` | off | Leave out the step `host` of a run with `--mges`: the map of the clusters gets no hosts of its MGE clusters, and the run writes neither `tables/mge_hosts.txt` nor `plots/mge_hosts.pdf`. `--mge-min-share` and `--mge-min-contigs`, the thresholds of the step, are refused with it. Without `--mges`, the run has no step `host` anyway. |
 | `--no-dendrograms` | off | Leave out the step `dendrogram`: the map of the clusters gets no dendrograms of its genomes and contigs. |
 | `--no-scaffold` | off | Leave out the step `scaffold`: the map of the clusters gets no scaffolds of its MAGs, and the run writes no `scaffolds/`. |
 | `--scaffold` | off | Require the step `scaffold`: a run that cannot scaffold (from a map of one bin per contig, or without instaGRAAL's refine) is refused before any work, rather than left without it. |
@@ -205,6 +211,9 @@ metator pipeline 'L*_R1.bam' 'L*_R2.bam' -a assembly.fa -e DpnII -o binning
 
 # The clusters, then the MGE clusters and their hosts
 metator pipeline hicstuff/sample.metacool -a assembly.fa -e DpnII -t 16 -o binning --mges mges.txt
+
+# The clusters and the MGE clusters, without their hosts
+metator pipeline hicstuff/sample.metacool -a assembly.fa -e DpnII -t 16 -o binning --mges mges.txt --no-host
 
 # The clusters, without the scaffolds of the MAGs
 metator pipeline 'hicstuff_*/*.valid_idx.pairs.gz' -a assembly.fa -e DpnII -p sample -o binning --no-scaffold
@@ -510,7 +519,7 @@ metator dump binning/sample.metacool -o tables
 
 Find the MAGs that host the MGE clusters of the map from their contacts, and
 store them in the map. [`pipeline --mges`](#pipeline) runs it after
-`mge --reassign`. **API:** `metator.host.find_hosts`,
+`mge --reassign`, but with `--no-host`. **API:** `metator.host.find_hosts`,
 `metator.host.write_hosts`, `metator.metacool.write_map`. **Guide:**
 [Clustering mobile genetic elements](guides/mge.md#the-hosts).
 

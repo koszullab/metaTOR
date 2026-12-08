@@ -359,11 +359,11 @@ map order. `metator dump` writes the round in `clusters.txt` and
 
 ## Hosts of the MGE clusters
 
-`metator host` (and `pipeline --mges`) writes `tables/mge_hosts.txt`: one row
-per MGE cluster and MAG in contact, the MGE clusters in the order of the
-round `mge`, the MAGs of each by decreasing signal (see
-[Clustering mobile genetic elements](guides/mge.md#the-hosts)). Numbers are
-written in full.
+`metator host` (and `pipeline --mges`, but with `--no-host`) writes
+`tables/mge_hosts.txt`: one row per MGE cluster and MAG in contact, the MGE
+clusters in the order of the round `mge`, the MAGs of each by decreasing
+signal (see [Clustering mobile genetic elements](guides/mge.md#the-hosts)).
+Numbers are written in full.
 
 | Column | What it holds |
 |---|---|
@@ -708,10 +708,10 @@ parses line by line (`metator.report.read_txt` reads it back):
   unit changes or goes, not when one is added: a parser should skip what it
   does not know.
 - Sections, keys and tables that do not apply are left out: `mges` and
-  `hosts`, and their tables, before `metator mge` and `metator host`;
-  `dendrograms`, when the map holds none (`--no-dendrograms`, or dropped
-  since: see [Dendrograms](#dendrograms)); `scaffolds`, before
-  `metator scaffold`.
+  `hosts`, and their tables, before `metator mge` and `metator host` (`hosts`
+  after `pipeline --mges --no-host`); `dendrograms`, when the map holds none
+  (`--no-dendrograms`, or dropped since: see [Dendrograms](#dendrograms));
+  `scaffolds`, before `metator scaffold`.
 
 | Section | Keys |
 |---|---|
