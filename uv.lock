@@ -1225,7 +1225,7 @@ wheels = [
 [[package]]
 name = "metacooler"
 version = "0.6.0"
-source = { git = "https://github.com/js2264/metacooler?branch=devel#09c67999d91fcf77ed2ad5aa90d48818d7c42263" }
+source = { git = "https://github.com/js2264/metacooler?branch=js%2Finclude-fasta-metacooler#3e9bda2284c000b16fa03872b43d9fdde6cd64f3" }
 dependencies = [
     { name = "click" },
     { name = "cooler" },
@@ -1290,7 +1290,7 @@ requires-dist = [
     { name = "instagraal", specifier = ">=0.3.0" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "matplotlib", specifier = ">=3.9" },
-    { name = "metacooler", git = "https://github.com/js2264/metacooler?branch=devel" },
+    { name = "metacooler", git = "https://github.com/js2264/metacooler?branch=js%2Finclude-fasta-metacooler" },
     { name = "micomplete", specifier = ">=1.1.1" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "pandas", specifier = ">=2.2.2" },

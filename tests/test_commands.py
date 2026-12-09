@@ -607,3 +607,169 @@ def test_partition_prefix_names_the_clusters(metagenome_network, tmp_path, run_c
     overlapping = list(clusters.name[clusters["round"] == "overlapping"])
     assert overlapping and all(name.startswith("sample-1_metator_") and name.endswith("_00000") for name in overlapping)
     assert all(name.startswith("core_") for name in clusters.name[clusters["round"] == "core"])
+
+
+# ---------------------------------------------------------------------------
+# The sequences of the contigs that a map stores
+# ---------------------------------------------------------------------------
+def _with_sequences(metacool, assembly, bases=True):
+    """The map metacool, the sequences of its contigs stored in it from the
+    assembly, as hicstuff pipeline -M metacool stores them: their bases, or
+    without bases the md5 of each alone."""
+    metacooler.write_sequences(str(metacool), str(assembly), bases=bases)
+    return metacool
+
+
+def _records(path):
+    """The bases of each record of a FASTA file, by name."""
+    records = {}
+    for block in Path(path).read_text().split(">")[1:]:
+        head, _, body = block.partition("\n")
+        records[head.split()[0]] = "".join(body.split())
+    return records
+
+
+def _stores(metacool):
+    """What a map stores of the sequences of its contigs: "bases", "md5" or
+    None."""
+    sequences = metacooler.MetaCooler(str(metacool)).sequences
+    return None if sequences is None else "bases" if sequences.has_bases else "md5"
+
+
+def test_network_reads_the_sequences_that_its_map_stores(a_map, tmp_path, run_cli):
+    """From a map that stores the sequences of its contigs, network needs no
+    assembly: it measures the same contig data on them as on the assembly,
+    which it checks against them when given, and the map that it writes keeps
+    them, with or without --no-sequences."""
+    given = _with_sequences(a_map(), global_args["SUBSET_FASTA"])
+    tables = {}
+    for name, options in [("with", ["-a", global_args["SUBSET_FASTA"]]), ("without", []), ("md5", ["--no-sequences"])]:
+        out = tmp_path / name
+        run_cli("network", given, *options, "-e", "HindIII,DpnII", "-o", out, "-T", tmp_path / "tmp")
+        written = out / Path(given).name
+        tables[name] = mtn.map_contig_table(str(written))
+        assert _stores(written) == "bases"
+    pd.testing.assert_frame_equal(tables["with"], tables["without"])
+    pd.testing.assert_frame_equal(tables["with"], tables["md5"])
+
+
+def test_network_stores_the_sequences_of_the_assembly(a_map, tmp_path, run_cli, logged):
+    """From a map that stores none, the map that network writes stores the
+    sequences of its contigs, from the assembly; with --no-sequences, the md5
+    of each alone; a map that stores their md5s alone takes their bases."""
+    given = a_map()
+    assert _stores(given) is None
+    for name, options, stored in [("bases", [], "bases"), ("md5", ["--no-sequences"], "md5")]:
+        out = tmp_path / name
+        run_cli("network", given, "-a", global_args["SUBSET_FASTA"], *options, "-o", out, "-T", tmp_path / "tmp")
+        written = out / Path(given).name
+        assert _stores(written) == stored
+    sequences = metacooler.MetaCooler(str(tmp_path / "bases" / Path(given).name)).sequences
+    assert sequences.fetch() == _records(global_args["SUBSET_FASTA"])
+    what = "md5s of the sequences"
+    assert any(
+        level == "INFO" and f"and the {what} of its contigs, from {global_args['SUBSET_FASTA']}." in message
+        for level, message in logged()
+    )
+    # From the map of md5s: their bases.
+    md5 = tmp_path / "md5" / Path(given).name
+    run_cli("network", md5, "-a", global_args["SUBSET_FASTA"], "-o", tmp_path / "again", "-T", tmp_path / "tmp")
+    assert _stores(tmp_path / "again" / Path(given).name) == "bases"
+
+
+def test_network_from_pairs_stores_the_sequences_of_the_assembly(tmp_path, run_cli):
+    """The map that network makes from pairs files stores the sequences of its
+    contigs, from the assembly, which it needs: without it, the run is a
+    usage error, before anything is made."""
+    out = tmp_path / "out"
+    result = run_cli("network", global_args["SUBSET_PAIRS"], "-o", out, "-T", tmp_path / "tmp", exit_code=2)
+    assert "Missing option '-a' / '--assembly': the run makes its map from" in result.output
+    assert not out.exists()
+    for name, options, stored in [("bases", [], "bases"), ("md5", ["--no-sequences"], "md5")]:
+        out = tmp_path / name
+        run_cli("network", global_args["SUBSET_PAIRS"], "-a", global_args["SUBSET_FASTA"], *options, "-o", out,
+                "-T", tmp_path / "tmp")  # fmt: skip
+        assert _stores(out / "subset.assembly.metacool") == stored
+
+
+def _run_map(command, a_network_map, tmp_path, run_cli):
+    """A map of the subset that a run of command reads: with its network, and,
+    for validation, the partition that partition stored in it (see
+    _partitioned); its options too (the MGE list of mge: its first contig)."""
+    metacool = a_network_map()
+    if command == "validation":
+        metacool = _partitioned(metacool, tmp_path, run_cli)
+    mges = tmp_path / "mges.txt"
+    mges.write_text(f"{next(iter(_records(global_args['SUBSET_FASTA'])))}\n")
+    return metacool, ["-m", mges] if command == "mge" else []
+
+
+@pytest.mark.parametrize("command", ["network", "pipeline", "validation", "markers", "mge"])
+def test_a_run_without_the_assembly_from_a_map_that_stores_no_bases(command, a_network_map, tmp_path, run_cli, logged):
+    """Without the assembly, a run from a map that stores no bases of its
+    contigs, none or their md5s alone, is refused before any work, with the
+    reason logged as an error, and how to store them."""
+    source, options = _run_map(command, a_network_map, tmp_path, run_cli)
+    for stores, held in [(None, "no sequences of its contigs"), ("md5", "the md5s of its contigs alone")]:
+        metacool = Path(shutil.copyfile(source, tmp_path / f"{stores}.metacool"))
+        if stores == "md5":
+            _with_sequences(metacool, global_args["SUBSET_FASTA"], bases=False)
+        before = Path(metacool).read_bytes()
+        out = tmp_path / f"{command}-{stores}"
+        with pytest.raises(mtmc.MetacoolError) as error:
+            run_cli(command, metacool, *options, "-o", out, "-T", tmp_path / "tmp")
+        assert str(error.value) == (
+            f"{metacool} holds {held}: give the assembly that the map was made from (-a), or store the sequences of "
+            f"its contigs in it first ({mtmc.ADD_SEQUENCES})."
+        )
+        assert ("ERROR", str(error.value)) in logged()
+        assert Path(metacool).read_bytes() == before
+
+
+@pytest.mark.parametrize("command", ["network", "pipeline", "validation", "markers", "mge", "export"])
+@pytest.mark.parametrize("bases", [True, False], ids=["bases", "md5"])
+def test_a_run_refuses_an_assembly_of_other_bases_than_its_map(command, bases, a_network_map, tmp_path, run_cli, logged):
+    """An assembly whose bases are not those whose md5s the map records, with
+    their bases or alone, is refused before any work, naming the contigs."""
+    metacool, options = _run_map(command, a_network_map, tmp_path, run_cli)
+    _with_sequences(metacool, global_args["SUBSET_FASTA"], bases=bases)
+    records = _records(global_args["SUBSET_FASTA"])
+    name = next(iter(records))
+    changed = records[name][:-1] + ("A" if records[name][-1].upper() != "A" else "C")
+    other = tmp_path / "other.fa"
+    other.write_text("".join(f">{n}\n{changed if n == name else sequence}\n" for n, sequence in records.items()))
+    before = Path(metacool).read_bytes()
+    with pytest.raises(mtmc.MetacoolError) as error:
+        run_cli(command, metacool, "-a", other, *options, "-o", tmp_path / "out", "-T", tmp_path / "tmp")
+    assert str(error.value) == (
+        f"{metacool} is not a contact map of the contigs of the assembly {other}: 1 of its contig(s) have other bases "
+        f"in it than those whose md5s the map records: {name!r}. Give the assembly that the map was made from."
+    )
+    assert ("ERROR", str(error.value)) in logged()
+    assert Path(metacool).read_bytes() == before
+
+
+def test_pipeline_and_export_from_the_sequences_that_the_map_stores(a_map, tmp_path, run_cli):
+    """From a map that stores the sequences of its contigs, pipeline and export
+    need no assembly: the FASTA files of the clusters and of the MAGs hold the
+    bases of the assembly, each record its contig's."""
+    metacool = _with_sequences(a_map(), global_args["SUBSET_FASTA"])
+    out = tmp_path / "out"
+    run_cli("pipeline", metacool, "-F", "-o", out, "-s", "30000", "-e", "HindIII,DpnII", "-T", tmp_path / "tmp")
+    assembly = _records(global_args["SUBSET_FASTA"])
+    written = out / Path(metacool).name
+    assert _stores(written) == "bases"
+    mc = metacooler.MetaCooler(str(written))
+    mags = sorted(set(mc.genomes.name) - {"__unbinned__"})
+    assert mags
+    for mag in mags:
+        records = _records(out / "fasta" / "mags_with-mges" / f"{mag}.fa")
+        assert records and records == {name: assembly[name] for name in records}
+        assert _records(out / "fasta" / "mags" / f"{mag}.fa") == records
+    # export, without the assembly too: the same FASTA files.
+    again = tmp_path / "again"
+    run_cli("export", written, "-o", again, "-T", tmp_path / "tmp-export")
+    for mag in mags:
+        assert _records(again / "fasta" / "mags_with-mges" / f"{mag}.fa") == _records(
+            out / "fasta" / "mags_with-mges" / f"{mag}.fa"
+        )

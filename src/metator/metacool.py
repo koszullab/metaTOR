@@ -344,6 +344,107 @@ def check_map_lengths(metacool, contigs, lengths, of, where):
         )
 
 
+# The command that stores the sequences of the contigs in a map, which a run
+# without the assembly reads (see no_bases).
+ADD_SEQUENCES = "metacooler sequences add MAP --fasta ASSEMBLY"
+
+
+def holds_bases(mc):
+    """Whether the map mc (a metacooler.MetaCooler) stores the bases of its
+    contigs (its /sequences group, see metacooler.MetaCooler.sequences), which
+    a run reads in place of the assembly: hicstuff pipeline -M metacool,
+    metacooler create --fasta, and a network or pipeline run given the
+    assembly store them, but with --no-sequences, which stores their md5s
+    alone."""
+    sequences = mc.sequences
+    return sequences is not None and sequences.has_bases
+
+
+def no_bases(metacool, mc):
+    """Why the map metacool (mc, opened) cannot give the bases of its contigs to
+    a run without the assembly: it stores none, or their md5s alone."""
+    held = "the md5s of its contigs alone" if mc.sequences is not None else "no sequences of its contigs"
+    return (
+        f"{metacool} holds {held}: give the assembly that the map was made from (-a), or store the sequences of its "
+        f"contigs in it first ({ADD_SEQUENCES})."
+    )
+
+
+def check_map_assembly(metacool, mc, assembly, temp_dir=None):
+    """Refuse an assembly (a FASTA file, plain or compressed with gzip) that is
+    not the one whose sequences the map metacool (mc, opened) stores, their
+    bases or their md5s alone: an assembly that lacks a contig of the map, or
+    gives one other bases than those whose md5 the map records
+    (metacooler.check_assembly, which reads the whole assembly, a compressed
+    one copied, plain, in temp_dir). A map that stores no sequences records
+    nothing to check it against, and the lengths of its contigs are checked
+    where they are read (see check_map_lengths).
+
+    Raises
+    ------
+    MetacoolError
+        Naming the reason, and the contigs."""
+    import metacooler
+
+    if mc.sequences is None:
+        return
+    try:
+        with _metacooler_logging():
+            wrong = metacooler.check_assembly(metacool, assembly, temp_dir=temp_dir)
+    except (OSError, ValueError) as error:
+        raise MetacoolError(f"{metacool} is not a contact map of the contigs of the assembly: {error}") from error
+    if wrong:
+        raise MetacoolError(
+            f"{metacool} is not a contact map of the contigs of the assembly {assembly}: {len(wrong)} of its contig(s) "
+            f"have other bases in it than those whose md5s the map records: {_shown(wrong)}. Give the assembly that "
+            "the map was made from."
+        )
+
+
+@dataclass
+class StoredSequences:
+    """The sequences of the contigs that a run stores in the map that it writes
+    (see write_map), from its assembly (a FASTA file, plain or compressed with
+    gzip): their bases, a quarter of a byte per base, or with bases False
+    (--no-sequences) the md5 of each contig alone, which names the assembly
+    without holding it. A compressed assembly is copied, plain, in temp_dir as
+    it is read."""
+
+    assembly: str
+    bases: bool = True
+    temp_dir: str | None = None
+
+
+def sequences_to_store(mc, assembly, bases=True, temp_dir=None):
+    """The sequences that a network or pipeline run stores in the map that it
+    writes from the map mc (a metacooler.MetaCooler) and the assembly of -a
+    (None: none given), a StoredSequences, or None when it stores none: the
+    bases of the contigs of a map that stores none, or their md5s alone,
+    unless bases is False (--no-sequences), which stores their md5s alone in
+    a map that stores no sequences. A map that stores the bases keeps them."""
+    if assembly is None or holds_bases(mc) or (not bases and mc.sequences is not None):
+        return None
+    return StoredSequences(str(assembly), bases, None if temp_dir is None else str(temp_dir))
+
+
+def _store_sequences(path, sequences, outfile):
+    """Store in the map at path (the staged map of a session, of the map
+    outfile) the sequences of its contigs (a StoredSequences), in place of
+    those that it stores. An assembly whose sequences cannot be stored (a
+    contig missing, of another length, a byte that is no base) leaves the map
+    without them, as metacooler create does: the map is the same without
+    them, and the reason is logged as a warning."""
+    import metacooler
+
+    try:
+        metacooler.write_sequences(path, sequences.assembly, bases=sequences.bases, temp_dir=sequences.temp_dir)
+    except ValueError as error:
+        logger.warning(
+            f"The sequences of the contigs of {outfile} are not stored in it: {error} Store them from the assembly "
+            f"that the map was made from with {ADD_SEQUENCES.replace('MAP', str(outfile))}."
+        )
+
+
 # The key of the metadata of a map that holds the restriction enzymes of its
 # library, which hicstuff stores in the maps that it makes (hicstuff pipeline
 # -M metacool: those of -e, or those that it infers from the reads without
@@ -1637,6 +1738,7 @@ def write_map(
     drop_hosts=False,
     markers=None,
     scaffolds=None,
+    sequences=None,
     force=False,
     planned=None,
     mge_follows=False,
@@ -1728,6 +1830,11 @@ def write_map(
         The scaffolds of the MAGs of the map (metator scaffolds), stored alone
         (see _store_scaffolds), in place of those that the map holds. Every
         other write keeps those that the map holds (see SCAFFOLD_ENTRY).
+    sequences : StoredSequences, optional
+        The sequences of the contigs, from the assembly of a network or
+        pipeline run (see sequences_to_store), stored last, in place of those
+        that the map stores (their md5s alone). Every write keeps those that
+        the map stores, wherever its contigs go.
     force : bool
         Whether to replace an existing outfile: the input map itself, which a
         run updates in place, or another file.
@@ -1843,6 +1950,10 @@ def write_map(
         if clusters is not None:
             _check_clustered_contigs(metacool, contigs, clusters)
         writing, written = _what_is_written(contigs, network, rounds, clusters, mge, genomes, hosts, markers, scaffolds)
+        if sequences is not None:
+            what = "sequences" if sequences.bases else "md5s of the sequences"
+            writing += f", and the {what} of its contigs, from {sequences.assembly}"
+            written += f", and the {what} of its contigs"
         source = "in place" if in_place else f"from {metacool}"
         logger.info(f"Writing {outfile} {source}{writing}.")
         with _as_metacool_errors(), ExitStack() as session:
@@ -1899,6 +2010,10 @@ def write_map(
                 # links (a network run changes nothing it links), and the host
                 # entry, which the clusters of a validation carry.
                 _drop_hosts(staged)
+            if sequences is not None:
+                # Last: the map as the session wrote it, its contigs in their
+                # order of the map written.
+                _store_sequences(staged, sequences, outfile)
         logger.debug(f"{outfile} is written: the contact map{written}.")
     _warn_dropped_rounds(
         [entry for entry in later if not (mge_follows and entry["name"] == mtcl.MGE)], metacool, outfile, in_place

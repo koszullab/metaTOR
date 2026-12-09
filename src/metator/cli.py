@@ -661,15 +661,19 @@ def run_map(
     return outfile, outfile, None, enzyme
 
 
-def make_run_map(command, inputs, held, outfile, contig_data, assembly, min_quality, threads, tmp_dir, enzyme=None):
+def make_run_map(
+    command, inputs, held, outfile, contig_data, assembly, min_quality, threads, tmp_dir, enzyme=None, sequences=True
+):
     """Make the map of the contigs of a run (command) from its pairs or BAM files
     at outfile (see metator.inputs.make_map), the pairs of its BAM files in its
     temporary directory, tmp_dir, then open it, as the run reads it from now
     on, under its lock (see hold_map): the map that the run updates in place.
     Its metadata records the enzymes of the run (--enzyme, enzyme), as hicstuff
-    records those of its maps: a run from it takes them without --enzyme. A
-    failure is logged as an error, then raised (a MetacoolError): an earlier
-    map at outfile is then left as it was."""
+    records those of its maps: a run from it takes them without --enzyme. It
+    stores the sequences of its contigs, from the assembly: their bases, or
+    their md5s alone (sequences False: --no-sequences). A failure is logged as
+    an error, then raised (a MetacoolError): an earlier map at outfile is then
+    left as it was."""
     try:
         mti.make_map(
             inputs,
@@ -681,6 +685,7 @@ def make_run_map(command, inputs, held, outfile, contig_data, assembly, min_qual
             tmp_dir=tmp_dir,
             command=shlex.join(["metator", *sys.argv[1:]]),
             enzyme=enzyme,
+            sequences=sequences,
         )
     except mtmc.MetacoolError as error:
         logger.error(str(error))
@@ -866,6 +871,7 @@ def start_step(
     inputs=(),
     assembly=None,
     partition=False,
+    tmp_dir=None,
 ):
     """Start a partition or validation run (command) in outdir: its log file, the
     map that it writes (see step_map) and its directories of clusters
@@ -873,7 +879,10 @@ def start_step(
     run left them, as, with partition (a validation run), the plots of an
     earlier run (see refuse_earlier_plots), which force replaces, and what a
     run of an earlier version wrote in outdir, with or without force (see
-    refuse_earlier_outputs). Returns the time the run started too (see
+    refuse_earlier_outputs). With partition, the bases of the contigs of the
+    map, which the validation reads, from the assembly (-a) or the map (see
+    run_assembly; tmp_dir: the temporary directory of the run), refused before
+    anything is replaced. Returns the time the run started too (see
     generate_log_header)."""
     log_file = log_file_name(outdir, mtr.sample_name(input_map))
     started = generate_log_header(log_file, outdir=outdir)
@@ -882,6 +891,8 @@ def start_step(
     clusters = map_partition(input_map, planned, stored.digest) if partition else None
     if assembly is not None:
         check_assembly(assembly)
+    if partition:
+        run_assembly(input_map, planned, assembly, tmp_dir)
     bins_prefix = bin_prefix(prefix)
     # Refused, all of them, before anything is replaced: and the directory
     # that holds them (fasta) when it is no directory.
@@ -993,6 +1004,46 @@ def check_assembly(assembly):
     if not mio.check_is_fasta(assembly):
         logger.error(f"{assembly} is not a FASTA file: give the assembly that the map was made from.")
         raise ValueError
+
+
+def run_assembly(metacool, mc, assembly, tmp_dir=None):
+    """Refuse, before any work, a run on the map metacool (mc, opened) that
+    cannot read the bases of its contigs: without the assembly (-a: assembly
+    None), from a map that stores none, or their md5s alone (see
+    metator.metacool.no_bases), as the run reads the bases that the map stores
+    then; with it, an assembly that is not the one whose sequences the map
+    stores (see metator.metacool.check_map_assembly: a compressed one is
+    copied, plain, into tmp_dir as it is read), which the run reads then. The
+    reason is logged as an error, then MetacoolError is raised."""
+    try:
+        with mtmc.read_errors(metacool):
+            if assembly is not None:
+                mtmc.check_map_assembly(metacool, mc, assembly, tmp_dir)
+            elif not mtmc.holds_bases(mc):
+                raise mtmc.MetacoolError(mtmc.no_bases(metacool, mc))
+    except mtmc.MetacoolError as error:
+        logger.error(str(error))
+        raise
+
+
+def refuse_pairs_without_assembly(arguments, assembly):
+    """Refuse, as a usage error before anything is made, a network or pipeline
+    run from pairs or BAM files (arguments) without the assembly (-a), which
+    the run makes its map from; from a map, the run reads the sequences that
+    the map stores without it (see run_assembly). Arguments that cannot be
+    resolved are refused once the log of the run is started (see
+    run_inputs)."""
+    if assembly is not None:
+        return
+    try:
+        inputs = mti.resolve(arguments)
+    except Exception:
+        return
+    if inputs.kind != mti.MAP:
+        raise click.UsageError(
+            f"Missing option '-a' / '--assembly': the run makes its map from {inputs.describe()}, and the map is made "
+            "from the assembly of their contigs."
+        )
 
 
 def generate_log_header(log_path, **values):
@@ -1303,11 +1354,13 @@ def run_network(metacool, planned, assembly, depth, enzyme, normalization, tmp_d
     """The network of the contigs of a network or pipeline run, from its map
     (metacool, as the run read it under its lock: planned): the contig data,
     measured on the assembly (contig_data, when the run measured it already,
-    to make its map) and read from the map (see contig_data_from_map), and the
+    to make its map), or without it (None) on the bases that the map stores,
+    and read from the map (see contig_data_from_map), and the
     hits of the contigs of the map, counted on its contacts (see
     map_contacts)."""
     if contig_data is None:
-        contig_data = mtn.create_contig_data(assembly, depth, enzyme)
+        # Measured on the assembly, or on the bases that the map stores.
+        contig_data = mtn.create_contig_data(assembly, depth, enzyme, None if assembly is not None else planned.sequences)
     columns_from_map = contig_data_from_map(metacool, contig_data, normalization, enzyme, depth)
     contacts = map_contacts(metacool)
     names = planned.contigs["name"]
@@ -1492,14 +1545,37 @@ def _options(*decorators):
     return decorate
 
 
-ASSEMBLY_HELP = "The assembly that the map was made from: a FASTA file, plain or compressed with gzip."
+# -a of the steps that run on a map: by default, the sequences of its contigs
+# that the map stores (see run_assembly).
+ASSEMBLY_HELP = (
+    "The assembly that the map was made from: a FASTA file, plain or compressed with gzip. Default: the sequences of "
+    "the contigs that the map stores (hicstuff pipeline -M metacool and metacooler create --fasta store them, and so "
+    "does a network or pipeline run given the assembly). Given, it must hold the bases whose md5s the map records, "
+    "when it stores them."
+)
+# -a of network and pipeline: the map that a run makes from pairs or BAM files
+# is made from it, and stores the sequences of its contigs.
+RUN_ASSEMBLY_HELP = (
+    "The assembly of the contigs: a FASTA file, plain or compressed with gzip. Required to make the map from pairs or "
+    "BAM files, which then stores the sequences of its contigs. From a map, the default is the sequences of the "
+    "contigs that it stores (hicstuff pipeline -M metacool and metacooler create --fasta store them); given, it must "
+    "hold the bases whose md5s the map records, and the map that the run writes stores the sequences of its contigs "
+    "when the map holds none (see --no-sequences)."
+)
 # A validation or pipeline run writes the clusters that miComplete checks
 # from the assembly through metacooler (see
 # metator.validation.write_overlapping_fasta), which decompresses a
 # gzip-compressed one into the temporary directory of the run first, once.
-CHECKED_ASSEMBLY_HELP = (
-    ASSEMBLY_HELP + " A compressed one is decompressed once, into the temporary directory of the run, for the FASTA "
-    "files of the clusters."
+DECOMPRESSED_HELP = (
+    " A compressed one is decompressed once, into the temporary directory of the run, for the FASTA files of the clusters."
+)
+CHECKED_ASSEMBLY_HELP = ASSEMBLY_HELP + DECOMPRESSED_HELP
+# --no-sequences of network and pipeline.
+NO_SEQUENCES_HELP = (
+    "Store the md5 of each contig alone, not its bases, in the map that the run makes from pairs or BAM files, or "
+    "writes from a map that stores no sequences: by default, it stores the sequences of the contigs of the assembly "
+    "(-a), a quarter of a byte per base, so that the later steps, metator export and metacooler fasta need no "
+    "assembly but the map. A map that stores their bases keeps them."
 )
 TMPDIR_TABLES_HELP = (
     "Temporary directory, where the run writes, in a directory of its own, the clusters that miComplete checks (at "
@@ -1548,7 +1624,11 @@ MIN_CONTIGS_HELP = "The number of contigs of a MAG in contact with an MGE cluste
 
 
 def assembly_option(help):
-    return _option("-a", "--assembly", required=True, metavar="FILE", panel="Input", help=help)
+    return _option("-a", "--assembly", metavar="FILE", panel="Input", help=help)
+
+
+def no_sequences_option(help):
+    return _option("--no-sequences", is_flag=True, panel="Input", help=help)
 
 
 MAP_HELP = (
@@ -1656,12 +1736,13 @@ def inplace_option(help):
     return _option("--inplace", is_flag=True, help=help)
 
 
-def network_options(normalization_short, assembly_help=ASSEMBLY_HELP):
-    """Options of the network step: the assembly, what is measured on its contigs,
-    and the normalization; the short alias of --normalization is -n in network,
-    -m in pipeline."""
+def network_options(normalization_short, assembly_help=RUN_ASSEMBLY_HELP, no_sequences_help=NO_SEQUENCES_HELP):
+    """Options of the network step: the assembly, the sequences that the map
+    stores, what is measured on its contigs, and the normalization; the short
+    alias of --normalization is -n in network, -m in pipeline."""
     return _options(
         assembly_option(assembly_help),
+        no_sequences_option(no_sequences_help),
         _option(
             "-d",
             "--depth",
@@ -1863,6 +1944,7 @@ def cli():
 def network(
     input,  # the arguments INPUT...
     assembly,
+    no_sequences,
     depth,
     enzyme,
     normalization,
@@ -1916,7 +1998,18 @@ def network(
     metator network has run on, which dump refuses, [cyan]metacooler network
     MAP --level contig --balance metator_<normalization>[/] writes it, with a
     row per contig for the contacts within it, which are no edge.
+
+    The GC content and the restriction sites of the contigs are measured on
+    their bases: those of the assembly (-a), or, without it, those that the
+    map stores (hicstuff pipeline -M metacool and metacooler create --fasta
+    store them). A map made from pairs or BAM files stores the sequences of
+    its contigs, from the assembly, which it needs; the map that the run
+    writes from a map that stores none, given the assembly, stores them too
+    (--no-sequences: the md5 of each contig alone).
     """
+    # From pairs or BAM files, the assembly that the run makes its map from,
+    # required.
+    refuse_pairs_without_assembly(input, assembly)
     # Private temporary directory inside --tmpdir, and the lock of the map
     # the run writes, held until its end.
     with private_tmp_dir(tmpdir, clean_up=not no_clean_up) as tmp_dir, ExitStack() as held:
@@ -1950,16 +2043,35 @@ def network(
             inplace,
             force,
         )
-        check_assembly(assembly)
+        if assembly is not None:
+            check_assembly(assembly)
+        # From a map, the bases of its contigs: those of the assembly, checked
+        # against those that the map stores, or those of the map (see
+        # run_assembly); and the sequences that the map that the run writes
+        # stores when the map holds none.
+        stored_sequences = None
+        if planned is not None:
+            run_assembly(map, planned, assembly, tmp_dir)
+            stored_sequences = mtmc.sequences_to_store(planned, assembly, not no_sequences, tmp_dir)
 
         # From pairs or BAM files, the map of the contigs, made in the output
         # directory, which the run then updates in place, from the contig data
-        # measured on the assembly.
+        # measured on the assembly, with the sequences of its contigs.
         contig_data = None
         if planned is None:
             contig_data = mtn.create_contig_data(assembly, depth, enzyme)
             planned = make_run_map(
-                "network", inputs, held, metacool_file, contig_data, assembly, min_quality, threads, tmp_dir, enzyme
+                "network",
+                inputs,
+                held,
+                metacool_file,
+                contig_data,
+                assembly,
+                min_quality,
+                threads,
+                tmp_dir,
+                enzyme,
+                sequences=not no_sequences,
             )
 
         # The contig data, measured on the assembly and read from the map,
@@ -1971,7 +2083,15 @@ def network(
         # network, which it drops, with a warning.
         stale = stale_partition(planned, contacts, network.table, normalization)
         drop_hosts = stale_hosts(planned, contacts, network.table, normalization)
-        write_map(map, metacool_file, planned, "the map with the network of its contigs", network=network, drop_hosts=drop_hosts)
+        write_map(
+            map,
+            metacool_file,
+            planned,
+            "the map with the network of its contigs",
+            network=network,
+            drop_hosts=drop_hosts,
+            sequences=stored_sequences,
+        )
         if stale:
             logger.warning(
                 f"{metacool_file} holds a partition of another network than the one stored in it now, which the run "
@@ -2144,7 +2264,8 @@ def validation(
 
     The clusters to validate are the overlapping clusters of the partition
     that [cyan]metator partition MAP[/] stored in the map that reach
-    --size: the run writes their FASTA files from the assembly, in its
+    --size: the run writes their FASTA files from the assembly (-a), or
+    without it from the sequences of the contigs that the map stores, in its
     temporary directory, for miComplete to check.
 
     Recursively decontaminate the contaminated clusters evaluated by
@@ -2156,7 +2277,8 @@ def validation(
     the clusters in the map, each final cluster a genome of the map, with
     the marker genes of the contigs, found in the final clusters as
     [cyan]metator markers[/] finds them (from the assembly, which must give
-    every contig of the map), from which metacooler computes the quality of
+    every contig of the map, or from the bases that the map stores), from
+    which metacooler computes the quality of
     any cluster or genome: the tables of the validation stay in its
     temporary directory, which -N keeps, and [cyan]metator dump MAP[/]
     writes them from the map, their summary computed from it.
@@ -2209,6 +2331,7 @@ def validation(
             [assembly],
             assembly,
             partition=True,
+            tmp_dir=tmp_dir,
         )
 
         # The validation of the partition, in the temporary directory of the
@@ -2265,7 +2388,12 @@ def validation(
         "the clusters of the run (the map of the clusters)",
     )
 )
-@network_options("-m", CHECKED_ASSEMBLY_HELP)
+@network_options(
+    "-m",
+    RUN_ASSEMBLY_HELP + DECOMPRESSED_HELP,
+    NO_SEQUENCES_HELP + f" With it, the map of the scaffolds ({mtsc.MAP_SUFFIX}) stores the md5 of each of its sequences "
+    "alone too.",
+)
 @min_quality_option()
 @partition_options(
     iterations=100,
@@ -2403,6 +2531,7 @@ def validation(
 def pipeline(
     input,  # the arguments INPUT...
     assembly,
+    no_sequences,
     depth,
     enzyme,
     normalization,
@@ -2454,6 +2583,17 @@ def pipeline(
     output directory, under the name of the map, which it leaves as it was
     (--inplace updates a map given in place); the map that it makes, it
     updates in place.
+
+    The bases of the contigs, which the run measures the GC content and the
+    restriction sites of the contigs on, and writes the FASTA files of the
+    clusters from, are those of the assembly (-a), or, from a map, without
+    it, those that the map stores (hicstuff pipeline -M metacool and
+    metacooler create --fasta store them). A map made from pairs or BAM
+    files stores the sequences of its contigs, from the assembly, which it
+    needs; the map of the clusters of a run from a map that stores none,
+    given the assembly, stores them too (--no-sequences: the md5 of each
+    contig alone): the later steps, metator export and metacooler fasta
+    need no assembly but the map.
 
     The network counts every pair, as a contact map does. A validation step
     decontaminates the clusters when it's necessary; it is the critical step
@@ -2542,6 +2682,9 @@ def pipeline(
     # --no-scaffold (not made by a run that has no step scaffolds).
     out_names = [name for name in PIPELINE_DIRS if name != mto.MGES_DIR or mges is not None]
     out_names += [] if no_scaffold else [mtsc.SCAFFOLDS_DIR]
+    # From pairs or BAM files, the assembly that the run makes its map from,
+    # required.
+    refuse_pairs_without_assembly(input, assembly)
     # Private temporary directory inside --tmpdir, out of those directories
     # and of those of the results of an earlier version, which its step
     # export refuses, and the lock of the map the run writes, held until its
@@ -2599,15 +2742,19 @@ def pipeline(
         # scaffold, and says why it cannot where the step would be; with
         # --scaffold, a run that cannot is refused; --no-scaffold leaves it
         # out. An enzyme that Biopython does not know is refused, but with
-        # --no-scaffold.
+        # --no-scaffold. The map of the clusters stores the bases of its
+        # contigs, but with --no-sequences from a map that stores none (see
+        # metator.metacool.sequences_to_store): metator scaffolds then reads
+        # them without the assembly.
+        bases = (planned is not None and mtmc.holds_bases(planned)) or not no_sequences
         if no_scaffold:
             unscaffolded = (
                 logging.INFO,
                 f"--no-scaffold: the run has no step scaffolds, {SCAFFOLD_STEP}: "
-                f"{scaffold_later(metacool_file, inputs, enzyme)} stores them in the map of the clusters.",
+                f"{scaffold_later(metacool_file, inputs, enzyme, bases)} stores them in the map of the clusters.",
             )
         else:
-            unscaffolded = check_scaffold(inputs, map, metacool_file, enzyme, required=scaffold)
+            unscaffolded = check_scaffold(inputs, map, metacool_file, enzyme, required=scaffold, bases=bases)
         scaffold = unscaffolded is None
 
         # The outputs of an earlier run (the directories that the run makes
@@ -2645,7 +2792,16 @@ def pipeline(
         # of an earlier run are replaced (a map whose columns cannot give what
         # the normalization needs is refused once the assembly is read), and
         # the contacts of its contigs, weighed with the normalization.
-        check_assembly(assembly)
+        if assembly is not None:
+            check_assembly(assembly)
+        # From a map, the bases of its contigs: those of the assembly, checked
+        # against those that the map stores, or those of the map (see
+        # run_assembly); and the sequences that the map of the clusters
+        # stores when the map holds none.
+        stored_sequences = None
+        if planned is not None:
+            run_assembly(map, planned, assembly, tmp_dir)
+            stored_sequences = mtmc.sequences_to_store(planned, assembly, not no_sequences, tmp_dir)
         # From pairs or BAM files, a step more, first: the map of the contigs,
         # made in the output directory from the contig data measured on the
         # assembly, which the run then updates in place; with --mges, two more
@@ -2667,7 +2823,17 @@ def pipeline(
             if mges_list is not None:
                 check_mges_of_the_assembly(assembly, contig_data, mges_list)
             planned = make_run_map(
-                "pipeline", inputs, held, metacool_file, contig_data, assembly, min_quality, threads, tmp_dir, enzyme
+                "pipeline",
+                inputs,
+                held,
+                metacool_file,
+                contig_data,
+                assembly,
+                min_quality,
+                threads,
+                tmp_dir,
+                enzyme,
+                sequences=not no_sequences,
             )
         log_stage(step + 1, "network", f"the contigs of {map} and their contacts", stages)
         network, contacts = run_network(map, planned, assembly, depth, enzyme, normalization, tmp_dir, contig_data)
@@ -2688,7 +2854,8 @@ def pipeline(
         # assembly decompressed once for the run when it is compressed: the
         # FASTA files of the clusters are written from it, the sequences of
         # the contigs that their marker genes are found on read from it, and
-        # the FASTA files of the MGE clusters in the step mge.
+        # the FASTA files of the MGE clusters in the step mge; without it
+        # (plain None), from the bases that the map stores.
         log_stage(
             step + 3,
             "validation",
@@ -2750,6 +2917,8 @@ def pipeline(
             # The step scaffolds finds the scaffolds of the MAGs again, which
             # the map drops as the clusters regroup the contigs.
             scaffolds_follow=scaffold,
+            # The sequences of the contigs, when the map holds none.
+            sequences=stored_sequences,
         )
 
         if mges_list is None:
@@ -2806,6 +2975,7 @@ def pipeline(
                 stages - 1,
                 stages,
                 enzyme=enzyme,
+                sequences=not no_sequences,
             )
         else:
             level, why = unscaffolded
@@ -2988,19 +3158,21 @@ def run_dendrogram_step(metacool, step, stages, scaffold=False):
 SCAFFOLD_STEP = "which orders and orients the contigs of each MAG into scaffolds with instaGRAAL"
 
 
-def scaffold_later(metacool, inputs, enzyme=None):
+def scaffold_later(metacool, inputs, enzyme=None, bases=False):
     """The command that stores the scaffolds of the MAGs in the map of the
     clusters of a pipeline run that has no step scaffolds, metacool, as its log
-    says it: metator scaffolds, with --pairs for a run from pairs or BAM files
-    (inputs, see metator.inputs.resolve), whose map has one bin per contig,
-    and the enzymes of the run (enzyme), which count their contacts."""
-    command = f"{SCAFFOLD_COMMAND} {metacool} -a ASSEMBLY"
+    says it: metator scaffolds, with the assembly (-a) but when the map of the
+    clusters stores the bases of its contigs (bases), with --pairs for a run
+    from pairs or BAM files (inputs, see metator.inputs.resolve), whose map has
+    one bin per contig, and the enzymes of the run (enzyme), which count their
+    contacts."""
+    command = f"{SCAFFOLD_COMMAND} {metacool}" + ("" if bases else " -a ASSEMBLY")
     if inputs.kind != mti.MAP:
         command += " --pairs PAIRS" + (f" -e {enzyme}" if enzyme is not None else "")
     return command
 
 
-def check_scaffold(inputs, input_map, metacool, enzyme=None, required=False):
+def check_scaffold(inputs, input_map, metacool, enzyme=None, required=False, bases=False):
     """Whether a pipeline run has its step scaffolds, decided before any work.
 
     The run cannot scaffold without instaGRAAL's refine (see
@@ -3020,7 +3192,8 @@ def check_scaffold(inputs, input_map, metacool, enzyme=None, required=False):
         Why the run has no step scaffolds, and the level that its log says it
         at: a warning without refine, which metaTOR depends on, and how to
         scaffold the MAGs of the map of the clusters (metacool) once it is
-        installed; None if the run has the step."""
+        installed (without the assembly when the map stores the bases of its
+        contigs, bases: see scaffold_later); None if the run has the step."""
     try:
         if enzyme is not None:
             mtsc.restriction_enzymes(enzyme)
@@ -3029,7 +3202,8 @@ def check_scaffold(inputs, input_map, metacool, enzyme=None, required=False):
         elif (missing := mtsc.refine_missing()) is not None:
             return logging.WARNING, (
                 f"The run has no step scaffolds, {SCAFFOLD_STEP}: it needs instaGRAAL's refine, and {missing}: "
-                f"{mtsc.INSTALL}, then {scaffold_later(metacool, inputs, enzyme)} stores them in the map of the clusters."
+                f"{mtsc.INSTALL}, then {scaffold_later(metacool, inputs, enzyme, bases)} stores them in the map of the "
+                "clusters."
             )
         if inputs.kind == mti.MAP:
             with mtmc.read_errors(input_map):
@@ -3051,11 +3225,13 @@ def check_scaffold(inputs, input_map, metacool, enzyme=None, required=False):
     return None
 
 
-def run_scaffold_step(metacool, assembly, outdir, tmp_dir, pairs, threads, step, stages, enzyme=None):
+def run_scaffold_step(metacool, assembly, outdir, tmp_dir, pairs, threads, step, stages, enzyme=None, sequences=True):
     """The step scaffolds of a pipeline run, its step step, the last before
     export, on the map of its clusters, metacool, once no step
     changes it again: the scaffolds of its MAGs, from the assembly (plain: see
-    metator.validation.plain_assembly) and the pairs files of the run (pairs:
+    metator.validation.plain_assembly; None: the bases that the map stores;
+    the map of the scaffolds stores the sequences of its scaffolds, or with
+    sequences False their md5s alone) and the pairs files of the run (pairs:
     none from a map, whose bins resolve its contigs; counted in the
     restriction fragments of the enzymes of the run, enzyme, when it has them;
     see run_scaffold), in outdir/scaffolds, and stored in the map, in place.
@@ -3065,7 +3241,18 @@ def run_scaffold_step(metacool, assembly, outdir, tmp_dir, pairs, threads, step,
     log_stage(step, "scaffolds", "the contigs of each MAG ordered and oriented into scaffolds by instaGRAAL", stages)
     try:
         # The map as the steps before wrote it, opened by run_scaffold.
-        run_scaffold(metacool, metacool, None, assembly, outdir, tmp_dir, pairs, threads, enzyme=enzyme if pairs else None)
+        run_scaffold(
+            metacool,
+            metacool,
+            None,
+            assembly,
+            outdir,
+            tmp_dir,
+            pairs,
+            threads,
+            enzyme=enzyme if pairs else None,
+            sequences=sequences,
+        )
     except BaseException:
         logger.info(
             f"The run stopped in its step {step}, scaffolds: {metacool} holds the rest of the run; run {SCAFFOLD_COMMAND} "
@@ -3083,7 +3270,8 @@ def write_map_outputs(metacool, assembly, outdir, tmp_dir):
     writes (see run_export), and the pipeline in its step export: fasta/mags, the FASTA files of
     its MAGs, each as its contigs and stitched (see
     metator.outputs.write_fasta_files, from the assembly of the run, plain: see
-    metator.validation.plain_assembly; none without it); cool, the cool file of
+    metator.validation.plain_assembly, or without it from the bases that the
+    map stores; none from a map that stores none); cool, the cool file of
     each, with the MGE clusters that it hosts, balanced (see
     metator.outputs.write_cool_files); and tables, the tables of metator dump
     (see metator.dump.dump). The directories are those that the run made anew
@@ -3098,7 +3286,8 @@ def write_map_outputs(metacool, assembly, outdir, tmp_dir):
         mc = mtmc.open_map(metacool)
         mags = mto.map_mags(mc)
         hosted = mto.hosted_mges(metacool, mc)
-    if assembly is not None:
+        bases = assembly is not None or mtmc.holds_bases(mc)
+    if bases:
         mags_dir = join(outdir, mto.MAGS_DIR)
         mto.write_fasta_files(metacool, assembly, mags_dir, genomes=mags, temp_dir=tmp_dir)
         logger.info(f"The FASTA files of the {len(mags)} MAG(s) of the run, each as its contigs and stitched: {mags_dir}")
@@ -3211,7 +3400,9 @@ def mge(
 
     Writes the FASTA files of the MGE clusters in fasta/mges (fasta/mges_random
     with --random), two for each MGE cluster, named after it: MGE.fa, its
-    contigs, and MGE.stitched.fa, one record, its contigs joined by 200 "N".
+    contigs, and MGE.stitched.fa, one record, its contigs joined by 200 "N";
+    from the assembly (-a), or without it from the sequences of the contigs
+    that the map stores.
 
     The MGE clusters are stored in the map, MAP: as the round mge of its
     clustering rounds (its /clusters group), with their contigs and their
@@ -3261,8 +3452,10 @@ def mge(
         metacool_file, planned = step_map("mge", map, outdir, inplace, force, held, inputs=[assembly, mges], rounds=[name])
         # The assembly that metacooler writes the FASTA files of the MGE
         # clusters from, refused as the network, the validation and the
-        # pipeline refuse it.
-        check_assembly(assembly)
+        # pipeline refuse it, or without it the bases that the map stores.
+        if assembly is not None:
+            check_assembly(assembly)
+        run_assembly(map, planned, assembly, tmp_dir)
         # The summary and the FASTA file of an earlier version, which would
         # pass for this run's, and the FASTA files of an earlier run, which -F
         # replaces.
@@ -3597,8 +3790,9 @@ def markers(
 ):
     """Find the marker genes of the contigs, as miComplete finds them.
 
-    [cyan]metator markers MAP -a ASSEMBLY[/] finds on each contig of the map
-    the marker genes of miComplete, of its bacterial and archaeal sets
+    [cyan]metator markers MAP -a ASSEMBLY[/] (without -a, from the bases of
+    the contigs that the map stores) finds on each contig of the map the
+    marker genes of miComplete, of its bacterial and archaeal sets
     (Bact105, Arch131), as miComplete finds them in a bin, and stores them in
     the map: summed over the contigs of a group, they give its completeness,
     redundancy, weighted completeness and weighted redundancy without finding
@@ -3659,10 +3853,13 @@ def markers(
     # The lock of the map the run writes, held until its end.
     with ExitStack() as held:
         # The map that the run stores the markers in, checked and locked, and
-        # the assembly, which gives the sequences of its contigs; then the
-        # markers, found and stored (see run_markers).
+        # the assembly, which gives the sequences of its contigs, or without
+        # it the bases that the map stores; then the markers, found and
+        # stored (see run_markers).
         metacool_file, planned = step_map("markers", map, outdir, inplace, force, held, inputs=[assembly])
-        check_assembly(assembly)
+        if assembly is not None:
+            check_assembly(assembly)
+        run_assembly(map, planned, assembly)
         run_markers(map, metacool_file, planned, assembly, threads, evalue, bias, domain_cutoff)
 
     log_end(started, "Contact map with the marker genes of its contigs written", metacool_file)
@@ -3682,7 +3879,8 @@ def run_markers(
 
     The sequences of the contigs of the map metacool, as the run read it
     (planned), come from the assembly, which must give every contig of the
-    map, with its length (see read_sequences); their markers are found in the
+    map, with its length, or without it (None) from the map, which stores
+    them (see read_sequences); their markers are found in the
     genomes of the map (see metator.markers.contig_markers), threads at a
     time, with miComplete's thresholds (evalue, bias, domain_cutoff): what the
     map or the assembly cannot give is refused before anything is written. The
@@ -3702,8 +3900,9 @@ def run_markers(
 
 def read_sequences(metacool, planned, assembly):
     """The sequences of the contigs of the map metacool, as the run read it
-    (planned), from the assembly (see metator.markers.read_contigs): what the
-    map or the assembly cannot give is logged as an error, then raised (a
+    (planned), from the assembly, or without it (None) from the bases that the
+    map stores (see metator.markers.read_contigs): what the map or the
+    assembly cannot give is logged as an error, then raised (a
     MetacoolError)."""
     try:
         with mtmc._metacooler_logging():
@@ -3848,7 +4047,17 @@ def scaffold_pairs(pairs):
 
 
 def run_scaffold(
-    metacool, outfile, planned, assembly, outdir, tmp_dir, pairs=None, threads=1, junction=mtsc.JUNCTION, enzyme=None
+    metacool,
+    outfile,
+    planned,
+    assembly,
+    outdir,
+    tmp_dir,
+    pairs=None,
+    threads=1,
+    junction=mtsc.JUNCTION,
+    enzyme=None,
+    sequences=True,
 ):
     """Scaffold the MAGs of a map, as metator scaffolds does, and the step
     scaffolds of pipeline on the map of its clusters.
@@ -3861,8 +4070,11 @@ def run_scaffold(
     a time, in the restriction fragments of the enzymes of the library,
     enzyme, or in bins of 5 kb without them; junction: the sequence between
     two contigs joined; tmp_dir: the temporary directory of the run), which
-    records the command line of the run; the reason it cannot is logged as an
-    error, then raised. Then they are stored in the map of the run, outfile,
+    records the command line of the run, and stores the sequences of its
+    scaffolds and other contigs (or with sequences False their md5s alone),
+    from the assembly, or without it (None) from the bases that the map
+    stores; the reason it cannot is logged as an error, then raised. Then
+    they are stored in the map of the run, outfile,
     written from metacool: the scaffolds of each MAG, in place of those of an
     earlier run, and the run under the scaffolds entry of its metator metadata
     (see metator.metacool.write_map)."""
@@ -3879,6 +4091,7 @@ def run_scaffold(
             junction=junction,
             enzyme=enzyme,
             command=shlex.join(["metator", *sys.argv[1:]]),
+            sequences=sequences,
         )
     except mtmc.MetacoolError as error:
         logger.error(str(error))
@@ -3918,6 +4131,11 @@ def scaffold_entry(scaffolded):
     + written_map_help("where each contig of a MAG is in its scaffolds, and the scaffolds of each MAG"),
 )
 @assembly_option(ASSEMBLY_HELP)
+@no_sequences_option(
+    f"Store the md5 of each sequence of the map of the scaffolds ({mtsc.MAP_SUFFIX}) alone, not its bases: by default, "
+    "it stores the sequence of each scaffold and of each other contig, a quarter of a byte per base, as the map of "
+    "the contigs stores theirs."
+)
 @_option(
     "--pairs",
     metavar="FILE",
@@ -3972,6 +4190,7 @@ def scaffold_entry(scaffolded):
 def scaffolds(
     map,  # the argument MAP
     assembly,
+    no_sequences,
     pairs,
     enzyme,
     junctions,
@@ -4007,7 +4226,11 @@ def scaffolds(
     the map, if its bins are within its contigs (hicstuff pipeline -M
     metacool, one bin per restriction fragment, or --binning 1000). A map of
     one bin per contig, as [cyan]metator pipeline[/] makes it from pairs or
-    BAM files, needs --pairs. It writes in DIR/scaffolds, for each MAG:
+    BAM files, needs --pairs. The bases of the contigs are those of the
+    assembly (-a), checked against those whose md5s the map records, or
+    without it those that the map stores (hicstuff pipeline -M metacool,
+    metacooler create --fasta, and a network or pipeline run given the
+    assembly store them). It writes in DIR/scaffolds, for each MAG:
 
     - MAG.fa: its scaffolds, MAG_scaffold_1, MAG_scaffold_2..., their contigs
       joined by --junctions;
@@ -4025,7 +4248,8 @@ def scaffolds(
     where the reads fall on the scaffolds (--pairs), or else each bin of the
     map in the bin of the scaffolds that holds its middle; its genomes those
     of the map, with their columns and those of scaffolds.txt, and their
-    dendrograms if the map has some.
+    dendrograms if the map has some; and the sequence of each scaffold and of
+    each other contig (the md5 of each alone with --no-sequences).
 
     Last, the run stores the scaffolds in the map of the clusters, which keeps
     its order, in its /scaffolds group (metacooler's): the parts of the
@@ -4075,7 +4299,8 @@ def scaffolds(
             raise click.BadParameter(str(error), param_hint="'-e' / '--enzyme'") from None
     refuse_tmpdir_in_the_clusters(tmpdir, outdir, (mtsc.SCAFFOLDS_DIR,), ())
     scaffold_input(map)
-    check_assembly(assembly)
+    if assembly is not None:
+        check_assembly(assembly)
     pairs_files = scaffold_pairs(pairs)
     refuse_an_input_in_the_outputs([mtmc.map_file(map), assembly, *pairs_files], outdir, [mtsc.SCAFFOLDS_DIR])
     refuse_output_dir(scaffolds_dir, force)
@@ -4099,8 +4324,23 @@ def scaffolds(
         # The map that the run stores the scaffolds in, checked and locked;
         # then the scaffolds, found and stored (see run_scaffold).
         metacool_file, planned = step_map("scaffolds", map, outdir, inplace, force, held, inputs=[assembly, *pairs_files])
+        # The bases of the contigs of the MAGs: those of the assembly,
+        # checked against those that the map stores, or those of the map.
+        run_assembly(map, planned, assembly, tmp_dir)
         make_output_dir(scaffolds_dir, force)
-        run_scaffold(map, metacool_file, planned, assembly, outdir, tmp_dir, pairs_files, threads, junctions, enzyme)
+        run_scaffold(
+            map,
+            metacool_file,
+            planned,
+            assembly,
+            outdir,
+            tmp_dir,
+            pairs_files,
+            threads,
+            junctions,
+            enzyme,
+            sequences=not no_sequences,
+        )
     log_end(started, "Contact map with the scaffolds of its MAGs written", metacool_file)
 
 
@@ -4245,19 +4485,26 @@ def write_round_fasta(metacool, assembly, outdir, groups, tmp_dir):
 
 def run_export(metacool, assembly, outdir, tmp_dir, force):
     """Write the outputs of a run in its output directory, outdir, from the map
-    of its clusters, metacool, and its assembly (None: without the FASTA
-    files), as metator export does (see export), and the step export of
+    of its clusters, metacool, and its assembly (None: the FASTA files from
+    the bases that the map stores, or without them, from a map that stores
+    none), as metator export does (see export), and the step export of
     pipeline, at its end; tmp_dir: the temporary directory of the run. force
     (-F) replaces the outputs of an earlier run (those that the pipeline made
     anew, in its step export), and removes the table and the plot of its
     hosts from a map that holds none (see refuse_earlier_hosts). The reason
     of a refusal or of a failure is logged as an error, then raised."""
-    # The map and the assembly, checked before any work.
+    # The map and the assembly, checked before any work: the assembly against
+    # the sequences that the map stores, if any (see run_assembly). The FASTA
+    # files are written from the assembly, or without it from the bases that
+    # the map stores; from a map that stores none, not at all.
     run_input(metacool)
     if assembly is not None:
         check_assembly(assembly)
     state = map_state(metacool)
     opened = open_input_map(metacool)
+    if assembly is not None:
+        run_assembly(metacool, opened, assembly, tmp_dir)
+    bases = assembly is not None or mtmc.holds_bases(opened)
     rounds = [entry.get("name") for entry in opened.cluster_rounds]
 
     # The folders that the run makes anew (the FASTA files with the
@@ -4272,10 +4519,10 @@ def run_export(metacool, assembly, outdir, tmp_dir, force):
     fasta += [
         name for name, round_name in [(mto.MGES_DIR, mtcl.MGE), (mto.MGES_RANDOM_DIR, mtcl.MGE_RANDOM)] if round_name in rounds
     ]
-    made = (fasta if assembly is not None else []) + [mto.COOL_DIR]
+    made = (fasta if bases else []) + [mto.COOL_DIR]
     refuse_an_input_in_the_outputs([mtmc.map_file(metacool), assembly], outdir, made)
     refuse_earlier_outputs(outdir, EXPORT_EARLIER_OUTPUTS, keep=(metacool,))
-    if assembly is not None:
+    if bases:
         refuse_no_directory(join(outdir, mto.FASTA_DIR), "the FASTA files of the run")
     for name in made:
         refuse_output_dir(join(outdir, name), force)
@@ -4317,15 +4564,17 @@ def run_export(metacool, assembly, outdir, tmp_dir, force):
 
     # The outputs, from the map, which metacooler reads again by path; the
     # FASTA files from the assembly, decompressed once for the run when it
-    # is compressed.
+    # is compressed, or from the bases that the map stores.
     try:
         with mtmc.read_errors(metacool, EXPORT_AGAIN):
             plain = None if assembly is None else mtv.plain_assembly(assembly, tmp_dir)
-            if plain is None:
+            if not bases:
+                recorded = parameters.get("assembly")
                 logger.info(
-                    "No assembly (--assembly): the FASTA files of the run (fasta) are not written. Give the "
-                    f"assembly that the map was made from to write them: {parameters.get('assembly')}, as the run "
-                    "recorded it."
+                    f"No assembly (--assembly), and {metacool} stores no bases of its contigs: the FASTA files of the "
+                    "run (fasta) are not written. Give the assembly that the map was made from to write them"
+                    + (f": {recorded}, as the run recorded it" if recorded else "")
+                    + f", or store the sequences of its contigs in the map ({mtmc.ADD_SEQUENCES})."
                 )
             else:
                 write_round_fasta(metacool, plain, outdir, groups, tmp_dir)
@@ -4370,12 +4619,14 @@ def run_export(metacool, assembly, outdir, tmp_dir, force):
     "--assembly",
     metavar="FILE",
     panel="Input",
-    help="The assembly that the map was made from: a FASTA file, plain or compressed with gzip. With it, the run writes "
-    "the FASTA files too (fasta); without it, it leaves them out.",
+    help="The assembly that the map was made from: a FASTA file, plain or compressed with gzip, which the run writes the "
+    "FASTA files (fasta) from. Without it, it writes them from the sequences of the contigs that the map stores, and "
+    "leaves them out from a map that stores none. Given, it must hold the bases whose md5s the map records, when it "
+    "stores them.",
 )
 @outdir_option(
-    help="The output directory of the outputs, made if it is not there: fasta (with --assembly), cool, tables and "
-    "plots, and the log. Default: current directory."
+    help="The output directory of the outputs, made if it is not there: fasta (with --assembly, or from a map that "
+    "stores the sequences of its contigs), cool, tables and plots, and the log. Default: current directory."
 )
 @force_option(FORCE_EXPORT_HELP)
 @tmpdir_option(
@@ -4416,8 +4667,11 @@ def export(
       MAP without .metacool): the report of the run, as
       [cyan]metator report[/] writes it, last.
 
-    The FASTA files need the assembly that the map was made from
-    (--assembly): without it, they are left out. The MGE clusters and their
+    The FASTA files are written from the assembly that the map was made from
+    (--assembly), or without it from the sequences of the contigs that the
+    map stores (hicstuff pipeline -M metacool, metacooler create --fasta and
+    a network or pipeline run given the assembly store them): from a map
+    that stores none, they are left out. The MGE clusters and their
     hosts are written when the map holds them. The map is read only: what
     [cyan]metator dump[/] refuses is refused before anything is written, and
     a map that another run writes while it is read is refused (run the export

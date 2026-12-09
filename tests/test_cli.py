@@ -67,7 +67,11 @@ mtmc_write_map = mtmc.write_map
 # scaffold: --scaffold requires the step, and --no-scaffold leaves it out.
 # pipeline --no-host leaves out its step host, with --mges. scaffold is then
 # named scaffolds, and keeps its name as an alias (aliases: a command's, none
-# when the inventory lists none).
+# when the inventory lists none). -a/--assembly is then optional: a map that
+# stores the sequences of its contigs gives them without it (network,
+# pipeline, validation, markers, mge and scaffolds; pairs and BAM files still
+# need it), and --no-sequences (network, pipeline and scaffolds) stores their
+# md5s alone in the maps that a run writes.
 INVENTORY = json.loads((TESTS_DATA / "cli_inventory.json").read_text())["metator"]
 
 # Options whose value is one of a list, wherever they appear.
@@ -664,18 +668,24 @@ def test_pipeline_map_stores_the_normalization_of_the_network(stub_pipeline, tmp
     the network of the run, empirical_hit by default, as the weights
     metator_empirical_hit of its bins, one bin per contig: 1/sqrt(hits), the
     hits counted on the contacts of the map (c1: 3, c2: 1), which no column
-    stores: they are counted each time the network is read."""
+    stores: they are counted each time the network is read; and the
+    sequences of its contigs, from the assembly of the run, as the map stores
+    none."""
     monkeypatch.setattr("metator.metacool.write_map", mtmc_write_map)
     _contig_data(monkeypatch, CONTIGS)
     _final_tables(monkeypatch, "c1")
     metacool = _contig_map(tmp_path / "map.metacool")
     out = tmp_path / "out"
-    run_cli("pipeline", *_map_run(metacool, tmp_path))
+    assembly = tmp_path / "contigs.fa"
+    bases = {"c1": "ACGT" * 25, "c2": "GGCCA" * 10}
+    assembly.write_text("".join(f">{name}\n{sequence}\n" for name, sequence in bases.items()))
+    run_cli("pipeline", metacool, "-a", assembly, "-o", out, "-T", tmp_path / "tmp")
     (log,) = logs(out, "pipeline")
     assert "WARNING" not in log.read_text()
     import metacooler
 
     path = str(out / "map.metacool")
+    assert metacooler.MetaCooler(path).sequences.fetch() == bases
     names = list(metacooler.MetaCooler(path).contigs.name)
     weights = metacooler.read_weights(path, "metator_empirical_hit")
     assert dict(zip(names, weights, strict=True)) == pytest.approx({"c1": 1 / 3**0.5, "c2": 1.0})
@@ -734,8 +744,8 @@ def test_pipeline_from_a_metacool(stub_pipeline, tmp_path, run_cli):
             "-d", TESTS_DATA / "depth.txt", "-o", out, "-T", tmp_path / "tmp")  # fmt: skip
 
     calls = stub_pipeline
-    fasta, depth, enzyme = calls["create_contig_data"]
-    assert (fasta, depth, enzyme) == (str(tmp_path / "assembly.fa"), str(TESTS_DATA / "depth.txt"), None)
+    fasta, depth, enzyme, sequences = calls["create_contig_data"]
+    assert (fasta, depth, enzyme, sequences) == (str(tmp_path / "assembly.fa"), str(TESTS_DATA / "depth.txt"), None, None)
     assert calls["contig_contacts"] == (str(metacool),)
     # The network of the map, in memory: c1 and c2 (the stub contig data
     # gives them 1000 bp), one contact; the contig data of its partition,
@@ -1086,7 +1096,7 @@ def test_pipeline_with_scaffold(given, stub_pipeline, tmp_path, monkeypatch, run
     args, kwargs = calls["run_scaffold"]
     metacool_file = str(out / "input.metacool")
     assert (args[0], args[1], args[2], args[4], args[6], args[7]) == (metacool_file, metacool_file, None, str(out), [], 1)
-    assert kwargs == {"enzyme": None}
+    assert kwargs == {"enzyme": None, "sequences": True}
     assert calls["write_map"][3]["scaffolds_follow"] is True
     assert "no step scaffolds" not in logged
     assert (out / "scaffolds").is_dir() and not earlier.exists()
@@ -1137,17 +1147,26 @@ def test_pipeline_with_scaffold_refused_before_any_work(case, given, stub_pipeli
         )
 
 
-def test_pipeline_by_default_without_instagraal(stub_pipeline, tmp_path, monkeypatch, run_cli):
+# What metator scaffolds needs of the map of the clusters of a pipeline run from
+# a map that stores no sequences of its contigs, given the assembly: nothing,
+# the map of the clusters storing their bases then, but with --no-sequences,
+# the assembly (see scaffold_later).
+LATER_ASSEMBLY = ("options", "assembly"), [([], ""), (["--no-sequences"], " -a ASSEMBLY")]
+
+
+@pytest.mark.parametrize(*LATER_ASSEMBLY, ids=["bases", "--no-sequences"])
+def test_pipeline_by_default_without_instagraal(options, assembly, stub_pipeline, tmp_path, monkeypatch, run_cli):
     """By default, a run without instaGRAAL's refine, which metaTOR depends on,
     goes on without the step scaffolds ([1/5] network ... [5/5] export), makes
     no scaffolds/, and warns where the step would be: that the step needs
     refine, how to install it, and how to scaffold the MAGs of the map of the
-    clusters then (metator scaffolds MAP -a ASSEMBLY, the run being from a map
-    whose bins are within its contigs)."""
+    clusters then (metator scaffolds MAP, the run being from a map whose bins
+    are within its contigs; with -a ASSEMBLY when the map of the clusters
+    stores no bases of its contigs, --no-sequences)."""
     monkeypatch.setattr("metator.scaffold.has_refine", lambda: False)
     monkeypatch.setattr("metator.scaffold.instagraal_version", lambda: "0.2.0")
     metacool = _fine_map(tmp_path / "input.metacool")
-    run_cli("pipeline", *_map_run(metacool, tmp_path))
+    run_cli("pipeline", *_map_run(metacool, tmp_path, *options))
     out = tmp_path / "out"
     (log,) = logs(out, "pipeline")
     logged = log.read_text()
@@ -1155,20 +1174,22 @@ def test_pipeline_by_default_without_instagraal(stub_pipeline, tmp_path, monkeyp
     warning = (
         "WARNING :: The run has no step scaffolds, which orders and orients the contigs of each MAG into scaffolds with "
         "instaGRAAL: it needs instaGRAAL's refine, and instaGRAAL 0.2.0 is, without refine: pip install "
-        f'"instagraal>=0.3.0", then metator scaffolds {out / "input.metacool"} -a ASSEMBLY stores them in the map of the '
+        f'"instagraal>=0.3.0", then metator scaffolds {out / "input.metacool"}{assembly} stores them in the map of the '
         "clusters.\n"
     )
     assert logged.index("[4/5] dendrogram") < logged.index(warning) < logged.index("[5/5] export")
     assert not (out / "scaffolds").exists() and stub_pipeline["write_map"][3]["scaffolds_follow"] is False
 
 
-def test_pipeline_without_scaffold(stub_pipeline, tmp_path, monkeypatch, run_cli):
+@pytest.mark.parametrize(*LATER_ASSEMBLY, ids=["bases", "--no-sequences"])
+def test_pipeline_without_scaffold(options, assembly, stub_pipeline, tmp_path, monkeypatch, run_cli):
     """--no-scaffold leaves the step scaffolds out of a run that could scaffold
     (from a map whose bins are within its contigs): its steps are numbered
     without it ([1/5] network ... [5/5] export), the scaffolds/ of an earlier
     run are left as they are (no -F needed), and the run says, where the step
     would be, that metator scaffolds stores the scaffolds of its MAGs in the
-    map of its clusters."""
+    map of its clusters (with the assembly when the map stores no bases of
+    its contigs: --no-sequences)."""
     calls = stub_pipeline
     monkeypatch.setattr("metator.scaffold.has_refine", lambda: True)
     monkeypatch.setattr("metator.cli.run_scaffold", lambda *args, **kwargs: calls.update(run_scaffold=(args, kwargs)))
@@ -1177,13 +1198,13 @@ def test_pipeline_without_scaffold(stub_pipeline, tmp_path, monkeypatch, run_cli
     earlier.parent.mkdir(parents=True)
     earlier.write_text(">old\nA\n")
     metacool = _fine_map(tmp_path / "input.metacool")
-    run_cli("pipeline", *_map_run(metacool, tmp_path, "--no-scaffold"))
+    run_cli("pipeline", *_map_run(metacool, tmp_path, "--no-scaffold", *options))
     (log,) = logs(out, "pipeline")
     logged = log.read_text()
     assert re.findall(r" :: INFO :: \[([0-9])/([0-9])\] ([a-z]+): ", logged) == STEPS
     no_scaffold = (
         "INFO :: --no-scaffold: the run has no step scaffolds, which orders and orients the contigs of each MAG into "
-        f"scaffolds with instaGRAAL: metator scaffolds {out / 'input.metacool'} -a ASSEMBLY stores them in the map of the "
+        f"scaffolds with instaGRAAL: metator scaffolds {out / 'input.metacool'}{assembly} stores them in the map of the "
         "clusters.\n"
     )
     assert logged.index("[4/5] dendrogram") < logged.index(no_scaffold) < logged.index("[5/5] export")
@@ -1819,7 +1840,7 @@ def test_run_takes_the_enzymes_of_its_map(given, command, stub_pipeline, tmp_pat
     run_cli(command, metacool, "-a", _assembly(tmp_path), "-n" if command == "network" else "-m", "RS",
             *options, "-o", out, "-T", tmp_path / "tmp")  # fmt: skip
     enzymes = given or "DpnII,HinfI"
-    assert stub_pipeline["create_contig_data"] == (str(tmp_path / "assembly.fa"), None, enzymes)
+    assert stub_pipeline["create_contig_data"] == (str(tmp_path / "assembly.fa"), None, enzymes, None)
     entry, normalization = _network_entry(command, stub_pipeline, out, metacool)
     assert (normalization, entry["parameters"]["enzyme"], entry["read"]) == ("RS", enzymes, {"contigs": []})
     (log,) = logs(out, command)
@@ -2919,7 +2940,7 @@ def test_network_from_a_metacool(monkeypatch, tmp_path, run_cli):
     monkeypatch.chdir(tmp_path)
     run_cli("network", "maps.mmetacool::entries/lib1", "-a", _assembly(tmp_path), "-e", "DpnII", "-n", "RS", "-o", out,
             "-T", tmp_path / "tmp")  # fmt: skip
-    assert calls["create_contig_data"] == (str(tmp_path / "assembly.fa"), None, "DpnII")
+    assert calls["create_contig_data"] == (str(tmp_path / "assembly.fa"), None, "DpnII", None)
     # The restriction sites and the coverage that the map gives where the
     # options give none.
     assert calls["contig_data_from_map"] == ("maps.mmetacool::entries/lib1", contig_data, "DpnII", None)
@@ -3039,15 +3060,18 @@ RUN_INPUT_ERRORS = {
 }
 
 
+@pytest.mark.parametrize("assembly", [True, False], ids=["-a", "no -a"])
 @pytest.mark.parametrize("command", ["network", "pipeline"])
 @pytest.mark.parametrize("case", list(RUN_INPUT_ERRORS))
-def test_run_input_refused(command, case, stub_pipeline, tmp_path, run_cli):
+def test_run_input_refused(command, case, assembly, stub_pipeline, tmp_path, run_cli):
     """A run takes a .metacool map, or pairs or BAM files, as its arguments:
     reads, a file that is not there, or a URI whose file is no map nor a
     file, are refused before any work, the reason in the log file (it failed
-    once the run read the map). A map whose name holds :: is refused with the
-    reason, as metacooler cannot read it (a pairs file whose name holds ::
-    is that file: see test_a_pairs_file_whose_name_holds_colons)."""
+    once the run read the map), with -a or without (which only pairs or BAM
+    files need: see test_network_from_pairs_stores_the_sequences_of_the_assembly).
+    A map whose name holds :: is refused with the reason, as metacooler
+    cannot read it (a pairs file whose name holds :: is that file: see
+    test_a_pairs_file_whose_name_holds_colons)."""
     names = {
         "map": _contig_map(tmp_path / "input.metacool"),
         "reads": tmp_path / "R1.fq",
@@ -3061,8 +3085,9 @@ def test_run_input_refused(command, case, stub_pipeline, tmp_path, run_cli):
     args, message = RUN_INPUT_ERRORS[case]
     args = [arg.format(**names) for arg in args]
     out = tmp_path / "out"
+    given = ["-a", _assembly(tmp_path)] if assembly else []
     with pytest.raises(ValueError):
-        run_cli(command, *args, "-a", _assembly(tmp_path), "-o", out, "-T", tmp_path / "tmp")
+        run_cli(command, *args, *given, "-o", out, "-T", tmp_path / "tmp")
     assert not stub_pipeline
     (log,) = logs(out, command)
     assert f"ERROR :: {message.format(**names)}\n" in log.read_text()

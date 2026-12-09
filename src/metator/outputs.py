@@ -74,8 +74,9 @@ def write_fasta_files(metacool, assembly, outdir, genomes=None, groups=None, tem
     validation writes them):
 
     - ``<name>.fa``: its contigs, the records of the assembly as they are
-      (headers and lines), in the order of the map for a genome, in the order
-      given for a group;
+      (headers and lines; from the bases that the map stores, without the
+      assembly: each its contig's name and bases, 80 a line), in the order of
+      the map for a genome, in the order given for a group;
     - ``<name>.stitched.fa``: one record named after it, its contigs (the
       longest first for a genome, ties in the order of the map; in the order
       given for a group) joined by SPACER N, in lines of 80 bases.
@@ -89,9 +90,10 @@ def write_fasta_files(metacool, assembly, outdir, genomes=None, groups=None, tem
     metacool : str
         Path to the .metacool file, or URI of an entry of a .mmetacool
         collection: the map whose contigs they are.
-    assembly : str
+    assembly : str or None
         Path to the assembly the map was made from: FASTA, plain or compressed
-        with gzip.
+        with gzip. None: the bases that the map stores (see
+        metacooler.MetaCooler.sequences).
     outdir : str
         The directory to write them in.
     genomes : list of str, optional
@@ -115,7 +117,8 @@ def write_fasta_files(metacool, assembly, outdir, genomes=None, groups=None, tem
     ------
     metator.metacool.MetacoolError
         If the files cannot be written: the assembly lacks a contig, gives one
-        another length than the map, or is not FASTA (a ValueError, KeyError or
+        another length or other bases than the map, or is not FASTA; without
+        it, the map stores no bases of its contigs (a ValueError, KeyError or
         OSError of metacooler, message kept)."""
     import metacooler
 

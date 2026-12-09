@@ -882,8 +882,12 @@ def map_name(prefix, assembly):
     """The name of the map that a run makes from pairs or BAM files:
     <prefix>.metacool, or <assembly>.metacool without a prefix, the name of the
     FASTA file of the assembly without its extensions (.gz, .fa, .fasta,
-    .fna...)."""
-    return f"{prefix or assembly_name(assembly)}.metacool"
+    .fna...); metator.metacool without either, which names the log of a run
+    refused for want of its inputs (a run makes no map without the
+    assembly)."""
+    if prefix:
+        return f"{prefix}.metacool"
+    return f"{'metator' if assembly is None else assembly_name(assembly)}.metacool"
 
 
 #: The extensions of a FASTA file, which assembly_name drops.
@@ -917,15 +921,30 @@ def library_pairs(inputs, tmp_dir):
     return [os.path.join(tmp_dir, f"library_{i + 1}.pairs") for i in range(len(inputs.libraries))]
 
 
-def make_map(inputs, contig_data, outfile, assembly=None, min_quality=30, threads=1, tmp_dir=".", command=None, enzyme=None):
+def make_map(
+    inputs,
+    contig_data,
+    outfile,
+    assembly=None,
+    min_quality=30,
+    threads=1,
+    tmp_dir=".",
+    command=None,
+    enzyme=None,
+    sequences=True,
+):
     """Write the map of the contigs at outfile, from the pairs files or the BAM
     files of a run (inputs, see resolve), as ``metacooler create pairs`` makes
     it: one bin per contig of the assembly (contig_data, by name, in its
     order: see metator.network.create_contig_data), every contig in
     ``__unbinned__``, the longest first, and the contacts of the pairs of
     every library, summed, with the contact statistics that metacooler counts
-    on the reads (the QC block, which metator mge reads). Its metadata records
-    the restriction enzymes of the library, enzyme, as hicstuff records them.
+    on the reads (the QC block, which metator mge reads), and the sequences of
+    its contigs, from the assembly (see metacooler.MetaCooler.sequences): their
+    bases, which the later steps read in place of the assembly, or with
+    sequences False (--no-sequences) the md5 of each alone. Its metadata
+    records the restriction enzymes of the library, enzyme, as hicstuff
+    records them.
 
     The BAM files give the pairs of each library (see bam_pairs), written in
     tmp_dir. The headers of the BAM files, and the #chromsize lines of the
@@ -943,7 +962,7 @@ def make_map(inputs, contig_data, outfile, assembly=None, min_quality=30, thread
         written.
     assembly : str, optional
         The FASTA file of the assembly, whose name the map stores (see
-        assembly_name).
+        assembly_name), and the sequences of its contigs.
     min_quality : int
         The mapping quality that both mates of a pair of a BAM file must reach.
     threads : int
@@ -959,6 +978,10 @@ def make_map(inputs, contig_data, outfile, assembly=None, min_quality=30, thread
         in (metator.metacool.ENZYMES_KEY), so that a run from the map, and
         metator scaffolds --pairs, take them without --enzyme (see
         metator.metacool.map_enzymes). None (or empty): no such key.
+    sequences : bool
+        Whether the map stores the bases of its contigs, or the md5 of each
+        alone (an assembly that metacooler cannot store, with a warning,
+        neither).
 
     Raises
     ------
@@ -1005,6 +1028,12 @@ def make_map(inputs, contig_data, outfile, assembly=None, min_quality=30, thread
                 # first.
                 contig_genome_map=None,
                 assembly_name=assembly_name(assembly) if assembly else None,
+                # The sequences of the contigs, from the assembly: a
+                # compressed one copied, plain, in the temporary directory of
+                # the run as it is read.
+                fasta=assembly,
+                sequences=sequences,
+                temp_dir=tmp_dir,
                 metadata=metadata or None,
                 # The QC block, counted on the reads, which only the pairs give.
                 qc=True,

@@ -148,6 +148,26 @@ tools](other-tools.md) says what replaces each removed command. Below,
   later (see Changed). ([#113](https://github.com/koszullab/metaTOR/pull/113))
 
 ### Added
+- **The assembly is optional from a map that stores the sequences of its
+  contigs.** `hicstuff pipeline -M metacool` and `metacooler create pairs
+  --fasta` store them in the map (metacooler's `/sequences`: the bases of
+  each contig, a quarter of a byte per base, and its md5), and so does a run
+  of `network` or `pipeline`: the map it makes from pairs or BAM files, and
+  the map it writes from a map that stores none, given `-a`. Every command
+  then reads them without `-a`: `metator pipeline sample.metacool` runs the
+  whole binning, and writes the FASTA files of the clusters, the MGE
+  clusters and the MAGs, and the scaffolds, from them; `export` writes
+  `fasta/` from them too. Given, `-a` is checked against their md5s before
+  any work, and an assembly of other bases is refused; the run then reads the
+  assembly, whose records it writes as they are. A map that stores none, or
+  their md5s alone, needs `-a`, and a run without it is refused before any
+  work, with how to store them (`metacooler sequences add`); so are pairs or
+  BAM files without `-a`, a usage error. `--no-sequences` (`network`,
+  `pipeline`, `scaffolds`) stores the md5 of each sequence alone. The map of
+  the scaffolds stores its sequences: each scaffold as `<MAG>.fa` holds it,
+  and each other contig. A map whose sequences the assembly cannot give (a
+  contig missing, of another length) is written without them, with a
+  warning. See [The sequences of the contigs](cli.md#sequences).
 - **`network` and `pipeline` from pairs or BAM files:** `INPUT...` is the
   map, or the pairs or BAM/SAM files of the libraries (paths, comma-separated
   lists or globs). The run first makes the map in its output directory
@@ -396,7 +416,10 @@ tools](other-tools.md) says what replaces each removed command. Below,
   metacooler from its default branch, `devel`, which has them since
   [js2264/metacooler#46](https://github.com/js2264/metacooler/pull/46), until
   the release that brings them, which then becomes the floor.
-  ([#117](https://github.com/koszullab/metaTOR/pull/117))
+  ([#117](https://github.com/koszullab/metaTOR/pull/117)) The sequences of
+  the contigs that a map stores (see Added) need metacooler's branch
+  `js/include-fasta-metacooler`, which follows `devel` and which metaTOR takes
+  until they are released.
 - Numbers read back from the tables are exact, under pandas 2 and 3.
 - The partition computes core-cluster distances in threads, not processes.
 - Python warnings are shown and logged. The cool files of the MAGs whose

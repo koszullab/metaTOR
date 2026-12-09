@@ -172,6 +172,30 @@ def test_create_contig_data_refuses_the_depth_file_of_another_assembly(case, mes
     assert f"{message} {other}, such as NODE_522" in caplog.text
 
 
+def test_create_contig_data_from_the_sequences_that_a_map_stores(tmp_path, caplog):
+    """Without the assembly, the contig data are measured on the sequences that
+    a map stores (see metacooler.MetaCooler.sequences): the same as on the
+    assembly, for each contig of the map; a depth file is checked against
+    them. Without either, nothing gives the bases."""
+    import metacooler
+
+    from tests.maps import contig_map
+
+    expected = mtn.create_contig_data(assembly, depth_file, "DpnII")
+    metacool = contig_map("tests_data/alignment.pairs", expected, tmp_path / "map.metacool", columns=False)
+    metacooler.write_sequences(str(metacool), assembly)
+    sequences = metacooler.MetaCooler(str(metacool)).sequences
+    assert mtn.create_contig_data(None, depth_file, "DpnII", sequences) == expected
+    header, _, *lines = Path(depth_file).read_text().splitlines(keepends=True)
+    other = tmp_path / "depth.txt"
+    other.write_text(header + "".join(lines))
+    with caplog.at_level("INFO", logger="metator_logger"), pytest.raises(ValueError, match="of the assembly of the map"):
+        mtn.create_contig_data(None, str(other), None, sequences)
+    assert f"1 contigs of the map are not in the depth file {other}, such as NODE_522" in caplog.text
+    with pytest.raises(ValueError, match="nothing gives their bases"):
+        mtn.create_contig_data(None)
+
+
 def one_contig_assembly(tmp_path, length):
     """An assembly of one contig, "big", of `length` bases."""
     fasta = tmp_path / "big.fa"
