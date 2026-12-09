@@ -463,6 +463,9 @@ def recursive_clustering(
     """Function to run recursive iterations on contaminated bins in order to try
     to improve the quality of the bins using Louvain or Leiden algorithm.
 
+    A contaminated bin whose contigs share no contact (a single contig, say)
+    has no subnetwork to partition: it is kept as it is.
+
     Parameters
     ----------
     iterations : int
@@ -535,6 +538,15 @@ def recursive_clustering(
 
     for i, bin_id in enumerate(bin_ids):
         output_partition = output_partitions[i]
+
+        # A bin with no contact between two of its contigs (a single contig,
+        # say) has no subnetwork, so no partition: it is kept as it is.
+        if not output_partition:
+            logger.info(
+                f"The contaminated cluster {bin_id} is kept as it is: no contact joins two of its contigs, so there "
+                "is nothing to partition again."
+            )
+            continue
 
         # Detect core bins
         (

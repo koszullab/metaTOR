@@ -464,6 +464,11 @@ tools](other-tools.md) says what replaces each removed command. Below,
   `1e5`) or `NA`.
 - `binning.txt` lists the contigs of a cluster partitioned again but kept
   whole.
+- `validation` and `pipeline` no longer stop with an `IndexError` (in
+  `get_hamming_distance`) at a recursive step that has a contaminated
+  cluster whose contigs share no contact, a single contig say: there is
+  nothing to partition again, and the cluster is kept as it is.
+  ([#117](https://github.com/koszullab/metaTOR/pull/117))
 - The validation log counts the quality classes as
   `metator.validation.bin_quality` does: from 1.2.0 to 1.4.0 it swapped HQ
   and MQ, and divided the contamination by the completeness.

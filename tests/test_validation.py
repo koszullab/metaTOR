@@ -190,6 +190,41 @@ def test_recursive_clustering_worker_subnetwork(monkeypatch):
     assert sorted(partition) == [1, 2, 3, 5]
 
 
+def test_recursive_clustering_keeps_a_bin_without_contacts_between_its_contigs(monkeypatch, logged):
+    """A contaminated bin whose contigs share no contact (a single contig, say)
+    has no subnetwork to partition again: it is kept as it is, and the other
+    contaminated bins are partitioned. A map of a mock community (MM133) stopped
+    the pipeline there, at the second recursive step: IndexError in
+    get_hamming_distance."""
+    contaminated = {
+        name: dict(info, **{"Weighted completeness": 0.9, "Weighted redundancy": 1.6}, recursive=True, step=0, parent=None)
+        for name, info in bin_summary.items()
+    }
+    first = set(contigs_data.loc[contigs_data.Overlapping_cluster_ID == "00001", "ID"])
+    without = network[~(network.contig1.isin(first) & network.contig2.isin(first))]
+    partitioned = []
+    hamming = mtv.mtp.get_hamming_distance
+
+    def recorded(table, threads):
+        partitioned.append(len(table))
+        return hamming(table, threads)
+
+    monkeypatch.setattr(mtv.mtp, "get_hamming_distance", recorded)
+    _, data, parents, groups = mtv.recursive_clustering(
+        iterations, 0.9, resolution_parameter, "louvain", contaminated, contigs_data.copy(), without, 500000, 1, "MetaTOR"
+    )
+    # The second bin only is partitioned again.
+    assert len(partitioned) == 1 and partitioned[0] > 0
+    assert set(parents.values()) <= {"MetaTOR_00002_00000"}
+    assert not any(name.startswith("MetaTOR_00001_") for name in groups)
+    assert set(data.loc[data.Overlapping_cluster_ID == "00001", "Recursive_cluster_ID"]) == {"00000"}
+    assert (
+        "INFO",
+        "The contaminated cluster MetaTOR_00001_00000 is kept as it is: no contact joins two of its contigs, so there is "
+        "nothing to partition again.",
+    ) in logged()
+
+
 def test_name_recursive_clusters():
     """The recursive bins larger than the size get their IDs in the contig data,
     their parent, and their contigs, by name, for their FASTA files (which
