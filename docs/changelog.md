@@ -437,6 +437,8 @@ tools](other-tools.md) says what replaces each removed command. Below,
   level.
 - `metator --help` lists the commands in three panels: Pipeline, Steps and
   Outputs.
+- The help is short: a few lines per command, which link its section of the
+  [CLI reference](cli.md) for the details, and a phrase per option.
 - The documentation moves from Read the Docs to GitHub Pages
   (<https://koszullab.github.io/metaTOR/>), in Markdown built with Zensical,
   with a CLI reference that `tests/test_docs.py` checks. The Sphinx sources

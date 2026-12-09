@@ -212,17 +212,36 @@ def test_hidden_options(command):
     assert hidden == set(HIDDEN.get(command, ()))
 
 
+#: The documentation of the command line, which the help of each command links.
+DOCS = "https://koszullab.github.io/metaTOR/cli/"
+
+
+@pytest.mark.parametrize("command", sorted(INVENTORY["commands"]))
+def test_help_is_short(command):
+    """The help of a command says what it does in a few lines, and links its
+    section of docs/cli.md, which says the rest; that of an option is a
+    phrase."""
+    cmd = mtcli.cli.commands[command]
+    lines = [line for line in cmd.help.splitlines() if line]
+    assert len(lines) <= 6 and len(cmd.short_help) <= 70
+    assert lines[-1] == f"Docs: {DOCS}#{command}"
+    assert f"{{ #{command} }}" in (Path(__file__).resolve().parents[1] / "docs" / "cli.md").read_text(encoding="utf-8")
+    for param in cmd.params:
+        if getattr(param, "help", None) and not getattr(param, "hidden", False):
+            assert len(param.help) <= 120, param.name
+
+
+def test_group_help_links_the_docs():
+    assert mtcli.cli.help.splitlines()[-1] == "Docs: https://koszullab.github.io/metaTOR/"
+
+
 @pytest.mark.parametrize("command", ["network", "pipeline"])
 def test_help_of_a_run_from_a_map(command, run_cli):
-    """The help shows the inputs, the arguments: the map, which hicstuff or
-    metacooler make, or the pairs or BAM files that the run makes it from;
-    and that every pair counts."""
-    output = " ".join(run_cli(command, "--help").output.split())
-    assert f"Usage: metator {command} [OPTIONS] INPUT..." in output
-    assert f"metator {command} INPUT... -a ASSEMBLY" in output and "-1 FORWARD" not in output
-    assert "hicstuff pipeline -M metacool" in output and "metacooler create pairs" in output
-    assert "the pairs files or the BAM files" in output
-    assert "every pair" in output
+    """The help shows the inputs, the arguments: a map, or the pairs or BAM
+    files that the run makes it from."""
+    output = run_cli(command, "--help").output
+    assert f"Usage: metator {command} [OPTIONS] INPUT..." in output and "-1 FORWARD" not in output
+    assert squeezed("A .metacool map, or the pairs or BAM files to make it from.") in squeezed(output)
 
 
 def test_group_help(run_cli):
@@ -3165,27 +3184,16 @@ def test_a_directory_is_no_map(command, stub_pipeline, tmp_path, monkeypatch, ru
 
 
 @pytest.mark.parametrize("command", ["network", "pipeline"])
-def test_help_says_what_the_columns_of_the_map_stand_for(command):
-    """The help of the options that the columns of a map stand in for
-    (--depth, --enzyme, the normalization) names those columns of the
-    map, and that of --enzyme and of the normalization the enzymes that the
-    metadata of the map gives, which stand in for --enzyme too."""
-    from metator.cli import cli
-
-    helps = {param.name: param.help for param in cli.commands[command].params if getattr(param, "help", None)}
+def test_help_says_what_the_map_gives_by_default(command):
+    """The help of the options that the map stands in for says what it gives
+    without them: the sequences that it stores for -a (required with pairs or
+    BAM files), its depth column for --depth, and its enzymes, else its
+    n_restriction_sites column, for --enzyme."""
+    helps = {param.name: param.help for param in mtcli.cli.commands[command].params if getattr(param, "help", None)}
     assert [name for name, text in helps.items() if "--start" in text] == []
-    said = {
-        "depth": ["The depth column of the map", "Shotgun_coverage in a map of metaTOR 1.4.0"],
-        "enzyme": [
-            "The n_restriction_sites column of the map",
-            "Restriction_site in a map of metaTOR 1.4.0",
-            "the enzymes that the metadata of the map gives",
-        ],
-        "normalization": ["The n_restriction_sites and depth columns of the map", "the enzymes that its metadata gives"],
-    }
-    for name, words in said.items():
-        for word in words:
-            assert word in helps[name], name
+    assert "Required with pairs or BAM files; default: the sequences that the map stores." in helps["assembly"]
+    assert "Default: the depth column of the map." in helps["depth"]
+    assert "Default: those of the map, else its n_restriction_sites column." in helps["enzyme"]
 
 
 @pytest.mark.parametrize("command", ["network", "pipeline"])
@@ -3680,13 +3688,13 @@ def test_tmpdir_in_an_output_of_the_pipeline_refused(directory, mges, stub_pipel
     assert not out.exists() and not stub_pipeline
 
 
-@pytest.mark.parametrize("command", ["partition", "validation"])
-def test_help_of_a_step_on_a_map(command, run_cli):
+@pytest.mark.parametrize(("command", "step"), [("partition", "metator network"), ("validation", "metator partition")])
+def test_help_of_a_step_on_a_map(command, step, run_cli):
     """The help of partition and validation shows MAP, their first argument,
-    which metator network stores the network in, and --inplace."""
-    output = " ".join(run_cli(command, "--help").output.split())
-    assert f"Usage: metator {command} [OPTIONS] MAP" in output and "metator network" in output
-    assert f"metator {command} MAP" in output and "--inplace" in output
+    the step whose map they read, and --inplace."""
+    output = squeezed(run_cli(command, "--help").output)
+    assert squeezed(f"Usage: metator {command} [OPTIONS] MAP") in output
+    assert squeezed(step) in output and "--inplace" in output
 
 
 # What partition MAP and validation MAP refuse before any work, with -F (an

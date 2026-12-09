@@ -1545,82 +1545,22 @@ def _options(*decorators):
     return decorate
 
 
-# -a of the steps that run on a map: by default, the sequences of its contigs
-# that the map stores (see run_assembly).
-ASSEMBLY_HELP = (
-    "The assembly that the map was made from: a FASTA file, plain or compressed with gzip. Default: the sequences of "
-    "the contigs that the map stores (hicstuff pipeline -M metacool and metacooler create --fasta store them, and so "
-    "does a network or pipeline run given the assembly). Given, it must hold the bases whose md5s the map records, "
-    "when it stores them."
-)
-# -a of network and pipeline: the map that a run makes from pairs or BAM files
-# is made from it, and stores the sequences of its contigs.
+# The help of the options: a phrase each; docs/cli.md says the rest.
+ASSEMBLY_HELP = "Assembly FASTA, plain or gzipped. Default: the sequences that the map stores."
+# -a of network and pipeline, which make the map from pairs or BAM files.
 RUN_ASSEMBLY_HELP = (
-    "The assembly of the contigs: a FASTA file, plain or compressed with gzip. Required to make the map from pairs or "
-    "BAM files, which then stores the sequences of its contigs. From a map, the default is the sequences of the "
-    "contigs that it stores (hicstuff pipeline -M metacool and metacooler create --fasta store them); given, it must "
-    "hold the bases whose md5s the map records, and the map that the run writes stores the sequences of its contigs "
-    "when the map holds none (see --no-sequences)."
+    "Assembly FASTA, plain or gzipped. Required with pairs or BAM files; default: the sequences that the map stores."
 )
-# A validation or pipeline run writes the clusters that miComplete checks
-# from the assembly through metacooler (see
-# metator.validation.write_overlapping_fasta), which decompresses a
-# gzip-compressed one into the temporary directory of the run first, once.
-DECOMPRESSED_HELP = (
-    " A compressed one is decompressed once, into the temporary directory of the run, for the FASTA files of the clusters."
-)
-CHECKED_ASSEMBLY_HELP = ASSEMBLY_HELP + DECOMPRESSED_HELP
-# --no-sequences of network and pipeline.
-NO_SEQUENCES_HELP = (
-    "Store the md5 of each contig alone, not its bases, in the map that the run makes from pairs or BAM files, or "
-    "writes from a map that stores no sequences: by default, it stores the sequences of the contigs of the assembly "
-    "(-a), a quarter of a byte per base, so that the later steps, metator export and metacooler fasta need no "
-    "assembly but the map. A map that stores their bases keeps them."
-)
-TMPDIR_TABLES_HELP = (
-    "Temporary directory, where the run writes, in a directory of its own, the clusters that miComplete checks (at "
-    "most the size of the assembly), miComplete's results and the tables of the validation, and, from a compressed "
-    "assembly, its decompressed copy: give it room for both. Not in a directory that the run makes anew "
-    "(fasta/mags_with-mges...), nor in a directory of the results of an earlier run (recursive_clusters, "
-    "final_clusters...), which the run refuses."
-)
-# -F of validation and pipeline (see refuse_earlier_plots and EARLIER_OUTPUTS).
-FORCE_RUN_HELP = (
-    "Replace the FASTA files of the final clusters (fasta/mags_with-mges), their plots (plots/bins_distribution.pdf "
-    "and plots/bins_size_distribution.pdf: the other files of plots are left as they are) and the map of an earlier "
-    "run in the output directory. The other results of an earlier run in the output directory (the final_clusters "
-    "and plot of an earlier version, its tables, recursive_clusters, 1.x's outputs) are refused, with or without -F: "
-    "they are never removed."
-)
-NO_CLEAN_UP_TABLES_HELP = (
-    "Do not remove the temporary directory of the run, which the log names: it keeps miComplete's results, the FASTA "
-    "files of the clusters it checked and the tables of the validation (contig_data_final.txt, cluster_summary.txt "
-    "and cluster_summary_full.txt, miComplete's values at full precision, binning.txt, clusters.txt, "
-    "cluster_members.txt)."
-)
-SIZE_HELP = (
-    "Threshold size to keep clusters in base pair: miComplete checks the overlapping clusters of the partition that "
-    "reach it, and the clusters of the recursive partition larger than it."
-)
-# -F of pipeline: that of validation, the outputs of the run (see
-# metator.outputs), and what --mges writes, as mge and host write it, the
-# hosts of an earlier run, which a run without --mges, or with --no-host,
-# does not write (see refuse_earlier_hosts), and what its step export
-# refuses (see EXPORT_EARLIER_OUTPUTS).
-FORCE_PIPELINE_HELP = (
-    FORCE_RUN_HELP + " It replaces fasta/mags, cool and the tables of an earlier run in tables too, and, with --mges, "
-    f"fasta/mges. With --mges, but --no-host, {mto.TABLES_DIR}/{mth.HOSTS_FILE} and {mtf.PLOT_DIR}/{mth.PLOT_FILE} are "
-    "replaced without it, as host replaces them; without --mges, or with --no-host, the run writes neither, and those "
-    "of an earlier run are refused without it, and removed with it. The MGE files of an earlier version "
-    "(mges_binned.fa, mge_hosts.txt...) are refused, with or without it, and without --mges too."
-)
-# The thresholds of host, which pipeline --mges takes as --mge-min-share and
-# --mge-min-contigs.
-MIN_SHARE_HELP = (
-    "The share of the signal of an MGE cluster with the MAGs, in percent, from which a MAG is a host. The contacts of "
-    "the MGE cluster with the contigs in no MAG and with the other MGE clusters do not count."
-)
-MIN_CONTIGS_HELP = "The number of contigs of a MAG in contact with an MGE cluster from which the MAG is a host."
+NO_SEQUENCES_HELP = "Do not add the sequences of the contigs to the map, only their md5s."
+SIZE_HELP = "Minimum size (bp) of the clusters that miComplete checks."
+NO_CLEAN_UP_TABLES_HELP = "Keep the temporary files: miComplete's results and the tables of the validation."
+# The thresholds of mge and host, which pipeline --mges takes as
+# --mge-threshold-bin, --mge-min-share and --mge-min-contigs.
+THRESHOLD_BIN_HELP = "Score above which MGE contigs and clusters merge."
+MIN_SHARE_HELP = "Minimum share (%) of the signal of an MGE cluster with the MAGs for a MAG to host it."
+MIN_CONTIGS_HELP = "Minimum number of contigs of a MAG in contact with an MGE cluster for the MAG to host it."
+OUTDIR_HELP = "Output directory. Default: current directory."
+INPLACE_HELP = "Update MAP in place, rather than write it to the output directory."
 
 
 def assembly_option(help):
@@ -1631,30 +1571,7 @@ def no_sequences_option(help):
     return _option("--no-sequences", is_flag=True, panel="Input", help=help)
 
 
-MAP_HELP = (
-    "A .metacool contact map of the contigs of the assembly, made from the pairs of the run (by hicstuff pipeline -M "
-    "metacool or metacooler create pairs), or an entry of a .mmetacool collection (file.mmetacool::entries/NAME): "
-    "the run reads its network from it."
-)
-
-
-def written_map_help(what):
-    """What the help of MAP says of the map that a run writes (see run_map_path):
-    what it stores in it."""
-    return (
-        f"The run writes it, with {what}, to the output directory, under its name (an entry as NAME.metacool), and "
-        "leaves MAP as it was; but MAP is updated in place when it is that map already (the steps of a run, one by "
-        "one, in one output directory), or with --inplace."
-    )
-
-
-INPLACE_HELP = (
-    "Update MAP in place, rather than write the map of the run to the output directory: refused for an entry of a "
-    ".mmetacool collection."
-)
-
-
-def map_argument(help=MAP_HELP, required=False):
+def map_argument(help, required=False):
     """The .metacool map of the contigs that a network or pipeline run starts
     from, its first argument (required); or that a partition or validation run
     updates (see step_map)."""
@@ -1670,21 +1587,7 @@ def map_argument(help=MAP_HELP, required=False):
     )
 
 
-def input_help(made, what):
-    """What the help of INPUT says (network and pipeline): the map that a run
-    starts from, or the pairs or BAM files that it makes it from, named as made
-    says; and what the run stores in its map (what)."""
-    return (
-        "The .metacool contact map of the contigs of the assembly (made by hicstuff pipeline -M metacool or metacooler "
-        "create pairs), or an entry of a .mmetacool collection (file.mmetacool::entries/NAME): the run reads its network "
-        f"from it, and writes it, with {what}, to the output directory, under its name (an entry as NAME.metacool), "
-        "leaving it as it was, but with --inplace or when it is that map already. Or the pairs files, or the BAM files, "
-        "of the Hi-C libraries of the run, summed: the run makes the map of the contigs from them first, one bin per "
-        f"contig, in the output directory, {made}, then updates it in place. Each argument is a path, a "
-        "comma-separated list or a glob pattern (quoted). A BAM file holds both mates of its reads (paired-end "
-        "alignments, as bwa mem -5SP writes them), or one mate each (as bowtie2 aligns them): give the R1 files, then "
-        "the R2 files."
-    )
+INPUT_HELP = "A .metacool map, or the pairs or BAM files to make it from."
 
 
 def input_argument(help):
@@ -1716,18 +1619,13 @@ def min_quality_option():
         show_default=True,
         metavar="INT",
         panel="Input",
-        help="BAM files: the mapping quality (MAPQ) that both mates of a read must reach for its pair to count. Refused "
-        "with a map or pairs files, whose contacts are read as they are.",
+        help="Minimum mapping quality of both mates of a read (BAM files only).",
     )
 
 
 #: --inplace of network and pipeline, whose map may be made from pairs or BAM
 #: files rather than given.
-RUN_INPLACE_HELP = (
-    "Update the map given as INPUT in place, rather than write the map of the run to the output directory: refused "
-    "for an entry of a .mmetacool collection, and for pairs or BAM files, whose map the run makes in its output "
-    "directory."
-)
+RUN_INPLACE_HELP = "Update the input map in place, rather than write it to the output directory."
 
 
 def inplace_option(help):
@@ -1748,20 +1646,14 @@ def network_options(normalization_short, assembly_help=RUN_ASSEMBLY_HELP, no_seq
             "--depth",
             metavar="FILE",
             panel="Input",
-            help="The depth.txt file from the shotgun reads used to made the assembly computed by "
-            "[cyan]jgi_summarize_bam_contig_depths[/] from the metabat2 pipeline. The depth column of the map gives the "
-            "coverage without it (Shotgun_coverage in a map of metaTOR 1.4.0), and --depth replaces it.",
+            help="Depths of the contigs, from jgi_summarize_bam_contig_depths. Default: the depth column of the map.",
         ),
         _option(
             "-e",
             "--enzyme",
             metavar="STR",
             panel="Network",
-            help="The restriction enzymes of the library, separated by a comma (HpaII,MluCI): their sites are counted on "
-            "each contig of the assembly, and the metadata of the map that a run makes from pairs or BAM files records "
-            "them. Without it, a run from a map takes the enzymes that the metadata of the map gives (hicstuff stores "
-            "them too), as if given with it. The n_restriction_sites column of the map gives the restriction sites when "
-            "neither gives enzymes (Restriction_site in a map of metaTOR 1.4.0).",
+            help="Restriction enzymes, comma-separated. Default: those of the map, else its n_restriction_sites column.",
         ),
         _option(
             normalization_short,
@@ -1773,10 +1665,7 @@ def network_options(normalization_short, assembly_help=RUN_ASSEMBLY_HELP, no_seq
             # value column.
             metavar="STR",
             panel="Network",
-            help=f"Normalization of the contact counts, one of {', '.join(NORMALIZATIONS)}. [cyan]None[/] keeps the raw "
-            "counts; [cyan]RS[/] and [cyan]theoritical_hit[/] need --enzyme, [cyan]abundance[/] and "
-            "[cyan]theoritical_hit[/] need --depth. The n_restriction_sites and depth columns of the map, and the "
-            "enzymes that its metadata gives, stand for them (see --enzyme and --depth).",
+            help=f"Normalization of the contacts: {', '.join(NORMALIZATIONS)}.",
         ),
     )
 
@@ -1803,7 +1692,7 @@ def partition_options(iterations, overlap, iterations_help, overlap_help, size_h
             default="louvain",
             show_default=True,
             panel="Partition",
-            help="Algorithm to use to partition the network.",
+            help="Partition algorithm.",
         ),
         _option(
             "-i",
@@ -1833,23 +1722,18 @@ def partition_options(iterations, overlap, iterations_help, overlap_help, size_h
             show_default=True,
             metavar="FLOAT",
             panel="Partition",
-            help="Resolution parameter to use for the Leiden algorithm.",
+            help="Resolution parameter of Leiden.",
         ),
         *([size] if size_help else []),
     )
 
 
-def outdir_option(default=None, help="The output directory. Default: current directory."):
+def outdir_option(default=None, help=OUTDIR_HELP):
     return _option("-o", "--outdir", default=default, show_default=default is not None, metavar="DIR", help=help)
 
 
-def prefix_option(what, more=""):
-    return _option(
-        "-p",
-        "--prefix",
-        metavar="STR",
-        help=f"Name {what} STR_metator_... (by default, metator_...).{more} Only letters, digits, '_' and '-'.",
-    )
+def prefix_option(help):
+    return _option("-p", "--prefix", metavar="STR", help=help)
 
 
 def force_option(help):
@@ -1860,7 +1744,7 @@ def tmpdir_option(help="Temporary directory."):
     return _option("-T", "--tmpdir", default="./tmp", show_default=True, metavar="DIR", help=help)
 
 
-def threads_option(help):
+def threads_option(help="Number of threads."):
     return _option("-t", "--threads", type=click.INT, default=1, show_default=True, metavar="INT", help=help)
 
 
@@ -1885,7 +1769,7 @@ def seed_random(seed):
         np.random.seed(seed)
 
 
-def no_clean_up_option(help="Do not remove temporary files."):
+def no_clean_up_option(help="Keep the temporary files."):
     return _option("-N", "--no-clean-up", is_flag=True, help=help)
 
 
@@ -1899,7 +1783,11 @@ def no_clean_up_option(help="Do not remove temporary files."):
 # 1.x's name of scaffolds), which its own help names.
 @click.rich_config(
     help_config=click.RichHelpConfiguration(
-        text_markup="rich", show_arguments=True, max_width=100, commands_table_column_types=["name", "help"]
+        text_markup="rich",
+        show_arguments=True,
+        max_width=100,
+        commands_table_column_types=["name", "help"],
+        style_commands_table_expand=False,
     )
 )
 @click.command_panel("Pipeline", commands=["pipeline"])
@@ -1909,11 +1797,7 @@ def no_clean_up_option(help="Do not remove temporary files."):
 def cli():
     """Bin metagenomes from their Hi-C contacts.
 
-    [cyan]pipeline[/] runs the steps in one go: [cyan]network[/],
-    [cyan]partition[/], [cyan]validation[/] and [cyan]markers[/], then
-    [cyan]mge[/] and [cyan]host[/] with --mges. [cyan]dump[/],
-    [cyan]export[/] and [cyan]report[/] write the outputs of a run from its
-    map.
+    Docs: https://koszullab.github.io/metaTOR/
     """
 
 
@@ -1922,24 +1806,15 @@ def cli():
 # ---------------------------------------------------------------------------
 
 
-@cli.command(
-    short_help="Build the metaHiC network of the contigs of a .metacool map, or of pairs or BAM files, and store it in the map."
-)
-@input_argument(help=input_help("named after the FASTA file of the assembly (<assembly>.metacool)", "the network of its contigs"))
+@cli.command(short_help="Build the network of the contigs, and store it in the map.")
+@input_argument(help=INPUT_HELP)
 @network_options("-n")
 @min_quality_option()
-@outdir_option(help="The output directory, of the map of the run and of its log. Default: current directory.")
-@force_option(
-    "Replace the map of an earlier run in the output directory: that of the map given, or the map that the run makes "
-    "from pairs or BAM files."
-)
-@tmpdir_option(
-    help="Temporary directory, where the run writes, in a directory of its own, the contig data that it stores in the "
-    "map (contig_data_network.txt), and the pairs of the BAM files that it makes its map from (about 25 bytes per "
-    "pair, plus the names of its two contigs)."
-)
-@threads_option(help="Threads reading the BAM files and binning the pairs, when the run makes its map from them.")
-@no_clean_up_option(help="Keep the temporary directory of the run, which the log names, and its contig_data_network.txt.")
+@outdir_option()
+@force_option("Replace the map of an earlier run.")
+@tmpdir_option()
+@threads_option(help="Number of threads, to make the map from pairs or BAM files.")
+@no_clean_up_option(help="Keep the temporary files (contig_data_network.txt).")
 @inplace_option(help=RUN_INPLACE_HELP)
 def network(
     input,  # the arguments INPUT...
@@ -1958,54 +1833,9 @@ def network(
 ):
     """Build the metaHiC network of the contigs, and store it in the map.
 
-    [cyan]metator network INPUT... -a ASSEMBLY[/] builds the network from a
-    .metacool contact map of the contigs (metacooler merge sums the maps of
-    several libraries): that of the pairs it was made of. hicstuff
-    ([cyan]hicstuff pipeline -M metacool[/]) or metacooler
-    ([cyan]metacooler create pairs[/]) makes the map from the reads or the
-    pairs; or the run makes it from the pairs files or the BAM files of its
-    libraries, one bin per contig, as metacooler create pairs does, in the
-    output directory, named after the assembly.
+    From pairs or BAM files, the run makes the map first (-a required).
 
-    The n_restriction_sites and depth columns of the map (Restriction_site
-    and Shotgun_coverage in a map of metaTOR 1.4.0), when they give every
-    contig a value, give the restriction sites and the coverage of the
-    contigs that --enzyme and --depth would measure; given, these options
-    replace them. Without --enzyme, the enzymes of the library that
-    the metadata of the map gives (hicstuff stores them in its maps, and a
-    run that makes its map from pairs or BAM files, those of --enzyme) are
-    taken as if they were given with it, and the log says so.
-
-    In the network, contigs are the nodes and the edges are the contact
-    counts between two contigs: every pair counts, as in a contact map, but
-    the pairs within a contig. The run stores it in the map, for
-    [cyan]metator partition MAP[/] and [cyan]metator validation MAP[/] to
-    read: what it measured on each contig of the assembly (gc, and depth and
-    n_restriction_sites when it has them) in its contigs table, never the
-    hits of the contigs, counted on the contacts each time they are read,
-    and the normalization of the network as the weights
-    metator_<normalization> of its bins, which replace those of an earlier
-    network. The clusters of the map are kept: the partition of an earlier
-    network too, with a warning, as [cyan]metator validation MAP[/] refuses
-    it until [cyan]metator partition MAP[/] partitions the new network; but
-    the hosts of the MGE clusters that [cyan]metator host[/] found on another
-    network are dropped, with a warning. The run writes the map to the output
-    directory, under the name of the map given, which it leaves as it was
-    (--inplace updates it in place), or updates in place the map that it made
-    from pairs or BAM files, and locks it while it writes it. [cyan]metator
-    dump[/] writes the network, as
-    network.txt, from the map of the clusters of a run; from a map that only
-    metator network has run on, which dump refuses, [cyan]metacooler network
-    MAP --level contig --balance metator_<normalization>[/] writes it, with a
-    row per contig for the contacts within it, which are no edge.
-
-    The GC content and the restriction sites of the contigs are measured on
-    their bases: those of the assembly (-a), or, without it, those that the
-    map stores (hicstuff pipeline -M metacool and metacooler create --fasta
-    store them). A map made from pairs or BAM files stores the sequences of
-    its contigs, from the assembly, which it needs; the map that the run
-    writes from a map that stores none, given the assembly, stores them too
-    (--no-sequences: the md5 of each contig alone).
+    Docs: https://koszullab.github.io/metaTOR/cli/#network
     """
     # From pairs or BAM files, the assembly that the run makes its map from,
     # required.
@@ -2107,31 +1937,22 @@ def network(
 # ---------------------------------------------------------------------------
 
 
-@cli.command(short_help="Partition the metaHiC network of a .metacool map with the Louvain or Leiden algorithm.")
-@map_argument(
-    required=True,
-    help="The .metacool contact map of the contigs of the run, which metator network stored the network in, or an "
-    "entry of a .mmetacool collection (file.mmetacool::entries/NAME). "
-    + written_map_help("the core and overlapping clusters of the run in its clustering rounds"),
-)
+@cli.command(short_help="Partition the network with Louvain or Leiden.")
+@map_argument(required=True, help="Map with the network of metator network.")
 @partition_options(
     iterations=100,
     overlap=80,
-    iterations_help="Number of iterations of Louvain or Leiden.",
-    overlap_help="Hamming distance threshold to use to merge clusters (percentage).",
+    iterations_help="Number of iterations.",
+    overlap_help="Overlap threshold (%).",
 )
-@outdir_option(default="./", help="The output directory, of the map of the run and of its log.")
-@prefix_option("the overlapping clusters")
-@force_option("Replace the map of an earlier run in the output directory.")
-@tmpdir_option(help="Temporary directory: partition writes no temporary file in it.")
-@threads_option(help="Number of parallel threads allocated for the partition.")
-@no_clean_up_option(help="Keep the temporary directory of the run: partition leaves nothing in it.")
+@outdir_option(default="./", help="Output directory.")
+@prefix_option("Prefix of the names of the overlapping clusters.")
+@force_option("Replace the map of an earlier run.")
+@tmpdir_option(help="Temporary directory (unused).")
+@threads_option()
+@no_clean_up_option(help="Keep the temporary directory (unused).")
 @inplace_option(help=INPLACE_HELP)
-@seed_option(
-    "Seed of the random numbers of Louvain or Leiden, set once, before the iterations, which draw other numbers one "
-    "after the other: from the same map, the same seed gives the same partition. By default, each run draws other "
-    "random numbers."
-)
+@seed_option("Random seed, for a reproducible partition.")
 def partition(
     map,  # the argument MAP
     algorithm,
@@ -2147,31 +1968,10 @@ def partition(
     no_clean_up,
     inplace,
 ):
-    """Partition the network using the Louvain or Leiden algorithm.
+    """Partition the network with Louvain or Leiden, and store the clusters in
+    the map.
 
-    Partition the network of the contigs that [cyan]metator network MAP[/]
-    stored in the map iteratively with the Louvain or Leiden algorithm. Then
-    looks for 'core' clusters that are constituted by the contigs which are
-    always in the same community at each iterations. Then using the Hamming
-    distance from these core clusters, merge the clusters with a small
-    Hamming distance (close to 1), bigger than the percentage (overlapping
-    parameter) given.
-
-    Furthermore, both Leiden and Louvain algorithm are available here.
-    However, the benchmark made show that here the Louvain algorithm have
-    better performance and is faster on seawater and gut metagenomic
-    samples.
-
-    [cyan]metator partition MAP ...[/] runs on the map of the contigs of a
-    run step by step ([cyan]metator network MAP[/], partition, validation):
-    it stores every core and overlapping cluster, with its contigs, as the
-    rounds core and overlapping of the clustering rounds of the map (its
-    /clusters group), in place of those it held, in the map that it writes
-    to the output directory (MAP itself when it is there already, as after
-    [cyan]metator network MAP -o DIR[/] with the same DIR, or with
-    --inplace). Its genomes and contigs tables are left as they were:
-    [cyan]metator validation MAP[/] checks the overlapping clusters that
-    reach its --size, and writes the final clusters there.
+    Docs: https://koszullab.github.io/metaTOR/cli/#partition
     """
     # Private temporary directory inside --tmpdir, and the lock of the map
     # the run writes, held until its end.
@@ -2211,38 +2011,24 @@ def partition(
 # ---------------------------------------------------------------------------
 
 
-@cli.command(short_help="Validate the clusters with miComplete and decontaminate them with a recursive partition.")
-@map_argument(
-    required=True,
-    help="The .metacool contact map of the contigs of the run (that of network MAP and partition MAP), which metator "
-    "network stored the network in, and metator partition its partition, or an entry of a .mmetacool collection "
-    "(file.mmetacool::entries/NAME). "
-    + written_map_help("the clusters of the run, as pipeline MAP writes it (the map of the clusters)"),
-)
-@assembly_option(CHECKED_ASSEMBLY_HELP)
+@cli.command(short_help="Check the clusters with miComplete, and decontaminate them.")
+@map_argument(required=True, help="Map with the partition of metator partition.")
+@assembly_option(ASSEMBLY_HELP)
 @partition_options(
     iterations=10,
     overlap=90,
-    iterations_help="Number of recursive iterations of Louvain or Leiden.",
-    overlap_help="Hamming distance threshold to use to merge clusters (percentage).",
+    iterations_help="Number of iterations of the recursive partition.",
+    overlap_help="Overlap threshold (%) of the recursive partition.",
     size_help=SIZE_HELP,
 )
-@outdir_option(
-    default="./",
-    help="The output directory, of the map of the clusters, fasta/mags_with-mges (the FASTA files of the final clusters), "
-    "plots and the log.",
-)
-@prefix_option("the recursive clusters")
-@force_option(FORCE_RUN_HELP)
-@tmpdir_option(help=TMPDIR_TABLES_HELP)
-@threads_option(help="Number of parallel threads, for the partition and miComplete.")
+@outdir_option(default="./", help="Output directory.")
+@prefix_option("Prefix of the names of the recursive clusters.")
+@force_option("Replace the outputs of an earlier run.")
+@tmpdir_option()
+@threads_option()
 @no_clean_up_option(help=NO_CLEAN_UP_TABLES_HELP)
 @inplace_option(help=INPLACE_HELP)
-@seed_option(
-    "Seed of the random numbers of the recursive partition, set once, before it, its iterations drawing other "
-    "numbers one after the other: from the same map, the same seed gives the same clusters, and partition --seed S "
-    "then validation --seed S give those of pipeline --seed S. By default, each run draws other random numbers."
-)
+@seed_option("Random seed of the recursive partition.")
 def validation(
     map,  # the argument MAP
     assembly,
@@ -2260,44 +2046,13 @@ def validation(
     no_clean_up,
     inplace,
 ):
-    """Use miComplete to validate the clusters.
+    """Check the clusters with miComplete, and decontaminate them with a
+    recursive partition.
 
-    The clusters to validate are the overlapping clusters of the partition
-    that [cyan]metator partition MAP[/] stored in the map that reach
-    --size: the run writes their FASTA files from the assembly (-a), or
-    without it from the sequences of the contigs that the map stores, in its
-    temporary directory, for miComplete to check.
+    Stores the final clusters in the map, and writes their FASTA files to
+    fasta/mags_with-mges.
 
-    Recursively decontaminate the contaminated clusters evaluated by
-    miComplete. The command writes the FASTA files of the final clusters in
-    the output directory (fasta/mags_with-mges: the contigs of each final
-    cluster, the MGE contigs that it holds included), and their plots (plots:
-    the completeness and contamination of each, bins_distribution.pdf, and
-    the size of each quality class, bins_size_distribution.pdf), and stores
-    the clusters in the map, each final cluster a genome of the map, with
-    the marker genes of the contigs, found in the final clusters as
-    [cyan]metator markers[/] finds them (from the assembly, which must give
-    every contig of the map, or from the bases that the map stores), from
-    which metacooler computes the quality of
-    any cluster or genome: the tables of the validation stay in its
-    temporary directory, which -N keeps, and [cyan]metator dump MAP[/]
-    writes them from the map, their summary computed from it.
-
-    Only clusters with a weighted completeness of at least 33% and a
-    contamination, (weighted redundancy - 1) / weighted completeness, of at
-    least 5% are subject to the recursive step. Its clusters replace the
-    original cluster when the most complete of them keeps enough of its
-    completeness; otherwise the original cluster is kept.
-
-    [cyan]metator validation MAP ...[/] runs on the map of the contigs of a
-    run step by step ([cyan]metator network MAP[/], partition MAP,
-    validation), whose network it partitions again: at its end, it writes
-    the map of the clusters of the run, its contigs grouped by final cluster,
-    with all its clustering rounds and the marker genes of its contigs, found
-    in the final clusters as miComplete finds those of a bin (the map
-    computes the summary of the clusters from them), as [cyan]metator
-    pipeline MAP[/] does, to the output directory (in place of MAP when it is
-    there already, or with --inplace).
+    Docs: https://koszullab.github.io/metaTOR/cli/#validation
     """
     # Launch miComplete to evaluate the completion and the contamination. If
     # asked rerun Louvain to try to reduce the contamination, rerun miComplete
@@ -2381,25 +2136,18 @@ def validation(
 # ---------------------------------------------------------------------------
 
 
-@cli.command(short_help="Run network, partition and validation, then mge and host with --mges, in one command line.")
-@input_argument(
-    help=input_help(
-        "named <prefix>.metacool after --prefix, or after the FASTA file of the assembly (<assembly>.metacool)",
-        "the clusters of the run (the map of the clusters)",
-    )
-)
+@cli.command(short_help="Run all the steps in one go.")
+@input_argument(help=INPUT_HELP)
 @network_options(
     "-m",
-    RUN_ASSEMBLY_HELP + DECOMPRESSED_HELP,
-    NO_SEQUENCES_HELP + f" With it, the map of the scaffolds ({mtsc.MAP_SUFFIX}) stores the md5 of each of its sequences "
-    "alone too.",
+    no_sequences_help="Do not add sequences to the maps that the run writes, only md5s.",
 )
 @min_quality_option()
 @partition_options(
     iterations=100,
     overlap=80,
-    iterations_help="Number of iterations of Louvain or Leiden for the partition step.",
-    overlap_help="Hamming distance threshold to use to merge clusters for the first step (percentage).",
+    iterations_help="Number of iterations of the partition.",
+    overlap_help="Overlap threshold (%) of the partition.",
     size_help=SIZE_HELP,
 )
 @_option(
@@ -2410,7 +2158,7 @@ def validation(
     show_default=True,
     metavar="INT",
     panel="Validation",
-    help="Number of iterations of Louvain or Leiden for the recursive step.",
+    help="Number of iterations of the recursive partition.",
 )
 @_option(
     "-P",
@@ -2420,22 +2168,14 @@ def validation(
     show_default=True,
     metavar="INT",
     panel="Validation",
-    help="Hamming distance threshold to use to merge clusters for the recursive step (percentage).",
+    help="Overlap threshold (%) of the recursive partition.",
 )
 # --no-markers of the development builds, which left out their step markers:
 # the validation now finds the marker genes of the contigs in its clusters, as
 # it writes the map of the clusters, which the summary of the clusters is
 # computed from. The run warns that it changes nothing.
 @_option("--no-markers", is_flag=True, hidden=True, help="Kept for earlier command lines: changes nothing.")
-@_option(
-    "--mges",
-    metavar="FILE",
-    panel="MGE",
-    help="The MGE contigs, one name per line, as metator mge reads them: after the validation, the run goes on with two "
-    "more steps, mge, which clusters them as metator mge --reassign does, each MGE cluster a genome of the map, and "
-    "host, which finds their hosts as metator host does (but with --no-host). Without it, the run has no steps mge and "
-    "host.",
-)
+@_option("--mges", metavar="FILE", panel="MGE", help="MGE contigs, one name per line: adds the steps mge and host.")
 @_option(
     "--mge-threshold-bin",
     type=click.FLOAT,
@@ -2443,8 +2183,7 @@ def validation(
     show_default=True,
     metavar="FLOAT",
     panel="MGE",
-    help="The score above which two MGE contigs, or two MGE clusters, are merged. The step mge, as --threshold-bin of "
-    "metator mge.",
+    help=THRESHOLD_BIN_HELP,
 )
 @_option(
     "--mge-min-share",
@@ -2453,7 +2192,7 @@ def validation(
     show_default=True,
     metavar="FLOAT",
     panel="Hosts",
-    help=f"{MIN_SHARE_HELP} The step host, as --min-share of metator host.",
+    help=MIN_SHARE_HELP,
 )
 @_option(
     "--mge-min-contigs",
@@ -2462,72 +2201,20 @@ def validation(
     show_default=True,
     metavar="INT",
     panel="Hosts",
-    help=f"{MIN_CONTIGS_HELP} The step host, as --min-contigs of metator host.",
+    help=MIN_CONTIGS_HELP,
 )
-@_option(
-    "--no-host",
-    is_flag=True,
-    panel="Hosts",
-    help="Leave out the step host of a run with --mges, which finds the MAGs that host the MGE clusters as metator host "
-    "does: the map of the clusters holds the MGE clusters of the step mge, without hosts; the run writes neither "
-    f"{mto.TABLES_DIR}/{mth.HOSTS_FILE} nor {mtf.PLOT_DIR}/{mth.PLOT_FILE} (those of an earlier run are refused "
-    "without -F, and removed with it), and the cool file of each MAG holds none of the MGE clusters. metator host MAP "
-    "stores the hosts later. The thresholds of the step, --mge-min-share and --mge-min-contigs, are refused with it. "
-    "Without --mges, the run has no step host anyway.",
-)
-@_option(
-    "--no-dendrograms",
-    is_flag=True,
-    panel="Dendrograms",
-    help="Leave out the step dendrogram, which clusters the genomes of the map of the clusters hierarchically, from the "
-    "contacts between them, and the contigs of each genome, from the contacts within it, as metacooler dendrogram "
-    "does, and stores the trees in the map. metacooler dendrogram MAP stores them later.",
-)
-@_option(
-    "--no-scaffold",
-    is_flag=True,
-    panel="Scaffolds",
-    help="Leave out the step scaffolds, which, before export, orders and orients the contigs of each MAG into scaffolds, "
-    f"from their contacts, with instaGRAAL, as metator scaffolds does, and writes them in {mtsc.SCAFFOLDS_DIR}/, with the "
-    f"map of the scaffolds, NAME{mtsc.MAP_SUFFIX}: from the pairs of the run (its pairs files, or those of its BAM "
-    "files), counted in the restriction fragments of the contigs with --enzyme, as instaGRAAL counts them, else in bins "
-    f"of {mtsc.BINSIZE:,} bp; or from its map, whose bins must then be within its contigs. A run that cannot scaffold "
-    "(from a map of one bin per contig, or without instaGRAAL's refine) has no step scaffolds, and says why. metator "
-    "scaffolds MAP -a ASSEMBLY stores them later.",
-)
-@_option(
-    "--scaffold",
-    is_flag=True,
-    panel="Scaffolds",
-    help="Require the step scaffolds, which the run has by default whenever it can scaffold: a run that cannot (from a "
-    "map of one bin per contig, or without instaGRAAL's refine) is refused before any work, rather than left without "
-    "it.",
-)
-@outdir_option(
-    help="The output directory, of the map of the clusters, the log, and the outputs of the run: fasta (mags_with-mges, "
-    "mags, and mges with --mges), cool, tables and plots. Default: current directory."
-)
-@prefix_option(
-    "the clusters",
-    " The map that the run makes from pairs or BAM files is STR.metacool (by default, named after the assembly).",
-)
-@force_option(FORCE_PIPELINE_HELP)
-@tmpdir_option(
-    help=TMPDIR_TABLES_HELP + " From BAM files, their pairs too (about 25 bytes per pair, plus the names of its two "
-    "contigs), which the run makes its map from."
-)
-@threads_option(
-    help="Number of parallel threads allocated for the partition, the validation and the marker genes, and for reading "
-    "the BAM files and binning the pairs that the run makes its map from."
-)
+@_option("--no-host", is_flag=True, panel="Hosts", help="Leave out the step host.")
+@_option("--no-dendrograms", is_flag=True, panel="Dendrograms", help="Leave out the step dendrogram.")
+@_option("--no-scaffold", is_flag=True, panel="Scaffolds", help="Leave out the step scaffolds.")
+@_option("--scaffold", is_flag=True, panel="Scaffolds", help="Require the step scaffolds: refuse a run that cannot scaffold.")
+@outdir_option()
+@prefix_option("Prefix of the names of the clusters, and of the map made from pairs or BAM files.")
+@force_option("Replace the outputs of an earlier run.")
+@tmpdir_option()
+@threads_option()
 @no_clean_up_option(help=NO_CLEAN_UP_TABLES_HELP)
 @inplace_option(help=RUN_INPLACE_HELP)
-@seed_option(
-    "Seed of the random numbers of Louvain or Leiden, set once before the partition and again before the recursive "
-    "partition of the validation, their iterations drawing other numbers one after the other: from the same map, the "
-    "same seed gives the same clusters, those of partition --seed S then validation --seed S. By default, each run "
-    "draws other random numbers."
-)
+@seed_option("Random seed, for reproducible clusters.")
 def pipeline(
     input,  # the arguments INPUT...
     assembly,
@@ -2561,105 +2248,12 @@ def pipeline(
     no_clean_up,
     inplace,
 ):
-    """Launch the full metaTOR pipeline.
+    """Bin the contigs into MAGs, every step in one go.
 
-    Cluster the contigs of the assembly from their metaHiC contacts, and,
-    with --mges, the contigs of its mobile genetic elements, and find the
-    MAGs that host them.
+    Runs network, partition and validation; with --mges, mge and host; then
+    dendrogram, scaffolds and export.
 
-    [cyan]metator pipeline INPUT... -a ASSEMBLY[/] starts from a .metacool
-    contact map of the contigs, made from the pairs of the run (by
-    [cyan]hicstuff pipeline -M metacool[/] or
-    [cyan]metacooler create pairs[/]), or makes it first from the pairs
-    files or the BAM files of the run: one bin per contig, as metacooler
-    create pairs does, in the output directory, named after --prefix or
-    after the assembly. The run reads its network from that map, and the
-    restriction sites and the coverage of the contigs from its
-    n_restriction_sites and depth columns, unless --enzyme and --depth are
-    given; without --enzyme, the enzymes of the library that the
-    metadata of the map gives (hicstuff stores them in its maps, and a run
-    that makes its map from pairs or BAM files, those of --enzyme) are taken
-    as if they were given with it. It writes the map of its clusters to the
-    output directory, under the name of the map, which it leaves as it was
-    (--inplace updates a map given in place); the map that it makes, it
-    updates in place.
-
-    The bases of the contigs, which the run measures the GC content and the
-    restriction sites of the contigs on, and writes the FASTA files of the
-    clusters from, are those of the assembly (-a), or, from a map, without
-    it, those that the map stores (hicstuff pipeline -M metacool and
-    metacooler create --fasta store them). A map made from pairs or BAM
-    files stores the sequences of its contigs, from the assembly, which it
-    needs; the map of the clusters of a run from a map that stores none,
-    given the assembly, stores them too (--no-sequences: the md5 of each
-    contig alone): the later steps, metator export and metacooler fasta
-    need no assembly but the map.
-
-    The network counts every pair, as a contact map does. A validation step
-    decontaminates the clusters when it's necessary; it is the critical step
-    for memory usage (~40G).
-
-    The run does what [cyan]metator network INPUT...[/], partition MAP and
-    validation MAP do one by one, and writes the map that they write, once,
-    at the end of the validation: the FASTA files of the final clusters, with
-    the MGE contigs that they hold, go to fasta/mags_with-mges, and their
-    plots to plots (as PDF files); the tables of the validation stay in its
-    temporary directory, which -N keeps. As the validation does, the run
-    finds the marker genes of miComplete on each contig, in the final
-    clusters as miComplete finds them, as [cyan]metator markers MAP -a
-    ASSEMBLY[/] does, and stores them in the map of the clusters with them.
-    Without --mges, the run has no steps mge and host, and says so.
-
-    With --mges, the list of the MGE contigs, the run goes on with two more
-    steps on the map of its clusters, which it updates in place, as
-    [cyan]metator mge --reassign[/] and [cyan]metator host[/] do one by one:
-    mge clusters the MGE contigs, makes each MGE cluster a genome of the map,
-    its contigs out of the final clusters that held them, and writes them to
-    fasta/mges; host finds the MAGs that host the MGE clusters, and writes
-    tables/mge_hosts.txt and plots/mge_hosts.pdf. --no-host leaves out the
-    step host: the map holds the MGE clusters without hosts, which metator
-    host finds later. A run that stops in one of them leaves the map of the
-    clusters of the validation, which metator mge --reassign and metator host
-    complete. What they would refuse is refused before any work: a map
-    without the contact statistics of the reads of its contigs at 1001 bp
-    (the map that the run makes from pairs or BAM files has them), and a
-    list none of whose contigs is in the map (from pairs or BAM files, in the
-    assembly, before the run makes its map).
-
-    Then, once no step regroups the contigs again, as [cyan]metacooler
-    dendrogram MAP[/] does, the step dendrogram clusters the genomes of the
-    map of the clusters hierarchically, from the contacts between them, and
-    the contigs of each genome, from the contacts within it, and stores the
-    trees in the map, which it updates in place; --no-dendrograms leaves this
-    step out.
-
-    After it, as [cyan]metator scaffolds MAP -a ASSEMBLY[/] does, the step
-    scaffolds orders and orients the contigs of each MAG into scaffolds with
-    instaGRAAL, from their contacts (counted from the pairs of the run, or
-    from the map when its bins are within its contigs), stores them in the
-    map, which it updates in place, and writes them in scaffolds/. A run
-    that cannot scaffold, from a map of one bin per contig or without
-    instaGRAAL's refine, has no step scaffolds, and says why; with
-    --scaffold, it is refused before any work, rather than left without
-    it. --no-scaffold leaves this step out.
-
-    Its last step, export, writes the outputs of the run from its map, as
-    [cyan]metator export MAP -a ASSEMBLY[/] does, in place of those that
-    its steps wrote: fasta/mags_with-mges, fasta/mags (the FASTA files of its
-    MAGs, its genomes but the MGE genomes, each as its contigs, MAG.fa, and
-    stitched, MAG.stitched.fa, its contigs joined by 200 N), fasta/mges with
-    --mges; cool, a cool file per MAG, with the MGE clusters that it hosts,
-    as [cyan]metacooler extract[/] writes it, balanced as
-    [cyan]cooler balance[/] balances it; tables, the tables of
-    [cyan]metator dump[/] (and mge_hosts.txt with --mges, but --no-host);
-    plots; and, last, the report of the run, <name>.report.txt,
-    <name>.report.html and <name>.report_mqc.yaml (<name>: the map without
-    .metacool), as [cyan]metator report[/] writes it. What export would
-    refuse is refused before any work: the outputs of an earlier version in
-    the output directory, its MGE files (mges_binned.fa...) among them, with
-    or without --mges. Without --mges, or with --no-host, the run writes no
-    tables/mge_hosts.txt and no plots/mge_hosts.pdf: those of an earlier run
-    are refused without -F, and removed with it.
+    Docs: https://koszullab.github.io/metaTOR/cli/#pipeline
     """
     if scaffold and no_scaffold:
         raise click.UsageError(
@@ -3308,24 +2902,10 @@ def write_map_outputs(metacool, assembly, outdir, tmp_dir):
 # ---------------------------------------------------------------------------
 
 
-@cli.command(short_help="Cluster the MGE contigs of a .metacool map into MGE MAGs, and store them in the map.")
-@map_argument(
-    required=True,
-    help="The .metacool contact map of the run, which metator network stored the network of its contigs in (that of "
-    "network MAP, pipeline MAP or validation MAP), or an entry of a .mmetacool collection "
-    "(file.mmetacool::entries/NAME): the contacts of the MGE contigs come from it. It must hold the contact statistics "
-    "of the reads of its contigs at 1001 bp (made from the pairs by hicstuff pipeline -M metacool or metacooler create "
-    "pairs, with metacooler 0.4.0 or later). " + written_map_help("the MGE clusters in its clustering rounds"),
-)
+@cli.command(short_help="Cluster the MGE contigs.")
+@map_argument(required=True, help="Map with the network of metator network.")
 @assembly_option(ASSEMBLY_HELP)
-@_option(
-    "-m",
-    "--mges",
-    required=True,
-    metavar="FILE",
-    panel="Input",
-    help="Path to the file listing MGE-containing contigs.",
-)
+@_option("-m", "--mges", required=True, metavar="FILE", panel="Input", help="MGE contigs, one name per line.")
 @_option(
     "-s",
     "--threshold-bin",
@@ -3334,45 +2914,21 @@ def write_map_outputs(metacool, assembly, outdir, tmp_dir):
     show_default=True,
     metavar="FLOAT",
     panel="Clustering",
-    help="Threshold to use for clustering.",
+    help=THRESHOLD_BIN_HELP,
 )
 @_option(
     "-r",
     "--random",
     is_flag=True,
     panel="Clustering",
-    help="Make a random clustering of the same shape, to compare the MGE clusters with: stored as the round "
-    "mge_random, which leaves the round mge and the genomes of the map as they were, and written to "
-    "fasta/mges_random.",
+    help="Make a random clustering of the same shape instead, as a control.",
 )
-@_option(
-    "--reassign",
-    is_flag=True,
-    panel="Clustering",
-    help="Make each MGE cluster a genome of the map, named after it: its contigs leave the genomes that held them (the "
-    "final clusters, MAGs, or none), whose values the map computes from the contigs that they keep. The MGE genomes "
-    "are those named after a cluster of the round mge. Refused with --random.",
-)
-@seed_option(
-    "Seed of the random clustering of --random: from the same map, the same seed gives the same random clustering. "
-    "By default, each run draws another one.",
-    panel="Clustering",
-)
-@outdir_option(
-    help="The output directory, of the map of the run and of fasta/mges (fasta/mges_random with --random), the FASTA "
-    "files of the MGE clusters. Default: current directory."
-)
-@force_option(
-    "Replace the map and fasta/mges (fasta/mges_random with --random) of an earlier run in the output directory. A "
-    "summary or a FASTA file of the MGE clusters that an earlier version wrote in the output directory "
-    "(mges_bin_summary.tsv, mges_cluster_summary.tsv, mges_binned.fa, mges_binned_random.fa) is refused, with or "
-    "without -F: it is never removed."
-)
-@tmpdir_option(
-    help="Path to temporary directory: where metacooler copies a compressed assembly, plain, while it reads it. mge "
-    "writes no temporary file of its own."
-)
-@no_clean_up_option(help="Keep the temporary directory of the run: mge leaves nothing in it.")
+@_option("--reassign", is_flag=True, panel="Clustering", help="Make each MGE cluster a genome of the map.")
+@seed_option("Random seed of --random.", panel="Clustering")
+@outdir_option()
+@force_option("Replace the map and the FASTA files of an earlier run.")
+@tmpdir_option()
+@no_clean_up_option()
 @inplace_option(help=INPLACE_HELP)
 def mge(
     map,  # the argument MAP
@@ -3388,43 +2944,12 @@ def mge(
     no_clean_up,
     inplace,
 ):
-    """Cluster MGE contigs.
+    """Cluster the MGE contigs from their Hi-C contacts.
 
-    Cluster the MGE contigs of a map into MGE MAGs, from the Hi-C contacts
-    between them: those that the map holds between two contigs, and those
-    within each contig between reads more than 1 kb apart, which the
-    contact statistics of the map count (its QC block, made from the pairs
-    at 1001 bp). The GC content of each contig is the one that metator
-    network stored in the map, and its hits are counted on the contacts of
-    the map.
+    Stores the MGE clusters in the map, and writes their FASTA files to
+    fasta/mges.
 
-    Writes the FASTA files of the MGE clusters in fasta/mges (fasta/mges_random
-    with --random), two for each MGE cluster, named after it: MGE.fa, its
-    contigs, and MGE.stitched.fa, one record, its contigs joined by 200 "N";
-    from the assembly (-a), or without it from the sequences of the contigs
-    that the map stores.
-
-    The MGE clusters are stored in the map, MAP: as the round mge of its
-    clustering rounds (its /clusters group), with their contigs and their
-    clustering score (binning_score), in place of an earlier round mge, after
-    the other rounds, which are kept (--random stores the round mge_random,
-    and leaves the round mge as it was); the map computes their length, GC
-    content and hits from their contigs (metator dump writes them). Its
-    genomes and contigs tables are left as they were, but with --reassign:
-    each MGE cluster is a genome of the map then, named after it, and its
-    contigs leave the genomes that held them (MAGs, or none), whose values the
-    map computes from the contigs that they keep (metacooler blanks the
-    results stored on a genome whose contigs change). A run that replaces the
-    round mge undoes the MGE genomes of an earlier run first: their contigs
-    go back to their final clusters, or to none. The
-    run writes the map to the output directory, under the name of MAP, which
-    it leaves as it was (--inplace updates MAP in place, and so does a run in
-    the directory of MAP), and locks it while it writes it. A run that
-    replaces the clusters of the map (partition, validation, pipeline) drops
-    the rounds of mge, with a warning: run mge again then (validation and
-    pipeline replace the MGE genomes with their final clusters). A run that
-    replaces the round mge (not --random) drops the hosts that metator host
-    stored in the map, with a warning.
+    Docs: https://koszullab.github.io/metaTOR/cli/#mge
     """
     # MGE genomes are made of the clusters of the round mge, not of a random
     # clustering.
@@ -3558,15 +3083,8 @@ def mge_entry(name):
 # ---------------------------------------------------------------------------
 
 
-@cli.command(short_help="Find the MAGs that host the MGE clusters of a .metacool map, and store them in the map.")
-@map_argument(
-    required=True,
-    help="The .metacool contact map of the run, or an entry of a .mmetacool collection "
-    "(file.mmetacool::entries/NAME): the map that metator mge stored its MGE clusters in (the round mge), whose "
-    "genomes are the MAGs (the final clusters of metator validation or pipeline, or the bins of another binner, made "
-    "its genomes by metacooler reassign), and which holds the network of its contigs (metator network). "
-    + written_map_help("the hosts of its MGE clusters"),
-)
+@cli.command(short_help="Find the MAGs that host the MGE clusters.")
+@map_argument(required=True, help="Map with the MGE clusters of metator mge.")
 @_option(
     "-s",
     "--min-share",
@@ -3587,16 +3105,8 @@ def mge_entry(name):
     panel="Hosts",
     help=MIN_CONTIGS_HELP,
 )
-@outdir_option(
-    help=f"The output directory, of the map of the run, {mto.TABLES_DIR}/{mth.HOSTS_FILE}, {mtf.PLOT_DIR}/{mth.PLOT_FILE} "
-    "and the log. Default: current directory."
-)
-@force_option(
-    f"Replace the map of an earlier run in the output directory ({mto.TABLES_DIR}/{mth.HOSTS_FILE} and "
-    f"{mtf.PLOT_DIR}/{mth.PLOT_FILE} are replaced without it). The table and the plot of the hosts that an earlier "
-    "version wrote in the output directory (mge_hosts.txt, mge_hosts.png) are refused, with or without -F: they are "
-    "never removed."
-)
+@outdir_option()
+@force_option("Replace the map of an earlier run.")
 @inplace_option(help=INPLACE_HELP)
 def host(
     map,  # the argument MAP
@@ -3606,43 +3116,12 @@ def host(
     force,
     inplace,
 ):
-    """Find the MAGs that host the MGE clusters.
+    """Find the MAGs that host the MGE clusters, from their Hi-C contacts.
 
-    [cyan]metator host MAP[/] finds the hosts of the MGE clusters that
-    [cyan]metator mge MAP[/] stored in the map (its round mge) among its
-    MAGs: its genomes, the final clusters of [cyan]metator validation[/] or
-    [cyan]pipeline[/], or the bins of another binner made its genomes by
-    [cyan]metacooler reassign[/]; not __unbinned__, nor a genome named after
-    an MGE cluster. The contigs of an MGE cluster count for it only, and the
-    MAGs that hold some of them are taken without them.
+    Stores the hosts in the map, and writes tables/mge_hosts.txt and
+    plots/mge_hosts.pdf.
 
-    The signal of an MGE cluster with a MAG is the sum of the weights of the
-    edges of the network between their contigs, as [cyan]metator network[/]
-    stored it in the map, with its normalization. A MAG hosts the MGE cluster
-    when its signal is at least --min-share percent of the signal of the MGE
-    cluster with all the MAGs, and the MGE cluster is in contact with at
-    least --min-contigs of its contigs: an MGE cluster can have one host,
-    several, or none.
-
-    The run writes every MGE cluster and MAG in contact to
-    tables/mge_hosts.txt, with their signal, the number of contigs of the MAG
-    in contact, the share of the signal of the MGE cluster with the MAGs
-    (share) and with every other contig (share_of_all), and whether the MAG
-    is a host; and the distribution of the signal and share of the hosts to
-    plots/mge_hosts.pdf. It
-    stores the same pairs in the map, as its link set mge_hosts (metacooler's
-    /links, from the MGE clusters of the round mge to the genomes, which
-    [cyan]metacooler dump -t links MAP[/] writes), with the thresholds of the
-    run, and the run under the host entry of the metator metadata of the map:
-    [cyan]metator export[/], [cyan]report[/] and [cyan]dump[/] read the hosts
-    from there. They replace those of an earlier run, and a run that replaces
-    the round mge (mge), the clusters (partition, validation, pipeline) or the
-    network (network, with another one) drops them, with a warning, and so
-    does an edit of metacooler that changes the contacts, the MGE clusters or
-    the genome of a contig: run host again then. The run writes the map to
-    the output directory, under the name of MAP, which it leaves as it was
-    (--inplace updates MAP in place, and so does a run in the directory of
-    MAP), and locks it while it writes it.
+    Docs: https://koszullab.github.io/metaTOR/cli/#host
     """
     outdir = outdir or "."
     make_outdir(outdir)
@@ -3728,14 +3207,8 @@ def host_entry(stored):
 # ---------------------------------------------------------------------------
 
 
-@cli.command(short_help="Find the marker genes of the contigs of a .metacool map, as miComplete does, and store them in the map.")
-@map_argument(
-    required=True,
-    help="The .metacool contact map of the run, or an entry of a .mmetacool collection "
-    "(file.mmetacool::entries/NAME): the map whose genomes are the bins that the genes are found in, as miComplete "
-    "finds those of a bin (the final clusters of metator validation or pipeline, or the bins of another binner, made "
-    "its genomes by metacooler reassign). " + written_map_help("the marker genes of its contigs"),
-)
+@cli.command(short_help="Find the marker genes of the contigs.")
+@map_argument(required=True, help="Map whose genomes are the bins.")
 @assembly_option(ASSEMBLY_HELP)
 @_option(
     "--evalue",
@@ -3744,8 +3217,7 @@ def host_entry(stored):
     show_default=True,
     metavar="FLOAT",
     panel="Markers",
-    help="The E-value below which a protein is a hit of a marker, counted over the proteins of its genome: miComplete's "
-    "--evalue.",
+    help="E-value threshold of a hit (miComplete's --evalue).",
 )
 @_option(
     "--bias",
@@ -3754,7 +3226,7 @@ def host_entry(stored):
     show_default=True,
     metavar="FLOAT",
     panel="Markers",
-    help="A hit is dropped when its score times this is no more than its bias: miComplete's --bias.",
+    help="Bias threshold of a hit (miComplete's --bias).",
 )
 @_option(
     "--domain-cutoff",
@@ -3763,16 +3235,15 @@ def host_entry(stored):
     show_default=True,
     metavar="FLOAT",
     panel="Markers",
-    help="A hit is dropped when the E-value of its best domain exceeds that of the whole protein by more than this: "
-    "miComplete's --domain-cutoff.",
+    help="Domain E-value cutoff of a hit (miComplete's --domain-cutoff).",
 )
-@outdir_option(help="The output directory, of the map of the run and of its log. Default: current directory.")
-@force_option("Replace the map of an earlier run in the output directory.")
+@outdir_option()
+@force_option("Replace the map of an earlier run.")
 # -T and -N of the development builds, whose run wrote the table of the
 # markers in its temporary directory: the run now writes none, as it stores
 # them in the map with metacooler.
 @_option("-T", "--tmpdir", default="./tmp", metavar="DIR", hidden=True, help="Kept for earlier command lines: unused.")
-@threads_option(help="Number of parallel threads: the genomes, and groups of the other contigs, are searched side by side.")
+@threads_option()
 @_option("-N", "--no-clean-up", is_flag=True, hidden=True, help="Kept for earlier command lines: unused.")
 @inplace_option(help=INPLACE_HELP)
 def markers(
@@ -3788,60 +3259,10 @@ def markers(
     no_clean_up,
     inplace,
 ):
-    """Find the marker genes of the contigs, as miComplete finds them.
+    """Find the marker genes of miComplete on each contig, and store them in
+    the map.
 
-    [cyan]metator markers MAP -a ASSEMBLY[/] (without -a, from the bases of
-    the contigs that the map stores) finds on each contig of the map the
-    marker genes of miComplete, of its bacterial and archaeal sets
-    (Bact105, Arch131), as miComplete finds them in a bin, and stores them in
-    the map: summed over the contigs of a group, they give its completeness,
-    redundancy, weighted completeness and weighted redundancy without finding
-    a gene again. For a genome of the map, as the run found its genes
-    (trained on its contigs, in the order of the map), they are exactly
-    those that miComplete gives it; for any other group of contigs (a merge
-    or a move of a curation), an estimate, from the genes found in the
-    genomes of the map, which miComplete's own run on that group can differ
-    from: on a mock community, 23 of 28 curated groups came out exact, and
-    the merge of the MAGs of two organisms has a redundancy of 1.6667 from
-    the markers, where miComplete, trained on the two together, gives 1.1827.
-
-    Each genome of the map is a bin: the final clusters of [cyan]metator
-    validation[/] or [cyan]pipeline[/], or the bins of another binner made
-    its genomes by [cyan]metacooler reassign[/]; not __unbinned__.
-    pyrodigal is trained on its contigs, in the order of the map, and finds
-    their genes; pyhmmer searches the marker HMMs in their proteins, the
-    E-values counted over the proteins of the genome, and the hits are read
-    as miComplete reads them, with its thresholds (--evalue, --bias,
-    --domain-cutoff). Summed over the genome, the markers give the numbers
-    that miComplete gives its FASTA file, written in the order of the map
-    ([cyan]metacooler fasta[/]). miComplete finds no gene in a bin under 20
-    kb, which prodigal cannot train on: the genes of the contigs of such a
-    genome, and of the contigs in no genome, are found in metagenome mode,
-    and the E-values of their hits counted over the median number of
-    proteins of the genomes trained on: every genome of 20 kb or more,
-    whatever it is, the MGE genomes of [cyan]metator mge --reassign[/]
-    too.
-
-    The run stores them in the /markers group of the map, with metacooler,
-    in place of those of an earlier run or of another tool: the markers and
-    the weights of each set, the markers found on each contig, each with the
-    number of its proteins that miComplete keeps, the number of genes of
-    each contig and the genome that they were found in, and how the run
-    found them. metacooler computes the quality of each genome, of each
-    cluster of the clustering rounds and of any group of contigs from them
-    as it reads the map ([cyan]metacooler dump -t genomes[/], -t clusters;
-    -t markers gives the markers of each contig). [cyan]metator
-    validation[/] and [cyan]pipeline[/] find them so in their final
-    clusters, and replace them too. Every other run keeps them, those that
-    regroup the contigs too (mge --reassign): they are facts about the
-    contigs, found in the genomes as the run read them, which the map
-    records (assignment_digest, the digest of the genome of each contig): a
-    run that regroups the contigs into other genomes says that the markers
-    predate them, and so does [cyan]metator report[/]; metacooler gives the
-    quality of a genome whose contigs changed as an estimate (markers_exact
-    false). The run writes the map to the output directory, under the name
-    of MAP, which it leaves as it was (--inplace updates MAP in place, and so
-    does a run in the directory of MAP), and locks it while it writes it.
+    Docs: https://koszullab.github.io/metaTOR/cli/#markers
     """
     outdir = outdir or "."
     make_outdir(outdir)
@@ -4122,43 +3543,23 @@ def scaffold_entry(scaffolded):
 @cli.command(
     "scaffolds",
     aliases=["scaffold"],
-    short_help="Order and orient the contigs of each MAG of a .metacool map into scaffolds, with instaGRAAL.",
+    short_help="Scaffold the contigs of each MAG with instaGRAAL.",
 )
-@map_argument(
-    required=True,
-    help="The map of the clusters of a run, which metator pipeline or metator validation wrote, and metator mge and "
-    "metator host updated: a .metacool file, or an entry of a .mmetacool collection (file.mmetacool::entries/NAME). "
-    + written_map_help("where each contig of a MAG is in its scaffolds, and the scaffolds of each MAG"),
-)
+@map_argument(required=True, help="Map of the clusters of a run.")
 @assembly_option(ASSEMBLY_HELP)
-@no_sequences_option(
-    f"Store the md5 of each sequence of the map of the scaffolds ({mtsc.MAP_SUFFIX}) alone, not its bases: by default, "
-    "it stores the sequence of each scaffold and of each other contig, a quarter of a byte per base, as the map of "
-    "the contigs stores theirs."
-)
+@no_sequences_option("Store only md5s, not sequences, in the map of the scaffolds.")
 @_option(
     "--pairs",
     metavar="FILE",
     panel="Input",
-    help="The pairs files of the run, which the contacts of the MAGs are counted from, in the restriction fragments of "
-    "their contigs with --enzyme (or the enzymes that the metadata of the map gives), else in bins of "
-    f"{mtsc.BINSIZE:,} bp along them: a path, a comma-separated list or a "
-    "glob pattern (quoted), the libraries summed. Needed for a map of one bin per contig, as metator pipeline makes it "
-    "from pairs or BAM files; without them, the contacts are those of the map, whose bins must be within the contigs "
-    "(hicstuff pipeline -M metacool).",
+    help="Pairs files to count the contacts from. Needed for a map of one bin per contig.",
 )
 @_option(
     "-e",
     "--enzyme",
     metavar="STR",
     panel="Input",
-    help="The restriction enzymes of the library, as Biopython names them, separated by a comma (DpnII,HinfI): the "
-    "contacts of --pairs are counted in the restriction fragments of the contigs, each read in the fragment it falls "
-    "in, as instaGRAAL counts them, and the scaffolds are those of instagraal-endtoend --mode cpu. Without it, they are "
-    "counted in the restriction fragments of the enzymes that the metadata of the map gives (hicstuff stores them, and "
-    "metaTOR those of --enzyme in the map that it makes from pairs or BAM files), "
-    f"else in bins of {mtsc.BINSIZE:,} bp, which changes some joins. Needs --pairs (without --pairs, the enzymes of the "
-    "map go unused).",
+    help=f"Restriction enzymes, to count --pairs in their fragments. Default: those of the map, else {mtsc.BINSIZE:,} bp bins.",
 )
 @_option(
     "-j",
@@ -4167,25 +3568,13 @@ def scaffold_entry(scaffolded):
     show_default=True,
     metavar="STR",
     panel="Scaffolds",
-    help="The sequence between two contigs joined in a scaffold; the default is that of instagraal-endtoend.",
+    help="Sequence that joins two contigs.",
 )
-@outdir_option(
-    help=f"The output directory, of the map of the run and of {mtsc.SCAFFOLDS_DIR}/, made if it is not there. Default: "
-    "current directory."
-)
-@force_option(f"Replace the map and the scaffolds of an earlier run ({mtsc.SCAFFOLDS_DIR}/) in the output directory.")
-@tmpdir_option(
-    help="Temporary directory, where the run writes, in a directory of its own, the FASTA file of the contigs of each "
-    "MAG and its contact map, which refine reads, and, with --pairs, the map of the contigs that they are taken from "
-    f"(their restriction fragments with the enzymes of the library, else bins of {mtsc.BINSIZE:,} bp); then the cool "
-    "file and the tables that the map of the scaffolds is made from, and, with --pairs, the map of the contigs that "
-    "its contacts are counted in."
-)
-@threads_option(help="Threads binning the pairs (--pairs).")
-@no_clean_up_option(
-    help="Keep the temporary directory of the run, which the log names: the FASTA file and the contact map of each MAG "
-    "that refine read (mags/MAG.fa, contacts_MAG.cool), to run instagraal-refine on them with other parameters."
-)
+@outdir_option()
+@force_option("Replace the map and the scaffolds of an earlier run.")
+@tmpdir_option()
+@threads_option(help="Number of threads, to bin --pairs.")
+@no_clean_up_option(help="Keep the temporary files: the inputs of refine.")
 @inplace_option(help=INPLACE_HELP)
 def scaffolds(
     map,  # the argument MAP
@@ -4201,75 +3590,13 @@ def scaffolds(
     no_clean_up,
     inplace,
 ):
-    """Order and orient the contigs of each MAG into scaffolds, with instaGRAAL.
+    """Order and orient the contigs of each MAG into scaffolds, with
+    instaGRAAL.
 
-    [cyan]metator scaffolds MAP -a ASSEMBLY -o DIR[/] orders and orients the
-    contigs of each MAG of the map of the clusters of a run (a genome of the
-    map, but __unbinned__ and the MGE genomes) into scaffolds, from their Hi-C
-    contacts, with instaGRAAL's refine, as its CPU mode runs it
-    ([cyan]instagraal-endtoend --mode cpu[/], no GPU): two contigs whose ends
-    are each other's clear best partner, from the contacts of the 50 kb next
-    to each end, are joined; the contigs under 15 kb are placed where their
-    contacts clearly fit; whole scaffolds are joined from the contacts of 200
-    kb next to their ends; and a circular chromosome of 500 kb or more is
-    closed, then cut at its replication origin, found from its GC skew. A
-    MAG takes about a second; one of more than 5,000 contigs is skipped
-    (refine compares every contig end with every other, in memory).
+    Stores them in the map, and writes scaffolds/ and the map of the
+    scaffolds, NAME.scaffolds.metacool.
 
-    The contacts of the contigs of each MAG come from the pairs files of the
-    run (--pairs), counted in the restriction fragments of the contigs with
-    the enzymes of the library (--enzyme, or else those that the metadata of
-    the map gives, which hicstuff stores in its maps, and metaTOR in the map
-    that it makes from pairs or BAM files with --enzyme), as instaGRAAL counts
-    them, for the scaffolds of [cyan]instagraal-endtoend --mode cpu[/], or
-    else in bins of 5 kb along them, which changes some joins; or else from
-    the map, if its bins are within its contigs (hicstuff pipeline -M
-    metacool, one bin per restriction fragment, or --binning 1000). A map of
-    one bin per contig, as [cyan]metator pipeline[/] makes it from pairs or
-    BAM files, needs --pairs. The bases of the contigs are those of the
-    assembly (-a), checked against those whose md5s the map records, or
-    without it those that the map stores (hicstuff pipeline -M metacool,
-    metacooler create --fasta, and a network or pipeline run given the
-    assembly store them). It writes in DIR/scaffolds, for each MAG:
-
-    - MAG.fa: its scaffolds, MAG_scaffold_1, MAG_scaffold_2..., their contigs
-      joined by --junctions;
-    - MAG.info_frags.txt: their contigs, in order, each with its orientation
-      and the part of it in the scaffold (instaGRAAL's info_frags format);
-    - MAG.junctions.tsv: each join, with its score;
-    - MAG.report.txt: the report of refine;
-
-    and scaffolds.txt, one row per MAG: its contigs, its scaffolds, their
-    N50 and the circular ones, and its status (scaffolded, skipped, or
-    failed: refine stopped on it, and the log says why). Then the map of the
-    scaffolds, NAME.scaffolds.metacool (NAME.metacool for MAP): the map of
-    the clusters, the contigs of each MAG replaced by its scaffolds and every
-    other contig as it is, in bins of 5 kb along each, its contacts counted
-    where the reads fall on the scaffolds (--pairs), or else each bin of the
-    map in the bin of the scaffolds that holds its middle; its genomes those
-    of the map, with their columns and those of scaffolds.txt, and their
-    dendrograms if the map has some; and the sequence of each scaffold and of
-    each other contig (the md5 of each alone with --no-sequences).
-
-    Last, the run stores the scaffolds in the map of the clusters, which keeps
-    its order, in its /scaffolds group (metacooler's): the parts of the
-    contigs of each scaffold, in order, each oriented, the junctions between
-    them, the circular scaffolds and the status of each MAG (scaffolded,
-    skipped or failed, and why), from which metacooler reads back where each
-    contig is in the scaffolds of its MAG and its rank among its contigs,
-    which a viewer orders the contigs of each genome by, and the scaffolds of
-    each MAG, their N50, the largest and the circular ones (metacooler dump
-    -t scaffolds, metacooler scaffolds export writes them as AGP); and the
-    run, how the scaffolds were made, under the scaffolds entry of the metator
-    metadata of the map; all in place of those of an earlier run. A run that
-    regroups the contigs (validation, mge) keeps the scaffolds of each MAG
-    whose contigs it keeps, and drops the others, with a warning. The run
-    writes the map to the output directory, under the name of MAP, which it
-    leaves as it was (--inplace updates MAP in place, and so does a run in the
-    directory of MAP), and locks it while it works.
-
-    [cyan]metator pipeline[/] runs this step before its step export, whenever
-    it can scaffold (--no-scaffold leaves it out).
+    Docs: https://koszullab.github.io/metaTOR/cli/#scaffolds
     """
     outdir = outdir or "."
     scaffolds_dir = join(outdir, mtsc.SCAFFOLDS_DIR)
@@ -4349,14 +3676,10 @@ def scaffolds(
 # ---------------------------------------------------------------------------
 
 
-@cli.command(short_help="Write the tables of a run from the map of its clusters.")
-@map_argument(
-    required=True,
-    help="The map of the clusters of a run, which metator validation or metator pipeline wrote: a .metacool file, or "
-    "an entry of a .mmetacool collection (file.mmetacool::entries/NAME). It is read only.",
-)
-@outdir_option(help="The output directory of the tables, made if it is not there. Default: current directory.")
-@force_option("Replace the tables of an earlier dump that the output directory holds.")
+@cli.command(short_help="Write the tables of a run from its map.")
+@map_argument(required=True, help="Map of the clusters of a run.")
+@outdir_option()
+@force_option("Replace the tables of an earlier dump.")
 def dump(
     map,  # the argument MAP
     outdir,
@@ -4364,32 +3687,7 @@ def dump(
 ):
     """Write the tables of a run from the map of its clusters.
 
-    [cyan]metator dump MAP -o DIR[/] writes, from the map that a run wrote
-    ([cyan]metator validation MAP[/], or [cyan]metator pipeline MAP[/]), the
-    tables of its validation, which a run keeps in its temporary directory
-    only (with -N), and its network:
-
-    - contig_data_final.txt: one row per contig of the map, in its order,
-      with its contig data, its core, overlapping and recursive clusters, and
-      its final cluster (no ID column);
-    - cluster_summary.txt: the summary of the genomes, which the map computes
-      from their contigs: the final clusters, then its other genomes;
-    - binning.txt: each contig of a final cluster, and its cluster;
-    - clusters.txt and cluster_members.txt: every clustering round of the
-      map, the MGE clusters of metator mge included, and their contigs;
-    - network.txt: the network of the contigs, by contig name, weighed with
-      the normalization that metator network stored.
-
-    The map is read only, and the tables are of one state of it: a map that
-    another run replaces as it is read is refused (run the dump again). A
-    map without the clusters of a validation (the validation entry of its
-    metator metadata, and the clustering round final) is refused, and so is
-    one that a development build of metaTOR 2.0 validated, one whose
-    network metator network replaced after the run (run it again with the
-    normalization of the run), and an output directory that holds tables of
-    an earlier dump, without -F. The tables follow the genomes of the map,
-    clusters edited after the run (metacooler reassign) included. The tables are replaced all at once: a dump
-    that fails leaves them as they were.
+    Docs: https://koszullab.github.io/metaTOR/cli/#dump
     """
     outdir = outdir or "."
     make_outdir(outdir)
@@ -4413,22 +3711,8 @@ def dump(
 # export
 # ---------------------------------------------------------------------------
 
-#: The files of the report of a run, as the help names them (see
-#: metator.report.report_files): <name> is its map without .metacool.
-REPORT_NAMES = ", ".join(mtr.report_files("<name>"))
-
 #: What to do about a map that another run writes while metator export reads it.
 EXPORT_AGAIN = "Run metator export again, with -F for what it wrote, once the run that writes the map has ended."
-
-FORCE_EXPORT_HELP = (
-    "Replace the folders that the run makes anew (fasta/mags_with-mges, fasta/mags, fasta/mges, fasta/mges_random, "
-    "cool), the tables of tables/, the plots of the clusters of plots/ (whose other files are left as they are) and "
-    f"the report ({REPORT_NAMES}) that an earlier run wrote in the output directory. {mto.TABLES_DIR}/{mth.HOSTS_FILE} "
-    f"and {mtf.PLOT_DIR}/{mth.PLOT_FILE} are replaced without it when the map holds hosts, as metator host replaces "
-    "them; when it holds none, the run writes neither, and those of an earlier run are refused without it, and "
-    "removed with it. The outputs of an earlier version (final_clusters, plot, mges_binned.fa, mge_hosts.txt...) are "
-    "refused, with or without it."
-)
 
 #: The FASTA files of the clusters of the rounds of a map that metator export
 #: writes, by directory (see write_round_fasta).
@@ -4607,33 +3891,18 @@ def run_export(metacool, assembly, outdir, tmp_dir, force):
         raise mtmc.MapReplacedError(message)
 
 
-@cli.command(short_help="Write the outputs of a run again from the map of its clusters: fasta, cool, tables, plots and report.")
-@map_argument(
-    required=True,
-    help="The map of the clusters of a run, which metator pipeline or metator validation wrote, and metator mge and "
-    "metator host updated: a .metacool file, or an entry of a .mmetacool collection (file.mmetacool::entries/NAME). "
-    "It is read only.",
-)
+@cli.command(short_help="Write the outputs of a run from its map.")
+@map_argument(required=True, help="Map of the clusters of a run.")
 @_option(
     "-a",
     "--assembly",
     metavar="FILE",
     panel="Input",
-    help="The assembly that the map was made from: a FASTA file, plain or compressed with gzip, which the run writes the "
-    "FASTA files (fasta) from. Without it, it writes them from the sequences of the contigs that the map stores, and "
-    "leaves them out from a map that stores none. Given, it must hold the bases whose md5s the map records, when it "
-    "stores them.",
+    help="Assembly FASTA, plain or gzipped. Default: the sequences that the map stores, if any.",
 )
-@outdir_option(
-    help="The output directory of the outputs, made if it is not there: fasta (with --assembly, or from a map that "
-    "stores the sequences of its contigs), cool, tables and plots, and the log. Default: current directory."
-)
-@force_option(FORCE_EXPORT_HELP)
-@tmpdir_option(
-    help="Temporary directory, where the run writes, in a directory of its own, the decompressed copy of a compressed "
-    "assembly. Not in a folder that the run makes anew (fasta/mags, cool...), nor in a directory of the results of "
-    "an earlier version (final_clusters...), which the run refuses."
-)
+@outdir_option()
+@force_option("Replace the outputs of an earlier run.")
+@tmpdir_option()
 def export(
     map,  # the argument MAP
     assembly,
@@ -4641,46 +3910,10 @@ def export(
     force,
     tmpdir,
 ):
-    """Write the outputs of a run again from the map of its clusters.
+    """Write the outputs of a run from the map of its clusters: fasta, cool,
+    tables, plots and report.
 
-    [cyan]metator export MAP -a ASSEMBLY -o DIR[/] writes, from the map of the
-    clusters of a run ([cyan]metator pipeline[/], or [cyan]metator
-    validation[/], then [cyan]metator mge[/] and [cyan]metator host[/]), the
-    outputs that a pipeline run writes in its output directory:
-
-    - fasta/mags_with-mges: the FASTA file of each final cluster (the round
-      final of the map), with the MGE contigs that it holds: its records in
-      the order of the map, where the validation wrote them in the order of
-      its partition;
-    - fasta/mags: each MAG (a genome of the map but the MGE genomes), as its
-      contigs and stitched;
-    - fasta/mges, fasta/mges_random: each MGE cluster of the round mge
-      (mge_random), the same two ways;
-    - cool: a cool file per MAG, with the MGE clusters that it hosts,
-      balanced;
-    - tables: the tables of [cyan]metator dump[/], and mge_hosts.txt, the
-      hosts of the MGE clusters, found again from the network of the map with
-      the thresholds that the host run recorded;
-    - plots: the plots of the final clusters, from the summary of the genomes
-      that the map computes (that of cluster_summary.txt), and mge_hosts.pdf;
-    - <name>.report.txt, <name>.report.html, <name>.report_mqc.yaml (<name>:
-      MAP without .metacool): the report of the run, as
-      [cyan]metator report[/] writes it, last.
-
-    The FASTA files are written from the assembly that the map was made from
-    (--assembly), or without it from the sequences of the contigs that the
-    map stores (hicstuff pipeline -M metacool, metacooler create --fasta and
-    a network or pipeline run given the assembly store them): from a map
-    that stores none, they are left out. The MGE clusters and their
-    hosts are written when the map holds them. The map is read only: what
-    [cyan]metator dump[/] refuses is refused before anything is written, and
-    a map that another run writes while it is read is refused (run the export
-    again). The folders that the run makes anew, the tables, the plots and
-    the report of an earlier run in the output directory are refused without
-    -F, and replaced with it. From a map that holds no hosts, the run writes
-    no tables/mge_hosts.txt and no plots/mge_hosts.pdf: those of an earlier
-    run are refused without -F too, and removed with it. The map and the
-    assembly may not be in a folder that the run makes anew.
+    Docs: https://koszullab.github.io/metaTOR/cli/#export
     """
     outdir = outdir or "."
     # A --tmpdir in a folder that the run makes anew, or refuses as the results
@@ -4716,53 +3949,19 @@ def write_report(report, outdir):
     return paths
 
 
-@cli.command(short_help="Write the report of a run from the map of its clusters: <name>.report.html, .txt and _mqc.yaml.")
-@map_argument(
-    required=True,
-    help="The map of the clusters of a run, which metator pipeline or metator validation wrote, and metator mge and "
-    "metator host updated: a .metacool file, or an entry of a .mmetacool collection (file.mmetacool::entries/NAME). "
-    "It is read only.",
-)
-@outdir_option(
-    help=f"The output directory of the report, made if it is not there: {REPORT_NAMES} and the log. Default: current directory."
-)
-@force_option(f"Replace the report of an earlier run ({REPORT_NAMES}) in the output directory.")
+@cli.command(short_help="Write the report of a run from its map.")
+@map_argument(required=True, help="Map of the clusters of a run.")
+@outdir_option()
+@force_option("Replace the report of an earlier run.")
 def report(
     map,  # the argument MAP
     outdir,
     force,
 ):
-    """Write the report of a run from the map of its clusters.
+    """Write the report of a run from the map of its clusters:
+    <name>.report.txt, .report.html and .report_mqc.yaml.
 
-    [cyan]metator report MAP -o DIR[/] digests what the map of the clusters
-    of a run holds ([cyan]metator pipeline[/], or [cyan]metator
-    validation[/], then [cyan]metator mge[/] and [cyan]metator host[/]): the
-    run and its parameters (and whether the marker genes of the contigs
-    predate its genomes: found by [cyan]metator markers[/] in another
-    binning, which a run changed since), the contigs and where they went, the
-    contacts of the reads, the clustering rounds, the final clusters by
-    quality class (from the quality that the map computes of each from the
-    marker genes of its contigs, as miComplete computes that of a bin), the
-    MAGs, the MGE clusters and their hosts. It writes,
-    named after the map (<name>: MAP without .metacool):
-
-    - <name>.report.txt: a text file, in sections, a key and its value per line,
-      then tables, a row per line, in a format that MultiQC, or a script,
-      parses (its version, format_version, in its section report);
-    - <name>.report.html: a page to read the run with, its numbers, its tables,
-      which sort and filter, and interactive plots, which plotly.js draws
-      once the page has loaded it from cdn.plot.ly (it needs an internet
-      connection for them), with links to the outputs of the run beside it;
-    - <name>.report_mqc.yaml: the custom content of MultiQC, a row of its General
-      Statistics table for the run, named after its map, which
-      [cyan]multiqc[/] aggregates over the runs whose reports it finds.
-
-    [cyan]metator export[/] writes it with the other outputs of the run, and
-    so does [cyan]metator pipeline[/], in its step export. The map is read
-    only: what [cyan]metator dump[/] refuses is refused, before anything is
-    written, and so is a map that another run writes while it is read (run
-    the report again). The report of an earlier run in the output directory
-    is refused without -F, and replaced with it.
+    Docs: https://koszullab.github.io/metaTOR/cli/#report
     """
     outdir = outdir or "."
     make_outdir(outdir)
