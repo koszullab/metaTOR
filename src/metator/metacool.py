@@ -80,6 +80,14 @@ CONTIG_COLUMNS = ["gc", "depth", "n_restriction_sites"]
 # one (see table_values and map_values).
 TABLE_COLUMNS = {"gc": "GC_content", "depth": "Shotgun_coverage", "n_restriction_sites": "Restriction_site"}
 
+# How metacooler aggregates each column of CONTIG_COLUMNS per genome and per
+# cluster, on read (its aggregates, see metacooler's docs/format.md): the GC
+# content of a genome is the mean of its contigs', weighed by their lengths;
+# its depth, too, and its share of the map's total (of length times depth),
+# its relative abundance (dump.genome_values' SG_abundance); its restriction
+# sites, their sum. So every reader of the map, not metaTOR's alone, has them.
+CONTIG_AGGREGATES = {"gc": ["mean"], "depth": ["mean", "share"], "n_restriction_sites": ["sum"]}
+
 # The columns of the contigs table of the maps that metaTOR 1.4.0 and the
 # development builds of 2.0 wrote, in place of CONTIG_COLUMNS: the hits of
 # each contig, and Restriction_site its restriction sites plus one. A run that
@@ -189,10 +197,14 @@ def _metacooler_logging(level=None):
         mc_logger.level, mc_logger.propagate = saved
 
 
-# The warnings of metacooler that the dendrograms of a map are not in the map
-# that an edit writes (metacooler.io.dendrograms): the format strings that they
-# begin with.
-DROPPED_DENDROGRAMS = ("Dropped the dendrograms", "The dendrograms of %s are not carried")
+# The warnings of metacooler that the dendrograms of a map, or those of some of
+# its genomes, are not in the map that an edit writes
+# (metacooler.io.dendrograms): the format strings that they begin with.
+DROPPED_DENDROGRAMS = (
+    "Dropped the dendrograms",
+    "Dropped %d of the %d dendrogram(s)",
+    "The dendrograms of %s are not carried",
+)
 
 
 @contextmanager
@@ -213,23 +225,28 @@ def _quiet_dropped_dendrograms():
         mc_logger.removeFilter(kept)
 
 
-# The warning of metacooler that a link set of a map is dropped
-# (metacooler.io.links): the format string that it begins with, its first
-# argument the name of the set.
-DROPPED_LINKS = "Dropped the link set %r"
+# The warnings of metacooler that a link set of a map is dropped, or keeps
+# only those of its links that still hold, as an edit regroups the contigs
+# (metacooler.io.links): the format strings that they begin with, and where
+# the name of the set is in their arguments.
+DROPPED_LINKS = {"Dropped the link set %r": 0, "Kept %d of the %d link(s) of the set %r": 2}
 
 
 @contextmanager
 def _quiet_dropped_hosts():
     """Leave out of the log the warnings of metacooler that it drops the link set
-    of the hosts of the MGE clusters (HOST_LINKS, see DROPPED_LINKS) while
-    write_map writes a map: write_map drops them itself, as an edit of
-    metacooler does, and says so once the map is written (see
-    _warn_dropped_hosts), with what metaTOR run to find them again."""
+    of the hosts of the MGE clusters (HOST_LINKS, see DROPPED_LINKS), or the
+    hosts that no longer hold, while write_map writes a map: write_map drops
+    them all itself, as an edit of metacooler does, and says so once the map
+    is written (see _warn_dropped_hosts), with what metaTOR run to find them
+    again."""
     mc_logger = logging.getLogger("metacooler")
 
     def kept(record):
-        return not (str(record.msg).startswith(DROPPED_LINKS) and record.args and record.args[0] == HOST_LINKS)
+        args = record.args if isinstance(record.args, tuple) else ()
+        return not any(
+            str(record.msg).startswith(start) and len(args) > at and args[at] == HOST_LINKS for start, at in DROPPED_LINKS.items()
+        )
 
     mc_logger.addFilter(kept)
     try:
@@ -802,6 +819,7 @@ def _write_back_columns(path, contig_data, contig_columns, metadata=None):
         unmatched="ignore",
         metadata=metadata,
         inplace=True,
+        aggregates={column: CONTIG_AGGREGATES[column] for column in contig_columns},
     )
 
 
@@ -922,7 +940,8 @@ def _store_metadata(path, keys):
 
 # The steps of the binning, which make the clustering rounds that a run
 # replaces (see store_rounds): a round that another step made (that of
-# metator mge), or another tool, is dropped with them.
+# metator mge), or another tool, is dropped with them; a curation round (one
+# that metacooler reassign records, or clusters add adds) is kept.
 BINNING_STEPS = ("partition", "validation")
 
 # The clustering rounds that metator partition stores (see write_map),
@@ -1364,10 +1383,12 @@ def _warn_dropped_hosts(metacool, outfile, in_place, why):
 
 def store_rounds(path, rounds, names=None, name=None):
     """Store the clustering rounds of a run in the /clusters group of a map, in
-    place of those it held: the overlapping, recursive and final clusters of
-    metator.clusters, with their contigs, their parents and their columns (the
-    recursion_step of the final clusters, the binning_score of the MGE
-    clusters: metacooler computes the rest from their contigs).
+    place of those it held but its curation rounds, which metacooler keeps
+    (those that metacooler reassign records): the overlapping, recursive and
+    final clusters of metator.clusters, with their contigs, their parents and
+    their columns (the recursion_step of the final clusters, the
+    binning_score of the MGE clusters: metacooler computes the rest from their
+    contigs).
 
     A text column holds an empty text where a round has no value (HDF5 stores
     no missing text), and the contigs of a cluster that the map lacks are left
@@ -1386,9 +1407,15 @@ def store_rounds(path, rounds, names=None, name=None):
         The map that path is staged for, which the warnings name (path by
         default)."""
     import metacooler
+    from metacooler.schema import is_curation
 
     if rounds is None:
-        metacooler.drop_clusters(path)
+        # The rounds of the binning, not the curation rounds (those that
+        # metacooler reassign records, or clusters add adds), which a run
+        # keeps, as metacooler.write_clusters keeps them.
+        ours = [str(entry["name"]) for entry in metacooler.MetaCooler(path).cluster_rounds if not is_curation(entry)]
+        if ours:
+            metacooler.drop_clusters(path, ours)
         return
     clusters, members = rounds
     order = list(dict.fromkeys(clusters["round"])) if names is None else list(names)
@@ -1999,6 +2026,9 @@ def _reassign(path, metacool, read, assignment, genomes_table, layout, metadata=
             genomes_table=genomes_table,
             genomes_table_format="1",
             metadata=metadata,
+            # The genomes of a run, which its rounds give: no curation round,
+            # which the map would keep.
+            record=False,
             # Over the staged copy of the map.
             force=True,
             # On a failure, metacooler removes the partial file it writes next

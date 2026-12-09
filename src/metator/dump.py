@@ -437,8 +437,12 @@ def cluster_values(mc, table, clusters, members):
     sized["gc"] = _weighted_mean(group, gc, sizes, n)
     sized["hits"] = np.bincount(group, weights=np.nan_to_num(hits), minlength=n).astype(np.int64)
     stats = mc.cluster_stats().reset_index(drop=True)
+    # The aggregates of the contig columns (gc, depth, ...: see
+    # metator.metacool.CONTIG_AGGREGATES) are the map's for any reader;
+    # clusters.txt keeps its own columns.
+    aggregated = {f"{column}_share" for column in mc.aggregates} | set(mc.aggregates)
     for column in stats.columns:
-        if column not in ("round", "cluster"):
+        if column not in ("round", "cluster") and column not in aggregated:
             sized[column] = stats[column].to_numpy()
     return sized
 

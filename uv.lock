@@ -1225,7 +1225,7 @@ wheels = [
 [[package]]
 name = "metacooler"
 version = "0.6.0"
-source = { git = "https://github.com/js2264/metacooler?branch=js%2Fwizardly-galileo-njlga9#517e075a249bf7162a7707fa28f267c18c47ea95" }
+source = { git = "https://github.com/js2264/metacooler?branch=js%2Fwizardly-galileo-njlga9#178baffb8a9b1145408c294e5197799afdb25f30" }
 dependencies = [
     { name = "click" },
     { name = "cooler" },

@@ -352,6 +352,7 @@ def test_host_stores_its_hosts_in_the_map(output, host_run, tmp_path, run_cli):
             "min_contigs": 5,
             "normalization": "None",
         },
+        "unresolved": [],
     }
     # metacooler reads the pairs back, by MGE cluster then genome, which is
     # their order here.
@@ -471,6 +472,7 @@ def _hosts_held(metacool):
         ("mge --reassign", "its round mge"),
         ("partition", "its clustering rounds"),
         ("validation", "its genomes"),
+        ("validation of a MAG", "its genomes"),
         ("network", None),
         ("network -n length", "its network"),
     ],
@@ -481,7 +483,10 @@ def test_runs_that_replace_what_the_hosts_describe_drop_them(writer, why, host_r
     with a warning (mge, but with --random; partition, which replaces the
     rounds; validation, the genomes; network, with another network): one, the
     run's, though metacooler drops the link set as well when the run changes
-    what it links. A run that leaves them as they were keeps them."""
+    what it links, or keeps the hosts of the MGE clusters that the run does not
+    touch (a validation that changes semibin_1 alone: MetaTOR_MGE_00003 is in
+    contact with semibin_2 and U1 alone). A run that leaves them as they were
+    keeps them."""
     metacool, out, assembly = host_run
     run_cli("host", metacool, "--inplace", "-o", out)
     assert _hosts_held(metacool) == (True, True)
@@ -492,16 +497,16 @@ def test_runs_that_replace_what_the_hosts_describe_drop_them(writer, why, host_r
                 *writer.split()[1:])  # fmt: skip
     elif writer == "partition":
         mtmc.write_map(str(metacool), str(metacool), rounds=mtcl.Rounds().tables(), round_names=[mtcl.OVERLAPPING], force=True)
-    elif writer == "validation":
-        clusters = mtmc.FinalClusters({"G1a": "metator_00001_00000"}, None, {})
-        mtmc.write_map(str(metacool), str(metacool), clusters=clusters, force=True)
+    elif writer.startswith("validation"):
+        final = {"G1a": "metator_00001_00000"} if writer == "validation" else {**FINAL, "G1f": "semibin_3"}
+        mtmc.write_map(str(metacool), str(metacool), clusters=mtmc.FinalClusters(final, None, {}), force=True)
     else:
         run_cli(
             "network", metacool, "-a", assembly, "--inplace", "-o", out, "-n", writer.split()[-1] if " " in writer else "None"
         )
     held = _hosts_held(metacool)
     warning = _dropped(f"{metacool} no longer holds", why, metacool)
-    assert not [message for _, message in logged() if message.startswith("Dropped the link set")]
+    assert not [message for _, message in logged() if message.startswith(("Dropped the link set", "Kept "))]
     if why is None:
         assert held == (True, True)
         assert not [message for level, message in logged() if level == "WARNING" and "hosts of the MGE clusters" in message]

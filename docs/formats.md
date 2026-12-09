@@ -163,6 +163,14 @@ normalization, in the bins table.
 | `depth` | Its coverage, from the depth file or the map's own column (a run without either has none) |
 | `n_restriction_sites` | Its number of restriction sites, from `--enzyme`, [the enzymes of the library](#the-enzymes-of-the-library) or the map's own column (a run without any has none) |
 
+Each column says how metacooler aggregates it per genome and per cluster
+(its aggregates): a genome's `gc` and `depth` are the means of its
+contigs', weighed by their lengths, `depth_share` its share of the map's
+total length times depth (its relative abundance, the `SG_abundance` of the
+summary), and `n_restriction_sites` the sum of its contigs'. So any reader of
+the map — `metacooler dump -t genomes`, `--filter "genomes.gc > 60"`,
+`metacooler summary` — has them, computed from the contigs as they are.
+
 The map stores no hits: each step counts them on the contacts of the map
 when it needs them, so they follow the map through any edit. The
 normalizations that read them (`empirical_hit`, `length`, `RS`) record that
@@ -371,9 +379,11 @@ print(genomes.to_newick())
 
 They describe the map as the run left it: a later edit that regroups its
 contigs (`metator mge --reassign`, `metator validation`, a reassignment with
-metacooler) drops them, with a warning, as metacooler drops them whenever an
-edit changes what they were computed from, and `metacooler dendrogram MAP`
-computes them again.
+metacooler) keeps the dendrogram of the contigs of each genome whose contigs
+it leaves as they were, and drops the others, with a warning — that of the
+genomes too, once one of its genomes changes or a genome is made — as
+metacooler drops them whenever an edit changes what they were computed from;
+`metacooler dendrogram MAP` computes them again.
 
 ## MGE clusters
 

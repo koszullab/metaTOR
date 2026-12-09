@@ -506,6 +506,21 @@ def test_network_stored_in_a_map(tmp_path):
     assert list(stored.table.Hit) == [3, 2, 1]
 
 
+def test_network_columns_say_how_to_aggregate_them(tmp_path):
+    """The columns of the network declare their aggregates: metacooler gives
+    every reader of the map a genome's GC content and depth, the mean of its
+    contigs' weighed by their lengths, and its share of the map's depth, its
+    relative abundance (dump.genome_values' SG_abundance)."""
+    metacool = _stored_network(tmp_path)
+    mc = metacooler.MetaCooler(metacool)
+    measured = [column for column in mtmc.CONTIG_COLUMNS if column in mc.contigs.columns]
+    assert mc.aggregates == {column: mtmc.CONTIG_AGGREGATES[column] for column in measured}
+    stats = mc.genome_stats()
+    contigs = mc.contigs
+    length = contigs["length"].to_numpy(dtype=float)
+    assert stats["gc"].iloc[0] == pytest.approx(float((contigs["gc"] * length).sum() / length.sum()))
+
+
 @pytest.mark.parametrize("weights", ["None", "length", "empirical_hit", ""])
 def test_map_network_takes_no_normalization_name(weights, tmp_path):
     """map_network weighs the contacts with the stored weights ("stored"), weights

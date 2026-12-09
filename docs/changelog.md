@@ -370,6 +370,21 @@ tools](other-tools.md) says what replaces each removed command. Below,
 ### Changed
 - The validation runs Prodigal and HMMER through pyrodigal and pyhmmer:
   metaTOR needs no program that pip does not install.
+- **A run keeps the curation of the map.** `metacooler reassign` records
+  the genomes each curation makes as a curation round of the map's clusters
+  (`curation_1`, ...): a later `validation`, `pipeline` or `partition` on the
+  curated map replaces the rounds of the binning and keeps those, as
+  metacooler does, while its own reassignments record none. The contig
+  columns that `network` stores say how metacooler aggregates them, so that
+  every reader of the map has a genome's GC content, depth and relative
+  abundance (`gc`, `depth`, `depth_share`) and sites; a `metacooler
+  reassign` moving a contig keeps the hosts of the MGE clusters it does not
+  touch; and an edit that regroups the contigs (`validation`, `mge
+  --reassign`, a reassignment) keeps the dendrogram of the contigs of each
+  genome it leaves as it was. See [The network](formats.md#the-network),
+  [Clustering rounds](guides/metacool.md#clustering-rounds) and
+  [Dendrograms](formats.md#dendrograms).
+  ([#117](https://github.com/koszullab/metaTOR/pull/117))
 - metaTOR requires metacooler 0.6.0: 0.4.0 writes the FASTA files of the
   clusters, 0.5.1 keeps a map updated in place from growing (see Fixed), and
   0.6.0 computes the dendrograms that `pipeline` stores (see Added). A gzip

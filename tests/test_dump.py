@@ -138,7 +138,7 @@ def test_dump_writes_the_tables_that_the_run_kept(run, tmp_path, run_cli):
     # GC content, its hits and the statistics of metacooler.
     rounds, written = _table(out / "clusters.txt"), _table(kept / "clusters.txt")
     pd.testing.assert_frame_equal(rounds[list(written.columns)], written)
-    computed = list(mc.cluster_stats().columns.drop(["round", "cluster"]))
+    computed = _dumped_stats(mc)
     assert list(rounds.columns) == [*written.columns, "gc", "hits", *computed]
     assert set(rounds["round"]) == {"core", "overlapping", "recursive_1", "recursive_2", "final"}
     _check_cluster_values(mc, out / "clusters.txt")
@@ -192,8 +192,21 @@ def _check_cluster_values(mc, path):
     np.testing.assert_allclose(rounds["gc"].to_numpy(float), expected, rtol=1e-12)
     assert rounds["hits"].tolist() == sums["hits"].reindex(keys).astype(int).tolist()
     stats = mc.cluster_stats()
-    for column in stats.columns.drop(["round", "cluster"]):
+    for column in _dumped_stats(mc):
         pd.testing.assert_series_equal(rounds[column], stats[column], check_names=False, check_dtype=False)
+
+
+def _dumped_stats(mc):
+    """The statistics of metacooler that metator dump writes of each cluster of
+    the map mc: those of mc.cluster_stats, but the aggregates of the contig
+    columns that the run declared (gc, depth, ...: see
+    metator.metacool.CONTIG_AGGREGATES), which the map gives to any reader and
+    clusters.txt does not repeat."""
+    assert mc.aggregates and set(mc.aggregates) <= set(mtmc.CONTIG_AGGREGATES)
+    aggregated = {name for column, kinds in mc.aggregates.items() for name in [column, *[f"{column}_share"] * ("share" in kinds)]}
+    stats = list(mc.cluster_stats().columns.drop(["round", "cluster"]))
+    assert aggregated <= set(stats)
+    return [column for column in stats if column not in aggregated]
 
 
 def test_dump_gives_each_cluster_its_size(copied, metagenome, run, tmp_path, run_cli):

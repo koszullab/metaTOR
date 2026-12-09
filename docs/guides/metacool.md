@@ -268,9 +268,14 @@ them as `clusters.txt` and `cluster_members.txt` (see
 [Clustering rounds](../formats.md#clustering-rounds)), as the validation does
 in its temporary directory (`-N` keeps it).
 
-A map holds the rounds of the run that wrote it, and those only:
-`partition MAP` stores `core` and `overlapping`, then `validation MAP` every
-round.
+A map holds the rounds of the run that wrote it: `partition MAP` stores
+`core` and `overlapping`, then `validation MAP` every round, in place of the
+rounds of the binning that the map held. It keeps the curation rounds of the
+map, those that `metacooler reassign` records of the genomes it makes
+(`curation_1`, ...) and that `metacooler clusters add` adds: a run on a
+curated map keeps the record of its curation, which `metacooler reassign
+--round curation_1` brings back. `MetaCooler.genome_round` says which round
+the genomes are, if one is.
 
 ## mge on the map
 

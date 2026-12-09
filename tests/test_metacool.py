@@ -428,6 +428,9 @@ def test_map_of_the_bins_from_a_map(metagenome, binning, tmp_path):
     metadata = clr.info["metadata"]
     assert metadata["metator"]["validation"] == {"version": __version__, "command": "metator pipeline"}
     assert metacooler.MetaCooler(str(out)).info["ordering"] == "genome-then-length"
+    # The genomes of a run, which its rounds give: metacooler records no
+    # curation round of them.
+    assert metacooler.MetaCooler(str(out)).cluster_rounds == []
     # The QC block and columns that metacooler measures on the pairs with
     # the final bins: metacooler carries the intra-contig counts of the input
     # map over, read positions included, and measures the others again. The
@@ -1268,6 +1271,25 @@ def test_rounds_written_in_place_keep_the_size_of_the_map(metagenome, binning, t
     assert max(sizes[1:]) - sizes[1] < 1024, sizes
 
 
+def test_rounds_written_keep_the_curation_rounds(metagenome, binning, tmp_path):
+    """A run replaces the rounds of the binning, not those of a curation
+    (metacooler reassign records one per reassignment, which the user keeps):
+    they stay, first; and a run without rounds keeps them too."""
+    metacool = unbinned_map(tmp_path / "contigs.metacool", metagenome, binning["pairs"])
+    first = metacooler.MetaCooler(str(metacool)).contigs.name[0]
+    metacooler.write_clusters(
+        str(metacool),
+        ["earlier", {"name": "curation_1", "curation": True}],
+        pd.DataFrame({"round": ["earlier", "curation_1"], "name": ["x", "y"]}),
+        pd.DataFrame({"round": ["earlier", "curation_1"], "cluster": ["x", "y"], "contig": [first, first]}),
+    )
+    write_rounds(str(metacool), str(metacool), _one_round(metacool), force=True)
+    mc = metacooler.MetaCooler(str(metacool))
+    assert [entry["name"] for entry in mc.cluster_rounds] == ["curation_1", "overlapping"]
+    mtmc.store_rounds(str(metacool), None)
+    assert [entry["name"] for entry in metacooler.MetaCooler(str(metacool)).cluster_rounds] == ["curation_1"]
+
+
 def test_rounds_written_to_a_copy_of_a_map(metagenome, binning, tmp_path):
     """write_rounds writes the map with the rounds of a run, and the rest of the
     map as stored (an h5py walk), in place of the rounds that it held; from an
@@ -1720,24 +1742,33 @@ def test_store_dendrograms_refuses_what_metacooler_refuses(tmp_path):
 
 def test_write_map_says_nothing_of_the_dendrograms_that_its_run_computes_again(binning, tmp_path, logged):
     """A write that regroups the contigs of a map (the final clusters of a
-    validation) drops the dendrograms that it held, which metacooler says, as a
-    warning; but not that of a run that computes them again once the map is
-    written (dendrograms_follow: pipeline, in its step dendrogram)."""
+    validation) drops the dendrograms of the genomes whose contigs it changes,
+    and that of the genomes, which metacooler says, as a warning, and keeps
+    those of the genomes it leaves as they were; but says nothing of a run that
+    computes them again once the map is written (dendrograms_follow: pipeline,
+    in its step dendrogram)."""
     path = pairs_map(binning["pairs"], binning["contig_data"], tmp_path / "map.metacool", binning["bin_summary"])
     contigs = list(metacooler.MetaCooler(str(path)).contigs["name"].astype(str))
 
     def dropped():
-        return [message for level, message in logged() if level == "WARNING" and "dendrograms" in message]
+        return [message for level, message in logged() if level == "WARNING" and "dendrogram" in message]
+
+    def trees():
+        return [(tree.level, tree.genome) for tree in metacooler.MetaCooler(str(path)).dendrograms]
 
     assert mtmc.store_dendrograms(str(path))
-    clusters = mtmc.FinalClusters({name: "metator_00001_00000" for name in contigs[:10]}, None, {})
-    mtmc.write_map(str(path), str(path), clusters=clusters, force=True, dendrograms_follow=True)
-    assert metacooler.MetaCooler(str(path)).dendrograms == [] and dropped() == []
+    final = {**{name: "metator_00001_00000" for name in contigs[:10]}, **{name: "metator_00002_00000" for name in contigs[10:20]}}
+    mtmc.write_map(str(path), str(path), clusters=mtmc.FinalClusters(final, None, {}), force=True, dendrograms_follow=True)
+    assert trees() == [] and dropped() == []
     assert mtmc.store_dendrograms(str(path))
-    clusters = mtmc.FinalClusters({name: "metator_00002_00000" for name in contigs[:12]}, None, {})
-    mtmc.write_map(str(path), str(path), clusters=clusters, force=True)
-    assert metacooler.MetaCooler(str(path)).dendrograms == []
-    assert [message.split(":")[0] for message in dropped()] == ["Dropped the dendrograms"]
+    assert trees() == [("genome", None), ("contig", "metator_00001_00000"), ("contig", "metator_00002_00000")]
+    # metator_00002_00000 gains two contigs; metator_00001_00000 keeps its own.
+    final.update({name: "metator_00002_00000" for name in contigs[20:22]})
+    mtmc.write_map(str(path), str(path), clusters=mtmc.FinalClusters(final, None, {}), force=True)
+    assert trees() == [("contig", "metator_00001_00000")]
+    assert [message.split(":")[0] for message in dropped()] == [
+        "Dropped 2 of the 3 dendrogram(s), whose genomes' contigs changed"
+    ]
 
 
 # The restriction enzymes of the library of a map, which hicstuff stores in

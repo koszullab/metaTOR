@@ -566,9 +566,12 @@ metator host [OPTIONS] MAP
 A run that later replaces the round `mge` (`mge`, but not `--random`), the
 genomes (`partition`, `validation`, `pipeline` without `--mges`) or the
 network (`network`) drops the hosts, with a warning: run `host` again. So
-does an edit of metacooler that changes the contacts, the MGE clusters or the
-genome of a contig (`metacooler reassign` moving a contig, for instance); one
-that only moves them to other rows keeps them.
+does an edit of metacooler that changes the contacts or the MGE clusters; one
+that only moves them to other rows, or renames a MAG, keeps them. A
+`metacooler reassign` that moves a contig keeps the hosts of each MGE cluster
+in contact with neither the genomes it changes nor their contigs, and the
+set then says nothing of the other MGE clusters (its `unresolved` units,
+which metacooler names): run `host` again for theirs.
 
 | Option | Default | Description |
 |---|---|---|
