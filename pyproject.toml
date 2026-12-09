@@ -163,10 +163,11 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "src/metator/version.py" }]
 # scaffolds of the MAGs in the /scaffolds group of the map
 # (metacooler.write_scaffolds, MetaCooler.scaffolds), and the validation the
 # marker genes of the contigs in its /markers group (metacooler.write_markers,
-# MetaCooler.genome_stats), which no release of metacooler has yet: the branch
-# that adds them, until the release that brings them, when it becomes the
-# floor of metacooler above and this entry goes.
-metacooler = { git = "https://github.com/js2264/metacooler", branch = "js/wizardly-galileo-njlga9" }
+# MetaCooler.genome_stats), which no release of metacooler has yet: its
+# default branch, devel, which has them since js2264/metacooler#46, until the
+# release that brings them, when it becomes the floor of metacooler above and
+# this entry goes.
+metacooler = { git = "https://github.com/js2264/metacooler", branch = "devel" }
 
 [tool.ruff]
 line-length = 130

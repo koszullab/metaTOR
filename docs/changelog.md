@@ -393,8 +393,10 @@ tools](other-tools.md) says what replaces each removed command. Below,
   (`/scaffolds`), and the validation the marker genes of the contigs as
   another (`/markers`), from which metacooler computes the quality of the
   genomes, which no release of metacooler has yet: metaTOR takes
-  metacooler from the branch that adds them until the release that brings
-  them, which then becomes the floor. ([#117](https://github.com/koszullab/metaTOR/pull/117))
+  metacooler from its default branch, `devel`, which has them since
+  [js2264/metacooler#46](https://github.com/js2264/metacooler/pull/46), until
+  the release that brings them, which then becomes the floor.
+  ([#117](https://github.com/koszullab/metaTOR/pull/117))
 - Numbers read back from the tables are exact, under pandas 2 and 3.
 - The partition computes core-cluster distances in threads, not processes.
 - Python warnings are shown and logged. The cool files of the MAGs whose
