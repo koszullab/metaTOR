@@ -168,6 +168,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   and each other contig. A map whose sequences the assembly cannot give (a
   contig missing, of another length) is written without them, with a
   warning. See [The sequences of the contigs](cli.md#sequences).
+  ([#119](https://github.com/koszullab/metaTOR/pull/119))
 - **`network` and `pipeline` from pairs or BAM files:** `INPUT...` is the
   map, or the pairs or BAM/SAM files of the libraries (paths, comma-separated
   lists or globs). The run first makes the map in its output directory
@@ -418,8 +419,10 @@ tools](other-tools.md) says what replaces each removed command. Below,
   the release that brings them, which then becomes the floor.
   ([#117](https://github.com/koszullab/metaTOR/pull/117)) The sequences of
   the contigs that a map stores (see Added) need metacooler's branch
-  `js/include-fasta-metacooler`, which follows `devel` and which metaTOR takes
-  until they are released.
+  `js/include-fasta-metacooler`
+  ([js2264/metacooler#51](https://github.com/js2264/metacooler/pull/51)),
+  which follows `devel` and which metaTOR takes until they are released.
+  ([#119](https://github.com/koszullab/metaTOR/pull/119))
 - Numbers read back from the tables are exact, under pandas 2 and 3.
 - The partition computes core-cluster distances in threads, not processes.
 - Python warnings are shown and logged. The cool files of the MAGs whose
@@ -439,6 +442,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   Outputs.
 - The help is short: a few lines per command, which link its section of the
   [CLI reference](cli.md) for the details, and a phrase per option.
+  ([#119](https://github.com/koszullab/metaTOR/pull/119))
 - The documentation moves from Read the Docs to GitHub Pages
   (<https://koszullab.github.io/metaTOR/>), in Markdown built with Zensical,
   with a CLI reference that `tests/test_docs.py` checks. The Sphinx sources
