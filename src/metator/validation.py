@@ -223,7 +223,12 @@ def merge_micomplete(out_bact105, out_arch131, outfile):
         out.write(f"## v{version('micomplete')}\n")
         out.write("## Weights: Bact105 and Arch131\n")
         out.write("Name\t{}\tMarkers\n".format("\t".join(list(arch131.columns))))
-        for bin_id in bact105.index:
+        # By name, the order that miComplete checks the clusters in (see
+        # micomplete_quality), not that in which its processes finish them:
+        # the recursive steps partition the contaminated clusters in this
+        # order, each from the random numbers drawn after those of the one
+        # before, so that a seed gives the same clusters whatever the threads.
+        for bin_id in sorted(bact105.index):
             if bact105.loc[bin_id, "Weighted completeness"] >= arch131.loc[bin_id, "Weighted completeness"]:
                 out.write("{}\t{}\tBacteria\n".format(bin_id, "\t".join(map(str, list(bact105.loc[bin_id])))))
             else:
@@ -463,6 +468,9 @@ def recursive_clustering(
     """Function to run recursive iterations on contaminated bins in order to try
     to improve the quality of the bins using Louvain or Leiden algorithm.
 
+    A contaminated bin whose contigs share no contact (a single contig, say)
+    has no subnetwork to partition: it is kept as it is.
+
     Parameters
     ----------
     iterations : int
@@ -535,6 +543,15 @@ def recursive_clustering(
 
     for i, bin_id in enumerate(bin_ids):
         output_partition = output_partitions[i]
+
+        # A bin with no contact between two of its contigs (a single contig,
+        # say) has no subnetwork, so no partition: it is kept as it is.
+        if not output_partition:
+            logger.info(
+                f"The contaminated cluster {bin_id} is kept as it is: no contact joins two of its contigs, so there "
+                "is nothing to partition again."
+            )
+            continue
 
         # Detect core bins
         (
@@ -745,7 +762,7 @@ def recursive_decontamination(
     partition : metator.clusters.Partition
         The core and the overlapping clusters of the partition, recorded as the
         first rounds of the run (see metator.clusters.record_partition): every
-        cluster, those that miComplete checked with its columns.
+        cluster.
     metacool : str
         The map of the run, which metacooler writes the FASTA files of the
         recursive clusters from the assembly with (see write_recursive_fasta).
@@ -764,10 +781,7 @@ def recursive_decontamination(
     -------
     pandas.DataFrame
         The contig data of the validation, with the final cluster of each
-        contig (Final_cluster, ND for none), as contig_data_final.txt holds it.
-    metator.io.SummaryLayout
-        How the summary of the final clusters (cluster_summary.txt) is written:
-        its rows, its columns and their format."""
+        contig (Final_cluster, ND for none), as contig_data_final.txt holds it."""
 
     # No bin to validate: miComplete would write no result to read.
     if not any(path.endswith(FASTA_EXTENSIONS) for path in os.listdir(input_fasta_dir)):
@@ -819,9 +833,11 @@ def recursive_decontamination(
     bin_summary = mio.micomplete_results_to_dict(overlapping_micomplete_file)
 
     # The clustering rounds of the run, for its map (see metator.clusters):
-    # first those of the partition, every core and overlapping cluster, the
-    # overlapping clusters that miComplete checked with its columns.
-    rounds = mtc.record_partition(mtc.Rounds(), partition, list(contigs_data.sort_index()["Name"]), quality=bin_summary)
+    # first those of the partition, every core and overlapping cluster. They
+    # record the binning, not miComplete's numbers, which metacooler computes
+    # for any cluster from the marker genes of its contigs, once the map holds
+    # them.
+    rounds = mtc.record_partition(mtc.Rounds(), partition, list(contigs_data.sort_index()["Name"]))
 
     # The contigs of the FASTA file of each cluster checked, by name: those of
     # the final clusters are theirs.
@@ -900,15 +916,8 @@ def recursive_decontamination(
         # The clusters of this step, with their contigs now: a later step
         # gives the contigs of a cluster it splits other IDs.
         step_round = mtc.recursive_round(step)
-        step_quality = mio.micomplete_results_to_dict(recursive_micomplete_file)
         for bin_id, parent in parent_dict.items():
-            rounds.add(
-                step_round,
-                bin_id,
-                _bin_contigs(bin_id, contigs_data),
-                parent=parent,
-                columns=step_quality.get(bin_id),
-            )
+            rounds.add(step_round, bin_id, _bin_contigs(bin_id, contigs_data), parent=parent)
         rounds.close_round(step_round)
 
         # Compare
@@ -966,8 +975,8 @@ def recursive_decontamination(
     bin_summary = get_bin_coverage(bin_summary, contigs_data)
 
     # The final clusters, each the cluster of the same name of the round it
-    # comes from, with the columns of the bin summary (but its parent, which
-    # the round says).
+    # comes from, with the recursive step that made it: the rest of the bin
+    # summary is computed from the map (see metator.dump.genome_summary).
     final_contigs = contigs_data.groupby("Final_cluster")["Name"]
     for bin_name, info in bin_summary.items():
         rounds.add(
@@ -975,14 +984,15 @@ def recursive_decontamination(
             bin_name,
             final_contigs.get_group(bin_name) if bin_name in final_contigs.groups else [],
             parent=bin_name,
-            columns={key: value for key, value in info.items() if key not in ("parent", "recursive")},
+            columns={mtc.RECURSION_STEP: int(info["step"])},
         )
     # Each cluster with its number of contigs and their length, as the map
     # computes them, and as metator dump writes them.
     rounds.write(outdir, pd.Series(contigs_data["Size"].to_numpy(), index=contigs_data["Name"].astype(str).to_numpy()))
 
-    # Save bin information in final file
-    summary = mio.write_bin_summary(bin_summary, join(outdir, "cluster_summary.txt"), join(outdir, mio.SUMMARY_FULL_FILE))
+    # Save bin information in final file: miComplete's numbers, in the
+    # temporary directory of the run, which -N keeps.
+    mio.write_bin_summary(bin_summary, join(outdir, "cluster_summary.txt"), join(outdir, mio.SUMMARY_FULL_FILE))
 
     # Write the new file
     contigs_data.to_csv(join(outdir, "contig_data_final.txt"), sep="\t", header=True, index=True)
@@ -991,7 +1001,7 @@ def recursive_decontamination(
     # the summary rounds: their quality classes are those of the log.
     if plot_outdir is not None:
         mtf.plot_figures(plot_outdir, contigs_data, bin_summary, size)
-    return contigs_data, summary
+    return contigs_data
 
 
 def name_recursive_clusters(bin_id, contigs_data, recursive_bins, size, parent_dict, prefix, groups):

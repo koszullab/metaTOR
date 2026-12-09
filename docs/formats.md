@@ -87,7 +87,7 @@ metacooler:
 
 - `network` and `pipeline` without `--enzyme` take them, joined by commas, as
   if they were given with it: they count their restriction sites on the
-  assembly, in place of the map's `Restriction_site` column, which `RS` and
+  assembly, in place of the map's `n_restriction_sites` column, which `RS` and
   `theoritical_hit` need. The run records them as its `enzyme` (the
   parameters of the `network` metadata entry, the `enzyme` of the report),
   and its log says where they come from:
@@ -103,9 +103,9 @@ metacooler:
 A map of chunks (`hicstuff pipeline -e 5000`, or reads that showed no
 enzyme), of MNase or DNase, of hicstuff 4.1.0 or earlier, that metacooler
 makes, or that metaTOR makes from pairs or BAM files without `--enzyme`, has
-no such key: a run from it reads the `Restriction_site` column, as before.
+no such key: a run from it reads the map's `n_restriction_sites` column.
 The maps that metaTOR writes from a map keep the key (the map of the
-clusters, the map of the scaffolds), so `metator scaffold` finds the enzymes
+clusters, the map of the scaffolds), so `metator scaffolds` finds the enzymes
 in the map of the clusters too.
 
 ### Lists of contigs
@@ -125,10 +125,10 @@ keeps it), with `contig_data_partition.txt`, the table of the partition.
 | `ID` | network | The ID of the contig, from 1: its position in the map as the run read it, and its node in the network. `validation` and `pipeline` regroup the map, so join a table to another map's network by name (`metator.network.relabel_network`), not by ID. Validation tables only: `metator dump` leaves it out |
 | `Name` | network | Its name |
 | `Size` | network | Its length, in bp |
-| `GC_content` | network | Its GC content, in percent |
-| `Hit` | network | Its hits: the ends of the contacts of the map that lie on it (a contact within the contig counts twice) |
-| `Shotgun_coverage` | network | Its coverage, from the depth file or the map's `Shotgun_coverage` column (when it gives every contig a value); `-` otherwise |
-| `Restriction_site` | network | Its number of restriction sites plus one, from `--enzyme` (or [the enzymes of the library](#the-enzymes-of-the-library) that the metadata of the map gives) or the map's `Restriction_site` column (when it gives every contig a value); `-` otherwise |
+| `GC_content` | network | Its GC content, in percent: the map's `gc` column |
+| `Hit` | network | Its hits: the ends of the contacts of the map that lie on it (a contact within the contig counts twice), counted on the contacts of the map, which stores no hits |
+| `Shotgun_coverage` | network | Its coverage, from the depth file or the map's `depth` column (when it gives every contig a value); `-` otherwise |
+| `Restriction_site` | network | Its number of restriction sites plus one, from `--enzyme` (or [the enzymes of the library](#the-enzymes-of-the-library) that the metadata of the map gives) or the map's `n_restriction_sites` column, the sites themselves (when it gives every contig a value); `-` otherwise |
 | `Core_cluster_ID`, `Core_cluster_contigs`, `Core_cluster_size` | partition | Its core cluster: ID, number of contigs and size in bp |
 | `Overlapping_cluster_ID`, `Overlapping_cluster_contigs`, `Overlapping_cluster_size` | partition | Its overlapping cluster, likewise |
 | `Recursive_cluster_ID`, `Recursive_cluster_contigs`, `Recursive_cluster_size` | validation | Its recursive cluster, likewise; `00000`, `-`, `-` when its cluster was not partitioned again |
@@ -153,7 +153,36 @@ keeps it), with `contig_data_partition.txt`, the table of the partition.
 ## The network
 
 `metator network` stores the network in the map (see
-[Building the network](guides/network.md#building-the-network)).
+[Building the network](guides/network.md#building-the-network)): what it
+measured on each contig, in the contigs table, and the weights of its
+normalization, in the bins table.
+
+| Column of the contigs table | What it holds |
+|---|---|
+| `gc` | Its GC content, in percent |
+| `depth` | Its coverage, from the depth file or the map's own column (a run without either has none) |
+| `n_restriction_sites` | Its number of restriction sites, from `--enzyme`, [the enzymes of the library](#the-enzymes-of-the-library) or the map's own column (a run without any has none) |
+
+Each column says how metacooler aggregates it per genome and per cluster
+(its aggregates): a genome's `gc` and `depth` are the means of its
+contigs', weighed by their lengths, `depth_share` its share of the map's
+total length times depth (its relative abundance, the `SG_abundance` of the
+summary), and `n_restriction_sites` the sum of its contigs'. So any reader of
+the map — `metacooler dump -t genomes`, `--filter "genomes.gc > 60"`,
+`metacooler summary` — has them, computed from the contigs as they are.
+
+The map stores no hits: each step counts them on the contacts of the map
+when it needs them, so they follow the map through any edit. The
+normalizations that read them (`empirical_hit`, `length`, `RS`) record that
+their weights depend on the contacts (`pixels`), and those that read a
+column of the contigs table depend on it too: metacooler drops the weights
+when an edit changes what they were computed from. A map that metaTOR 1.4.0
+wrote stores the contig data under the names of the tables
+(`GC_content`, `Hit`, `Shotgun_coverage`, `Restriction_site`): a run reads
+its `Shotgun_coverage` and `Restriction_site` columns in place of `depth`
+and `n_restriction_sites`, and `metator network` replaces all four with
+those above.
+
 [`metator dump`](cli.md#dump) writes it as `network.txt`, without a header,
 one line per pair of contigs in contact, in map order (each contig, then the
 contigs after it):
@@ -178,56 +207,59 @@ counts without `--balance`). Without `--header`, there is no header line.
 
 ### Cluster summary
 
-`cluster_summary.txt` has one row per final cluster, named in its first
-column, with miComplete's columns first:
+`cluster_summary.txt` has one row per genome of the map, named in its first
+column: the final clusters first, in the order of the validation, then the
+other genomes (the MGE genomes of
+[`metator mge --reassign`](guides/mge.md#mge-genomes), or the genomes of a
+curation), but `__unbinned__`. Its columns are those of metaTOR 1.x,
+miComplete's first:
 
 | Column | What it holds |
 |---|---|
-| `Length` | The size of the cluster, in bp |
-| `GC-content` | Its GC content, in percent |
+| `Length` | The size of the genome, in bp |
+| `GC-content` | Its GC content, in percent: the mean of the `gc` of its contigs, weighed by their lengths |
 | `Present Markers` | The single-copy marker genes found in it |
 | `Completeness`, `Redundancy` | The share of the markers found, and their mean number of copies (1 for no duplicate) |
 | `Weighted completeness`, `Weighted redundancy` | The same, with miComplete's marker weights |
 | `Contigs`, `N50`, `L50`, `N90`, `L90` | Its number of contigs, and the N50, L50, N90 and L90 of their sizes |
-| `CDs` | Its number of coding sequences, found by Prodigal (pyrodigal) |
-| `recursive` | Whether the cluster comes from the recursive partition |
+| `CDs` | Its number of coding sequences, found by pyrodigal |
+| `recursive` | Whether the final cluster comes from the recursive partition |
 | `step` | The recursive step that made it, 0 for an overlapping cluster |
 | `parent` | The cluster it was split from (an overlapping cluster at step 1, a recursive cluster after), empty otherwise |
-| `HiC_abundance` | The share of the hits of all the contigs that are on the cluster, in percent |
-| `SG_abundance` | The share of the shotgun reads (size × coverage) of the contigs of the map that are on the cluster, in percent; with `--depth` only. With a contig filter, the clusters add up to 100% of the map, where 1.x counted the whole assembly |
+| `HiC_abundance` | The share of the hits of all the contigs that are on the genome, in percent |
+| `SG_abundance` | The share of the shotgun reads (size × depth) of the contigs of the map that are on the genome, in percent; with `--depth` only. With a contig filter, the genomes add up to 100% of the map, where 1.x counted the whole assembly |
 
 ```text
 	Length	GC-content	Present Markers	Completeness	Redundancy	Weighted completeness	Weighted redundancy	Contigs	N50	L50	N90	L90	CDs	recursive	step	parent	HiC_abundance	SG_abundance
 metator_00001_00000	49021.00	62.03	1.00	0.01	1.00	0.02	1.00	15.00	9019.00	2.00	1390.00	9.00	70.00	False	0		2.4736	2.6314
 ```
 
+- The map stores none of these values: [`metator dump`](cli.md#dump)
+  computes them from the map as it is, so that they follow its genomes
+  (`metator.dump.genome_summary`). The length statistics and the marker
+  quality are metacooler's (`MetaCooler.genome_stats`): the quality of each
+  genome from the marker genes of its contigs, which the validation found in
+  its final clusters (see [Marker genes of the contigs](#marker-genes-of-the-contigs));
+  the rest is metaTOR's, from the contigs table and the contacts.
 - Both marker sets, bacterial (105 markers) and archaeal (131), are tried;
-  the one with the higher weighted completeness is kept.
+  the one with the higher weighted completeness is kept, the bacterial one on
+  a tie.
 - Contamination is the weighted redundancy minus one (see
   [Cluster quality](concepts.md#cluster-quality)).
 - miComplete's numbers have two decimals (whole ones too), the abundances
-  four, `step` none.
-- The map's genomes table holds the same values, and the `validation` entry
-  of its `metator` metadata how to write them: `summary_rows` (the clusters
-  in order), `summary_columns` and `summary_formats` (printf formats: `%.2f`,
-  `%.4f`, `%d`, `%s`; a missing value is an empty field).
-  [`metator dump`](cli.md#dump) writes the table again from them, byte for
-  byte.
-- After `metator host`, `n_mges` and `mges` come last (see
+  four, `step` none; a missing value is an empty field (`recursive`, `step`
+  and `parent` of a genome that is no final cluster; the marker columns of a
+  map without its marker genes).
+- The numbers are those of each genome as the map holds it: a final cluster
+  that `metator mge --reassign` took MGE contigs from counts them no more.
+  Those of a final cluster are miComplete's, as the validation's temporary
+  `cluster_summary.txt` holds them, but for a rare gene, as pyrodigal is
+  trained on its contigs in the order of the map rather than in that of the
+  partition, and `GC-content`, which miComplete counts on more than the bases
+  of the cluster (up to 0.01 apart).
+- After `metator host`, `n_mges` and `mges` come last, computed from the
+  hosts that the map holds (see
   [Hosts of the MGE clusters](#hosts-of-the-mge-clusters)).
-
-After [`metator mge --reassign`](guides/mge.md#mge-genomes), `metator dump`
-writes the final clusters (without those whose contigs all went to MGE
-genomes), then the MGE genomes, with four more columns. The final clusters
-keep the values of their validation, which count the MGE contigs that they
-lost.
-
-| Column | What it holds |
-|---|---|
-| `GC` | The GC content of an MGE genome, in percent; empty for a final cluster |
-| `Hit` | Its hits, the sum of those of its contigs |
-| `BinningScore` | Its clustering score: the lowest score at which its contigs were merged; empty for a single contig |
-| `mge` | `True` for an MGE genome, `False` for a final cluster |
 
 ### binning.txt
 
@@ -260,19 +292,32 @@ when `metator mge` stored them. Columns, under a header:
 - `parent_round`, `parent`: the cluster it was split from, or, for a final
   cluster, the cluster it is; `NA` for none;
 - `n_contigs`, `length`, as the map computes them from its contigs;
-- miComplete's columns, `NA` where the cluster has none, and those of the
-  MGE clusters (see [MGE clusters](#mge-clusters)).
+- the columns that the map stores: `recursion_step`, the recursive step that
+  made a final cluster (0 for an overlapping cluster), and `binning_score`,
+  that of an MGE cluster (see [MGE clusters](#mge-clusters)); `NA` for the
+  clusters of the other rounds;
+- from `metator dump`, last, what the map computes of each cluster: `gc`,
+  its GC content in percent, `hits`, the hits of its contigs, and
+  metacooler's statistics (`MetaCooler.cluster_stats`): `n50`, `l50`, `n90`,
+  `l90`, and, with the marker genes of the contigs, `marker_set` (the set
+  kept), `present_markers`, `completeness`, `redundancy`,
+  `weighted_completeness`, `weighted_redundancy`, `n_genes` and
+  `markers_exact`, whether the genes of its contigs were found together, as
+  one genome (those of a final cluster, as the validation finds them): its
+  quality is then miComplete's, and an estimate otherwise.
 
 ```text
-round	name	parent_round	parent	n_contigs	length	Length	GC-content	...	Completeness	...
-overlapping	metator_00001_00000	NA	NA	31	2817353	2817353.0	52.30	...	0.9655	...
-recursive_1	metator_00002_00001	overlapping	metator_00002_00000	18	1504321	1504321.0	41.80	...	0.7103	...
-final	metator_00001_00000	overlapping	metator_00001_00000	31	2817353	2817353.0	52.30	...	0.9655	...
+round	name	parent_round	parent	n_contigs	length	recursion_step	gc	hits	n50	...	weighted_completeness	weighted_redundancy	n_genes	markers_exact
+overlapping	metator_00001_00000	NA	NA	31	2817353	NA	52.30	412833	132009	...	0.9655	1.0123	2712	False
+recursive_1	metator_00002_00001	overlapping	metator_00002_00000	18	1504321	NA	41.80	301772	104566	...	0.7103	1.0051	1433	False
+final	metator_00001_00000	overlapping	metator_00001_00000	31	2817353	0	52.30	412833	132009	...	0.9655	1.0123	2712	True
 ```
 
 `cluster_members.txt` has one row per contig of a cluster: its round,
 cluster and contig, under a header. The map stores both (see
-[Clustering rounds](guides/metacool.md#clustering-rounds)).
+[Clustering rounds](guides/metacool.md#clustering-rounds)); the validation
+writes them in its temporary directory too, without what `metator dump`
+computes.
 
 ### FASTA files of the clusters
 
@@ -334,9 +379,11 @@ print(genomes.to_newick())
 
 They describe the map as the run left it: a later edit that regroups its
 contigs (`metator mge --reassign`, `metator validation`, a reassignment with
-metacooler) drops them, with a warning, as metacooler drops them whenever an
-edit changes what they were computed from, and `metacooler dendrogram MAP`
-computes them again.
+metacooler) keeps the dendrogram of the contigs of each genome whose contigs
+it leaves as they were, and drops the others, with a warning — that of the
+genomes too, once one of its genomes changes or a genome is made — as
+metacooler drops them whenever an edit changes what they were computed from;
+`metacooler dendrogram MAP` computes them again.
 
 ## MGE clusters
 
@@ -349,9 +396,14 @@ cluster (see
 |---|---|
 | `name` | `MetaTOR_MGE_00001` and on, as its FASTA files in `fasta/mges/` |
 | `length`, `n_contigs` | Its size and number of contigs, computed by metacooler |
-| `GC`, `Hit` | Its GC content and hits |
-| `BinningScore` | The lowest score at which its contigs were merged; missing for a single contig |
-| `n_hosts`, `hosts`, `host_shares` | After `metator host`: its number of hosts, their names by decreasing share, and their shares in percent with two decimals, each list comma-separated (see [Hosts of the MGE clusters](#hosts-of-the-mge-clusters)) |
+| `binning_score` | The lowest score at which its contigs were merged; missing for a single contig |
+
+Its GC content and its hits, which 1.x wrote in `mges_bin_summary.tsv`
+(`GC`, `Hit`), are computed from its contigs: `metator dump` writes them in
+`clusters.txt` (`gc`, `hits`).
+
+Its hosts are not columns of the round: `metator host` stores them as a link
+set of the map (see [Hosts of the MGE clusters](#hosts-of-the-mge-clusters)).
 
 Its contigs are the members of the round (`mc.cluster_members("mge")`), in
 map order. `metator dump` writes the round in `clusters.txt` and
@@ -382,20 +434,55 @@ MetaTOR_MGE_00013	metator_00020_00000	0.005037475316584434	4	0.6666139362589284	
 ```
 
 `plots/mge_hosts.pdf` plots the signal of the hosts (log scale) and their
-share. The map holds the hosts in the round `mge` (see
-[MGE clusters](#mge-clusters)), and the MGE clusters of each MAG in its
-genomes table, which `metator dump` writes last in `cluster_summary.txt`:
+share.
+
+### The hosts in the map
+
+The map holds the same rows, as its link set `mge_hosts`: a set of links of
+metacooler (its group `/links`, see metacooler's
+[format](https://js2264.github.io/metacooler/format/#links)), from the
+clusters of the round `mge` to the genomes. Each link is a row of
+`mge_hosts.txt`: its MGE cluster and MAG as the ids of their rows (the round's
+cluster, the genome), then `signal`, `contigs`, `share`, `share_of_all` and
+`host`, as numbers and a boolean. The set records how it was found: the tool
+(`metator host`), the version of metaTOR, `min_share`, `min_contigs` and the
+`normalization` of the network, its `parameters`; and what from: the contacts,
+the round `mge` and the genomes, its `depends_on`. The run is recorded under
+`metator` → `host` in the metadata, with the digest of the network that it
+read.
+
+```python
+import metacooler
+
+mc = metacooler.MetaCooler("binning/sample.metacool")
+print(mc.link_sets["mge_hosts"]["parameters"])  # min_share, min_contigs...
+pairs = mc.links("mge_hosts")  # source (MGE cluster), target (MAG), signal...
+hosts = pairs[pairs["host"]]
+```
+
+`metacooler dump -t links MAP` prints the set, the units by name.
+`metator export`, `metator report` and `metator dump` read the hosts from it
+(`metator.host.stored_hosts`): the hosts of each MGE cluster, and the MGE
+clusters that each MAG hosts, which `metator dump` writes last in
+`cluster_summary.txt`:
 
 | Column | What it holds |
 |---|---|
-| `n_mges` | The number of MGE clusters that the MAG hosts; missing for a genome that is not a MAG (empty for the MGE genomes of `--reassign`) |
+| `n_mges` | The number of MGE clusters that the MAG hosts; empty for a genome that is not a MAG (the MGE genomes of `--reassign`) |
 | `mges` | Their names, in the order of the round `mge`, comma-separated |
+
+The hosts describe the round `mge`, the genomes and the network of the map as
+`metator host` read them. A metaTOR run that replaces one of them drops them,
+with a warning, and metacooler drops the set, with a warning that names
+`metator host`, when an edit changes the contacts, the MGE clusters or the
+genome of a contig; an edit that only moves them to other rows renumbers the
+set.
 
 ## Scaffolds
 
-`metator scaffold` (and `pipeline`, in its step `scaffold`) writes
+`metator scaffolds` (and `pipeline`, in its step `scaffolds`) writes
 `scaffolds/` in its output directory: the scaffolds of each MAG of the map, as
-instaGRAAL's refine made them (see [`scaffold`](cli.md#scaffold)), in four
+instaGRAAL's refine made them (see [`scaffolds`](cli.md#scaffolds)), in four
 files of refine, its scaffolds named after the MAG (refine's
 `refined_scaffold_<n>` become `<MAG>_scaffold_<n>`, the longest first), a
 table of the MAGs, and the map of the scaffolds.
@@ -429,42 +516,73 @@ metator_00003_00000	9	63110	8417					skipped	no contig of 15,000 bp or more, whi
 
 ### In the map of the clusters
 
-The step stores the scaffolds in the map of the clusters, which keeps its
-order: what each contig of a MAG scaffolded is in them, in three columns of
-its contigs table, missing for every other contig (those of `__unbinned__`,
-of the MGE genomes, of a MAG skipped or failed):
+The step stores the scaffolds in the map of the clusters, in its
+[`/scaffolds` group](https://js2264.github.io/metacooler/format/#scaffolds),
+with metacooler, as a tool stores the scaffolds of the genomes of a map: each
+scaffold of a MAG scaffolded, `<MAG>_scaffold_<n>`, as `<MAG>.fa` names it,
+the pieces of its contigs in order, each oriented as refine oriented it,
+the junction before each piece that follows a piece of another contig, and
+whether refine closed it into a circle; and the status of each MAG, and why
+it was skipped or failed (`status` and `reason`, as in `scaffolds.txt`). The
+map keeps its order and its tables. metacooler reads them back
+(`MetaCooler.scaffolds`), and computes the rest: where each contig of a MAG
+scaffolded is in them (`contigs`),
 
 | Column | What it holds |
 |---|---|
-| `scaffold` | The scaffold of the contig, `<MAG>_scaffold_<n>`, as `<MAG>.fa` names it |
-| `scaffold_rank` | Its place among the contigs of its MAG, from 1, in the order of the scaffolds, then of the contigs in each, as `<MAG>.info_frags.txt` lists them; a contig in two pieces, cut at the origin of a circular chromosome, has the place of its first one |
-| `scaffold_orientation` | `1` where the scaffold holds it as the assembly does, `-1` reverse-complemented |
+| `contig`, `genome` | The contig, and its MAG |
+| `scaffold` | Its scaffold, `<MAG>_scaffold_<n>` |
+| `rank` | Its place among the contigs of its MAG, from 1, in the order of the scaffolds, then of the contigs in each, as `<MAG>.info_frags.txt` lists them; a contig in two pieces, cut at the origin of a circular chromosome, has the place of its first one |
+| `orientation` | `1` where the scaffold holds it as the assembly does, `-1` reverse-complemented |
 
-```text
-name	scaffold	scaffold_rank	scaffold_orientation
-NODE_12	metator_00001_00000_scaffold_1	1	1
-NODE_7	metator_00001_00000_scaffold_1	2	-1
-NODE_31	metator_00001_00000_scaffold_2	3	1
+and, for each MAG (`genomes`), its scaffolds (`n_scaffolds`), their length,
+N50 and the longest (`n50`, `largest`, junctions included, as
+`scaffolds.txt` counts them), the circular ones (`n_circular`), then its
+`status` and `reason`.
+
+```python
+import metacooler
+
+scaffolds = metacooler.MetaCooler("binning/sample.metacool").scaffolds
+scaffolds.contigs  # contig, genome, scaffold, rank, orientation
+scaffolds.genomes  # genome, n_scaffolds, length, n50, largest, n_circular, status, reason
 ```
 
-A viewer orders the contigs of each genome by `scaffold_rank` to draw the map
-in the order of the scaffolds, without a new map: chromosomix's *map by
-scaffolds* does. Its genomes table has, for each MAG, the columns of the
-genomes table of [the map of the scaffolds](#the-map-of-the-scaffolds)
-(`scaffolds`, `scaffold_N50`, `largest_scaffold`, `circular_scaffolds`,
-`scaffold_status`), empty for the other genomes. The entry `metator` →
-`scaffold` of its metadata records the run, as the entries of the other steps
-do (`version`, `command`, `parameters`), how the scaffolds were made
-(`instagraal`, `contacts`, `enzyme`, `junction`, `binsize`, as the map of the
-scaffolds records them), and the binning that they are of,
-`assignment_digest`: the digest of the genome of each contig, as the entry
-`markers` records it (see [Marker genes of the contigs](#marker-genes-of-the-contigs)).
+```text
+contig	genome	scaffold	rank	orientation
+NODE_12	metator_00001_00000	metator_00001_00000_scaffold_1	1	1
+NODE_7	metator_00001_00000	metator_00001_00000_scaffold_1	2	-1
+NODE_31	metator_00001_00000	metator_00001_00000_scaffold_2	3	1
+```
 
-A run of `scaffold` replaces those of an earlier one. The scaffolds of a MAG
-are of its contigs as they were: a later run that regroups the contigs into
-other genomes (`validation`; `mge`, when it makes MGE genomes or undoes them)
-drops the columns and the entry, with a warning, and `metator scaffold` finds
-them again; every other run keeps them.
+A viewer orders the contigs of each genome by `rank` to draw the map in the
+order of the scaffolds, without a new map. `metacooler dump -t scaffolds`
+and `-t pieces` print them, and `metacooler scaffolds export` writes them as
+AGP, or as FASTA from the assembly. The group records the tool that finds
+them, `metator scaffolds`, and its version, and what they were found from: the
+contigs of each MAG and the contacts (`depends_on`: `genome_id`, `pixels`).
+The entry `metator` → `scaffolds` of the metadata of the map records the run,
+as the entries of the other steps do (`version`, `command`, `parameters`),
+and how the scaffolds were made (`instagraal`, `contacts`, `enzyme`,
+`junction`, `binsize`, as the map of the scaffolds records them).
+
+A run of `scaffolds` replaces those of an earlier one, or those that another
+tool stored (`metacooler scaffolds add`, from an AGP file), and says so before
+any work when it updates the map in place; `report` reports those of `metator
+scaffold` alone. The scaffolds of a MAG are of its contigs as they were:
+metacooler keeps them, and its status, through every edit that keeps its
+contigs together in one genome, whatever its name, and drops those of a MAG
+that loses or gains a contig, with a warning that names it and `metator
+scaffold`, which finds them again. So a later run that regroups the contigs
+(`validation`; `mge`, when it makes MGE genomes or undoes them), as
+`metacooler reassign`, keeps those of the MAGs it leaves alone (a `pipeline`
+run, which finds them again in its step `scaffolds`, says nothing); an edit
+that changes the contacts drops them all (`metacooler merge`, whose summed
+contacts are other contacts). A run of metaTOR drops the entry with the last
+of them; an edit of metacooler leaves it, which then records the run of a map
+that holds no scaffolds any more, and `report` leaves the step out. A run on a
+map of no MAG stores a group of no scaffold, which metacooler drops once an
+edit makes a MAG.
 
 ### The map of the scaffolds
 
@@ -488,8 +606,9 @@ as it reads the map. A run that scaffolds no MAG writes none.
   holds its middle, as refine counts the contacts of the contigs. Either way,
   it holds every pair, or every contact of the map.
 - **Its genomes**: those of the map, in their order, with the columns of
-  their table (but those that metacooler computes: the size of each genome
-  and the contact quality, `qc_*`), those of `scaffolds.txt` for each MAG, and
+  their table (but those that metacooler computes: the size of each genome,
+  the fingerprint of its contigs and the contact quality, `qc_*`), those of
+  `scaffolds.txt` for each MAG, and
   their [dendrograms](#dendrograms), computed anew, when the map has some.
 
 Its contigs table has, for each sequence:
@@ -498,8 +617,11 @@ Its contigs table has, for each sequence:
 |---|---|
 | `assembly_contigs` | The contigs of the assembly in it |
 | `circular` | `1` for a scaffold that refine closed into a circle, else `0` |
-| `GC_content`, `Shotgun_coverage` | Those of its contigs (where the map has them), their mean weighted by their length; missing when none of them has one |
-| `Hit`, `Restriction_site` | Those of its contigs (where the map has them), summed; a contig in two pieces shares its own between them by their length |
+| `gc`, `depth` | Those of its contigs (where the map has them), their mean weighted by their length; missing when none of them has one |
+| `n_restriction_sites` | Those of its contigs (where the map has them), summed and rounded; a contig in two pieces shares its own between them by their length |
+
+Its hits, as those of any map, are counted on its contacts (see
+[The network](#the-network)).
 
 Its genomes table has, for each MAG, these columns of `scaffolds.txt`, empty
 for the other genomes:
@@ -523,133 +645,81 @@ metacooler show binning/scaffolds/sample.scaffolds.metacool --genomes metator_00
 
 ## Marker genes of the contigs
 
-[`metator markers`](cli.md#markers), and the step `markers` of `pipeline`,
-store in the map the marker genes of miComplete that each contig carries, as
-miComplete finds them in its genome (see
-[Concepts](concepts.md#marker-genes-of-the-contigs)): two columns of the
-contigs table, and an entry of the metadata. Summed over the contigs of a
-genome of the map, as the run found their genes, they give the four numbers
-of miComplete that the [cluster summary](#cluster-summary) holds for the
-final clusters: completeness, redundancy, weighted completeness and weighted
+The validation (`metator validation`, `pipeline`) finds in its final
+clusters, and [`metator markers`](cli.md#markers) in the genomes of any map,
+the marker genes of miComplete that each contig carries, as miComplete finds
+them in its genome (see
+[Concepts](concepts.md#marker-genes-of-the-contigs)), and stores them in the
+map: its group `/markers`, a group of metacooler (see metacooler's
+[format](https://js2264.github.io/metacooler/format/#markers)). Summed over
+the contigs of a genome of the map, as the run found their genes, they give
+the four numbers of miComplete that the [cluster summary](#cluster-summary)
+holds: completeness, redundancy, weighted completeness and weighted
 redundancy. Summed over any other group of contigs, they give an estimate of
-them (see *Recomputing miComplete's numbers*, below).
+them (see *Over any other group of contigs*, below).
 
-| Column | What it holds |
-|---|---|
-| `markers_Bact105` | The markers of the contig in miComplete's bacterial set (105 markers) |
-| `markers_Arch131` | Those in its archaeal set (131 markers, 35 of them in both sets) |
+The group holds:
 
-Each holds ASCII text: the markers of the contig sorted by name, in byte
-order (upper case first), comma-separated, each followed by `*` and its
-count when that is not 1. The count is the number of proteins of the contig
-that miComplete keeps as hits of the marker. An empty text is no marker.
-
-```text
-name	markers_Bact105	markers_Arch131
-NODE_522	Ribosomal_L14,Ribosomal_L22,SecY*2	Ribosomal_L14,Ribosomal_L22,SecY*2
-NODE_1404
-NODE_2487	Cons_hypoth95*0,Ribosomal_S9	Ribosomal_S9
-```
-
-- A marker name matches `[A-Za-z0-9_-]+`, of at most 15 characters.
-- `*0`: miComplete sees a hit of the marker on the contig (a line of the
-  table of hmmsearch, `--tblout`) but drops every one, its bias too high for
-  its score or its best domain too weak. The marker counts in the weighted
-  completeness of a bin, as miComplete counts every marker it sees, and
-  nowhere else.
-- Both columns hold text, a fixed-length ASCII string dataset, even when no
-  contig of the map has a marker of a set: an empty text on every contig.
-- Each column is as wide as its longest text, that of the contig with the
-  most markers (852 and 547 bytes on a map of 20,566 contigs; 105 KB and
-  73 KB on disk, compressed). cooler, when it opens a map, and metacooler,
-  when it reads its contigs table, decode every column of the table at 4
-  bytes a character: on that map, the two columns make each take about 0.3 s
-  and 150 MB more, and `metator export`, which reads the map once per MAG,
-  70 s in place of 47 s. The cost grows with the number of contigs (some 3 s
-  and 1.5 GB a read for 200,000 contigs). `pipeline --no-markers` leaves the
-  markers out.
-- `metacooler dump -t contigs -H MAP` writes both columns with the rest of
-  the contigs table; the run writes them in its temporary directory too
-  (`contig_markers.txt`, which `-N` keeps).
-
-The entry `metator` → `markers` of the metadata records the run, as the
-entries of the other steps do (`version`, `command`, `parameters`, `read`),
-and:
-
-| Key | What it holds |
-|---|---|
-| `micomplete` | The version of miComplete whose marker sets and rules the run applied |
-| `thresholds` | `evalue`, `bias` and `domain_cutoff`: miComplete's `--evalue`, `--bias` and `--domain-cutoff` |
-| `genes` | How the genes were found: the versions of `pyrodigal` and `pyhmmer`; `single` and `metagenome`, the rule of each of pyrodigal's two modes, in words (see [`metator markers`](cli.md#markers)); `trained_genomes`, the genomes pyrodigal was trained on, by name, in the order of the genomes table (single mode: those of `min_training` bp, 20000, or more, with the linkers between their contigs); `metagenome_contigs`, the number of contigs in metagenome mode (in no genome, or in a shorter one); `metagenome_z`, the number of proteins their E-values were counted over: the median number of proteins of the genomes trained in single mode, every one of them, MGE genomes included (2,111 on a map of the mock community MM133 whose 66 trained genomes are 50 MAGs and 16 MGE genomes, where the median of the MAGs is 2,974.5; without a trained genome, the proteins of these contigs, as one bin; `null` without such contigs) |
-| `sets` | By set (`Bact105`, `Arch131`): its `column`, its `markers` in the order of its HMMs, and their `weights`, in the same order, as miComplete reads them |
-| `kept` | The set that metaTOR keeps for a bin: `by` the higher `weighted_completeness`, `ties` to `Bact105` |
-| `assignment_digest` | The binning that the genes were found in: the SHA-256, in hexadecimal, of the name of each contig of the map and of its genome then (`__unbinned__` for none), the contigs sorted by name, each name followed by a NUL byte (`metator.metacool.assignment_digest`). The same whatever the order of the contigs; another once a contig is in another genome, or a genome is renamed |
-
-Every other run keeps the markers, those that regroup the contigs too
-(`validation`, `mge --reassign`, `metacooler reassign`). A metaTOR run that
-regroups the contigs into other genomes than those that `assignment_digest`
-records says once, in its log, that the markers predate its new genomes, and
-`metator report` says so too, whatever regrouped them
-(`markers_predate_genomes`, in the section `run` of
-[the report](#the-report-of-a-run); `metator.metacool.markers_predate`): each
-contig keeps its markers, but summed over a genome whose contigs changed,
-they give an estimate. `metator markers`, run again, finds them in the
-genomes as they are.
-
-### Recomputing miComplete's numbers
-
-For a group of contigs (a genome of the map, or any curated bin, whose numbers
-are an estimate: see below), in each set (`metator.markers.marker_quality`):
-
-1. Sum the counts of each marker over the contigs. A marker written without
-   `*` counts 1; one at `*0` counts 0 but is seen.
-2. P is the number of markers of a sum of 1 or more, N the number of markers
-   of the set. Without such a marker (P = 0), all four numbers are 0.
-3. Completeness = P / N, and redundancy = the sum of the counts / P, each
-   rounded to 4 decimals as Python's `round` does: to the nearest, an exact
-   tie to the even digit (33 / 32 = 1.03125 gives 1.0312, where JavaScript's
-   `toFixed(4)` gives 1.0313).
-4. WC is the sum of the weights of the markers seen (those of a sum of 0
-   too). The weighted redundancy is (the sum of the weights of the markers of
-   a sum above 1, each once, + WC) / WC, rounded to 4 decimals; the weighted
-   completeness is WC rounded to 4 decimals, 0.0001 if that is 0.
-
-metaTOR keeps the numbers of Bact105, unless those of Arch131 have the higher
-weighted completeness (`Bacteria` or `Archaea` in the column `Markers` of
-miComplete's results; `metator.markers.kept_quality`).
-
-The markers, their weights and the columns are those that the entry records
-(`sets`): those of the miComplete that found the markers, not the files of
-the miComplete installed now, which may weigh its markers otherwise.
-`metator.markers.stored_quality` does it all from the map, with the sets of
-its entry (`metator.markers.map_sets`; `quality_of` counts the texts of a
-group with them):
+- the markers of each set and their weights (`table`): those of the
+  miComplete that found them, `Bact105` (105 bacterial markers) then
+  `Arch131` (131 archaeal ones, 35 of them in both sets), each in the order of
+  its HMMs, the weights as miComplete reads them; each set computes its
+  quality as miComplete does (its formula, `micomplete`);
+- the markers found on each contig (`hits`): the marker and the number of
+  proteins of the contig that miComplete keeps as its hits, 0 for a marker
+  that miComplete sees on the contig (a line of the table of hmmsearch,
+  `--tblout`) but whose every hit it drops, its bias too high for its score
+  or its best domain too weak, which counts in the weighted completeness of a
+  bin, as miComplete counts every marker it sees, and nowhere else;
+- how the genes of each contig were found (`contigs`): their number
+  (`n_genes`), and the genome that pyrodigal was trained on to find them
+  (`called_in`, a number per genome trained on, `-1` for a contig in
+  metagenome mode, alone);
+- how they were found, its `parameters`.
 
 ```python
 import metacooler
-import metator.markers as mtmk
 
 mc = metacooler.MetaCooler("binning/sample.metacool")
-group = ["NODE_522", "NODE_2487"]
-print(mtmk.stored_quality(mc, group))
-
-# The same, set by set, from the entry of the map:
-sets = mc.metadata["metator"]["markers"]["sets"]
-contigs = mc.contigs.set_index("name")
-for name, spec in sets.items():
-    counts = mtmk.sum_markers(mtmk.decode_markers(text) for text in contigs.loc[group, spec["column"]])
-    print(name, mtmk.marker_quality(counts, spec["markers"], spec["weights"]))
+markers = mc.markers  # sets, hits, contigs, formulas, parameters
+print(mc.genome_stats())  # n50, l50, n90, l90, marker_set, completeness...
+print(mc.cluster_stats("final"))
+print(mc.group_stats({"merged": ["NODE_522", "NODE_2487"]}))
 ```
+
+`metacooler dump -t markers MAP` writes the markers found on each contig,
+`-t genomes` and `-t clusters` the statistics of each genome and cluster.
+
+The `parameters` of the group record the run, as the entries of the steps
+do in the `metator` metadata (`version`, `command`, `parameters`, `read`:
+the command line of `metator markers`, or of the validation that found
+them), and:
+
+| Key | What it holds |
+|---|---|
+| `tool` | `metator markers`, the command that finds them again, which metacooler's warnings name |
+| `micomplete` | The version of miComplete whose marker sets and rules the run applied |
+| `thresholds` | `evalue`, `bias` and `domain_cutoff`: miComplete's `--evalue`, `--bias` and `--domain-cutoff` |
+| `genes` | How the genes were found: the versions of `pyrodigal` and `pyhmmer`; `single` and `metagenome`, the rule of each of pyrodigal's two modes, in words (see [`metator markers`](cli.md#markers)); `trained_genomes`, the genomes pyrodigal was trained on, by name, in the order of the genomes table, which `called_in` numbers from 0 (single mode: those of `min_training` bp, 20000, or more, with the linkers between their contigs); `metagenome_contigs`, the number of contigs in metagenome mode (in no genome, or in a shorter one); `metagenome_z`, the number of proteins their E-values were counted over: the median number of proteins of the genomes trained in single mode, every one of them, MGE genomes included (2,111 on a map of the mock community MM133 whose 66 trained genomes are 50 MAGs and 16 MGE genomes, where the median of the MAGs is 2,974.5; without a trained genome, the proteins of these contigs, as one bin; `null` without such contigs) |
+| `assignment_digest` | The binning that the genes were found in: the SHA-256, in hexadecimal, of the name of each contig of the map and of its genome then (`__unbinned__` for none), the contigs sorted by name, each name followed by a NUL byte (`metator.metacool.assignment_digest`). The same whatever the order of the contigs; another once a contig is in another genome, or a genome is renamed |
+
+`metator markers` and the validation replace the markers of an earlier run,
+or of another tool (`metacooler markers add`). Every other run keeps them,
+those that regroup the contigs too (`mge --reassign`, `metacooler
+reassign`), as metacooler keeps them through any edit that keeps the
+contigs. A metaTOR run that regroups the contigs into other genomes than
+those that `assignment_digest` records says once, in its log, that the
+markers predate its new genomes, and `metator report` says so too, whatever
+regrouped them (`markers_predate_genomes`, in the section `run` of
+[the report](#the-report-of-a-run); `metator.metacool.markers_predate`):
+each contig keeps its markers, but summed over a genome whose contigs
+changed, they give an estimate (`markers_exact` is false for it).
+`metator markers`, run again, finds them in the genomes as they are.
 
 Over a genome whose genes the run found in single mode (trained on its
 contigs, in map order), the numbers are exactly those that miComplete gives
 the FASTA file of the genome in map order, as `fasta/mags/` and
-`metacooler fasta` write it. The cluster summary holds those of the clusters
-as the validation checked them, with their contigs in the order of its
-partition, on which pyrodigal's training depends a little: the numbers are
-the same but for a rare gene, and for a final cluster that `mge --reassign`
-took contigs from, which the summary still counts (sum the markers over the
-contigs of the cluster, the round `final`, for those).
+`metacooler fasta` write it (`markers_exact` is true).
 
 Over any other group of contigs (a curated bin: two MAGs merged, a contig
 moved from one MAG to another, contigs recruited from `__unbinned__`), the
@@ -711,25 +781,25 @@ parses line by line (`metator.report.read_txt` reads it back):
   `hosts`, and their tables, before `metator mge` and `metator host` (`hosts`
   after `pipeline --mges --no-host`); `dendrograms`, when the map holds none
   (`--no-dendrograms`, or dropped since: see [Dendrograms](#dendrograms));
-  `scaffolds`, before `metator scaffold`.
+  `scaffolds`, before `metator scaffolds`.
 
 | Section | Keys |
 |---|---|
 | `report` | `format_version`; `sample` (the name of the run); `map`; `metator_version` (that wrote the report); `written`; `map_written` (when the map was written). |
-| `run` | `steps`, the steps the map records, in order, comma-separated (`network`, `partition`, `validation`, `markers`, `mge`, `host`, `dendrogram`, `scaffold`; `dendrogram` when the map holds the dendrograms, which record no command line); `input` (the map, or the pairs or BAM files, comma-separated), `assembly`, `enzyme`, `depth` (`NA`: the map gave them); `normalization` (network); `algorithm`, `iterations`, `overlap_pct`, `res_param` (partition); `size_bp`, `rec_iter`, `rec_overlap_pct` (validation); `seed`, `rec_seed`, the `--seed` of the partition and of the validation (`NA`: none); `mge_threshold_bin` (`mge`); `host_min_share_pct`, `host_min_contigs` (`host`); `markers_predate_genomes` (`markers`): `true` when the marker genes of the contigs were found in another binning than that of the map (see [Marker genes of the contigs](#marker-genes-of-the-contigs)), `false` when in its own, `NA` when the map does not record it; `dendrogram_method` (the linkage), `dendrogram_distance` (`dendrogram`, as metacooler records them); `scaffold_contacts` (`pairs`: the pairs files of the run, `map`: the contacts of the map), `scaffold_junction_bp` (the length of the junction between two contigs of a scaffold), `instagraal_version` (`scaffold`). |
+| `run` | `steps`, the steps the map records, in order, comma-separated (`network`, `partition`, `validation`, `markers`, `mge`, `host`, `dendrogram`, `scaffolds`; `dendrogram` when the map holds the dendrograms, which record no command line); `input` (the map, or the pairs or BAM files, comma-separated), `assembly`, `enzyme`, `depth` (`NA`: the map gave them); `normalization` (network); `algorithm`, `iterations`, `overlap_pct`, `res_param` (partition); `size_bp`, `rec_iter`, `rec_overlap_pct` (validation); `seed`, `rec_seed`, the `--seed` of the partition and of the validation (`NA`: none); `mge_threshold_bin` (`mge`); `host_min_share_pct`, `host_min_contigs` (`host`); `markers_predate_genomes` (`markers`): `true` when the marker genes of the contigs were found in another binning than that of the map (see [Marker genes of the contigs](#marker-genes-of-the-contigs)), `false` when in its own, `NA` when the map does not record it; `dendrogram_method` (the linkage), `dendrogram_distance` (`dendrogram`, as metacooler records them); `scaffold_contacts` (`pairs`: the pairs files of the run, `map`: the contacts of the map), `scaffold_junction_bp` (the length of the junction between two contigs of a scaffold), `instagraal_version` (`scaffolds`). |
 | `contigs` | `contigs`, `contigs_bp` (the contigs of the map and their length); `contig_n50_bp`, `contig_l50`, `contig_n90_bp`, `contig_max_bp`, `contig_median_bp`; `gc_pct` (weighted by length); `coverage_median` (shotgun). Where the contigs went, as a number, length and share of the total length: in a final cluster (`in_final_clusters_contigs`, `_bp`, `_pct`), in a MAG (`in_mags_`...), in an MGE cluster (`in_mges_contigs`, `_bp`), in no genome (`unbinned_contigs`, `_bp`). |
 | `contacts` | The contacts of the reads by where they land, from metacooler's `qc` block: `contacts`; `qc_source` (`pairs`: counted on the reads, `pixels`: on the map); `qc_distance_threshold_bp`; within a contig, closer than that (`intra_contig_short`) or not (`intra_contig_long`); between two contigs of a genome (`inter_contig_intra_genome`); between two genomes (`inter_genome`); `trans_contig_ratio`, the share between two contigs (the "3D ratio"); `intra_genome_fraction`, the share within a genome. The network: `network_contigs`, `network_edges`, `normalization`. |
 | `clusters` | `core_clusters`, `overlapping_clusters`, `recursive_steps`, `recursive_clusters`, `final_clusters`, `final_clusters_bp`. The final clusters by quality class, each a number and a length (`_bp`): `hq_mags` (completeness ≥ 90%, contamination ≤ 5%), `mq_mags` (70%, 10%), `lq_mags` (50%, 10%), `contaminated_mags` (completeness ≥ 50%, contamination > 10%), `other_clusters` (completeness < 50%). `mags`: the genomes of the map but the MGE genomes. |
 | `mges` | `mge_clusters`, `mge_contigs`, `mge_bp` (the MGE clusters, their contigs and length); `mge_genomes` (`--reassign`); `mags_losing_contigs`, the final clusters that held contigs of an MGE genome; `mge_random_clusters` (`--random`). |
 | `hosts` | `min_share_pct`, `min_contigs` (the thresholds of `metator host`); `mge_clusters_with_host`, `mge_clusters_with_one_host`, `mge_clusters_with_several_hosts`, `mge_clusters_without_host`; `mags_hosting_mges`. |
 | `dendrograms` | The dendrograms of the map (see [Dendrograms](#dendrograms)): `genome_tree_leaves`, the genomes in the dendrogram of the genomes (`NA`: none); `contig_trees`, the genomes with a dendrogram of their contigs. |
-| `scaffolds` | The scaffolds of the MAGs that `metator scaffold` stored in the map (see [Scaffolds](#scaffolds)): `mags_scaffolded`, `mags_skipped`, `mags_failed` (the MAGs by their status); `scaffolded_contigs`, `scaffolded_bp` (the contigs of the scaffolded MAGs, and their length); `scaffolds`; `mags_with_joins` (the MAGs with fewer scaffolds than contigs); `circular_scaffolds`, `mags_with_circular_scaffolds`; `largest_scaffold_bp`. |
+| `scaffolds` | The scaffolds of the MAGs that `metator scaffolds` stored in the map (see [Scaffolds](#scaffolds)): `mags_scaffolded`, `mags_skipped`, `mags_failed` (the MAGs by their status); `scaffolded_contigs`, `scaffolded_bp` (the contigs of the scaffolded MAGs, and their length); `scaffolds`; `mags_with_joins` (the MAGs with fewer scaffolds than contigs); `circular_scaffolds`, `mags_with_circular_scaffolds`; `largest_scaffold_bp`. |
 | `commands` | The command line of each step, by step (none for `dendrogram`). |
 
 | Table | Columns |
 |---|---|
 | `rounds` | One row per clustering round of the map, in order: `round`, `step` (the command that stored it), `clusters`, `contigs`, `length_bp`. |
-| `mags` | One row per MAG, by quality class, then longest first: `name`, `quality` (`HQ`, `MQ`, `LQ`, `Contaminated`, `Other`), `length_bp`, `contigs`, `completeness_pct`, `contamination_pct` (weighted completeness, and weighted redundancy minus 1, in percent), `gc_pct`, `n50_bp`, `hic_abundance`, `sg_abundance`, `intra_genome_ratio` (the share of its contacts within it), `n_mges`, `mges` (comma-separated); its scaffolds (`metator scaffold`, `NA` before it): `scaffold_status` (`scaffolded`, `skipped`, `failed`), `scaffolds`, `scaffold_n50_bp`, `largest_scaffold_bp`, `circular_scaffolds` (`NA` but the status for a MAG not scaffolded). |
+| `mags` | One row per MAG, by quality class, then longest first: `name`, `quality` (`HQ`, `MQ`, `LQ`, `Contaminated`, `Other`), `length_bp`, `contigs`, `completeness_pct`, `contamination_pct` (weighted completeness, and weighted redundancy minus 1, in percent), `gc_pct`, `n50_bp`, `hic_abundance`, `sg_abundance`, `intra_genome_ratio` (the share of its contacts within it), `n_mges`, `mges` (comma-separated); its scaffolds (`metator scaffolds`, `NA` before it): `scaffold_status` (`scaffolded`, `skipped`, `failed`), `scaffolds`, `scaffold_n50_bp`, `largest_scaffold_bp`, `circular_scaffolds` (`NA` but the status for a MAG not scaffolded). |
 | `mge_clusters` | One row per MGE cluster: `name`, `contigs`, `length_bp`, `gc_pct`, `n_hosts`, `hosts`, `host_shares_pct` (the share of its signal with each host; lists comma-separated). |
 | `hosts` | One row per MGE cluster and host: `mge`, `mag`, `share_pct`. |
 
@@ -807,7 +877,7 @@ picks one.
 
 Each command writes its log, `<name>.metator_<date>.log` (date as
 `%Y%m%d%H%M%S`, e.g. `sample.metator_20261123225838.log`), in its output
-directory; `mge` writes it in the current directory, and `scaffold` writes
+directory; `mge` writes it in the current directory, and `scaffolds` writes
 none (it logs to the terminal). `<name>` is that of the
 [report](#the-report-of-a-run). The log starts with the version of metaTOR,
 the date and the command line, then follows what the run did.

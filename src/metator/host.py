@@ -27,12 +27,16 @@ from a small part of its contacts. ``share_of_all``, the share of all the
 contacts of the MGE cluster with the other contigs, says how small.
 
 ``metator host`` stores what it finds in the map (see
-metator.metacool.write_map): the hosts of each MGE cluster in the round
-``mge`` (HOST_CLUSTER_COLUMNS), and the MGE clusters of each MAG in the
-genomes table (HOST_GENOME_COLUMNS); and writes every MGE cluster and MAG in
-contact in ``tables/mge_hosts.txt`` (see write_hosts), and the signal and share
-of the hosts in ``plots/mge_hosts.pdf`` (see plot_hosts), in its output
-directory.
+metator.metacool.write_map): every MGE cluster and MAG in contact, with their
+signal, its shares and whether the MAG is a host, as the link set
+``mge_hosts`` of the map (metator.metacool.HOST_LINKS), from the clusters of
+the round ``mge`` to the genomes, with the thresholds of the run; and writes
+them in ``tables/mge_hosts.txt`` (see write_hosts), and the signal and share of
+the hosts in ``plots/mge_hosts.pdf`` (see plot_hosts), in its output
+directory. The readers of the map (metator export, report and dump) read them
+back (see stored_hosts): the hosts of each MGE cluster and the MGE clusters of
+each MAG follow from them (see Hosts.hosts_of and Hosts.mges_of), and are not
+stored.
 """
 
 import os
@@ -61,16 +65,15 @@ MIN_CONTIGS = 5
 HOSTS_FILE = "mge_hosts.txt"
 PLOT_FILE = "mge_hosts.pdf"
 
-#: The columns of HOSTS_FILE, in order.
+#: The columns of HOSTS_FILE, in order: those of the link set of the map (see
+#: metator.metacool.HOST_LINKS), mge and mag its sources and targets.
 PAIRS_COLUMNS = ["mge", "mag", "signal", "contigs", "share", "share_of_all", "host"]
-
-#: What separates the names (and the shares) of a list in a column of the map.
-SEPARATOR = ","
 
 
 @dataclass
 class Hosts:
-    """The hosts of the MGE clusters of a map (see find_hosts).
+    """The hosts of the MGE clusters of a map, as find_hosts finds them, and as
+    stored_hosts reads them back from the map.
 
     Attributes
     ----------
@@ -83,21 +86,49 @@ class Hosts:
         percentage of that of the MGE cluster with all the MAGs (share) and
         of all its contacts with the other contigs (share_of_all), and
         whether the MAG hosts it (host).
-    clusters : pandas.DataFrame
-        One row per MGE cluster, in the order of the round mge: its name, its
-        number of hosts (n_hosts), its hosts by decreasing share (hosts) and
-        their shares, with two decimals (host_shares), each list separated by
-        commas, missing for none.
-    genomes : pandas.DataFrame
-        One row per MAG, in the order of the genomes table: its name, the
-        number of MGE clusters that it hosts (n_mges), and their names, in the
-        order of the round mge, separated by commas (mges, an empty text for
-        none).
+    mges : list of str
+        The MGE clusters, in the order of the round mge: those in contact with
+        no MAG too.
+    mags : list of str
+        The MAGs, in the order of the genomes table: those in contact with no
+        MGE cluster too.
+    min_share : float
+        The share of the signal of an MGE cluster with the MAGs, in percent,
+        from which a MAG is a host (see find_hosts).
+    min_contigs : int
+        The number of contigs of a MAG in contact with an MGE cluster from
+        which the MAG is a host.
     """
 
     pairs: pd.DataFrame
-    clusters: pd.DataFrame
-    genomes: pd.DataFrame
+    mges: list
+    mags: list
+    min_share: float = MIN_SHARE
+    min_contigs: int = MIN_CONTIGS
+
+    def hosts_of(self):
+        """The hosts of each MGE cluster, by MGE cluster, in the order of mges:
+        the MAGs that host it, by decreasing share (ties in the order of the
+        genomes table), each with its share, in percent (a list of (MAG,
+        share) tuples, empty for an MGE cluster without host)."""
+        hosts = self.pairs[self.pairs["host"].to_numpy()]
+        found = {
+            str(name): [(str(mag), float(share)) for mag, share in zip(group["mag"], group["share"], strict=True)]
+            for name, group in hosts.groupby("mge", sort=False)
+        }
+        return {name: found.get(name, []) for name in self.mges}
+
+    def mges_of(self):
+        """The MGE clusters that each MAG hosts, by MAG, in the order of mags:
+        their names, in the order of the round mge (empty for a MAG that hosts
+        none)."""
+        hosts = self.pairs[self.pairs["host"].to_numpy()]
+        rank = {name: position for position, name in enumerate(self.mges)}
+        found = {
+            str(name): sorted((str(mge) for mge in group["mge"]), key=rank.__getitem__)
+            for name, group in hosts.groupby("mag", sort=False)
+        }
+        return {name: found.get(name, []) for name in self.mags}
 
 
 def map_bins(metacool, mc):
@@ -138,8 +169,7 @@ def map_bins(metacool, mc):
                 f"{metacool} holds no MGE clusters (no clustering round {mtcl.MGE}): run metator mge on it first, which "
                 "stores them in the map."
             )
-        clusters = mc.clusters
-        mges = [str(name) for name in clusters.loc[(clusters["round"] == mtcl.MGE).to_numpy(), "name"]]
+        mges, mags = map_units(mc)
         members = mc.cluster_members(mtcl.MGE)
         contigs = mc.contigs
         genome_names = mc.genomes["name"].astype(str).to_numpy()
@@ -153,10 +183,6 @@ def map_bins(metacool, mc):
     )
     in_mge = np.zeros(len(names), dtype=bool)
     in_mge[members["position"].to_numpy()] = True
-    # Genomes named after an MGE cluster are MGE clusters made genomes, no
-    # MAGs.
-    mge_genomes = set(mges)
-    mags = [name for name in genome_names if name != mtmc.UNBINNED_GENOME and name not in mge_genomes]
     if not mags:
         raise mtmc.MetacoolError(
             f"{metacool} holds no MAG to host its MGE clusters: none of its genomes is a MAG (but __unbinned__ and the "
@@ -166,6 +192,23 @@ def map_bins(metacool, mc):
     genome = genome_names[contigs["genome_id"].to_numpy()]
     mag = np.where(~in_mge & np.isin(genome, mags), genome, "")
     return mag, members, mges, mags
+
+
+def map_units(mc):
+    """The MGE clusters and the MAGs of a map (mc, opened, with a round mge; see
+    the module's docstring): the clusters of its round mge, in its order, and
+    its genomes, in the order of its genomes table, but __unbinned__ and those
+    named after an MGE cluster (MGE clusters made genomes, no MAGs).
+
+    Returns
+    -------
+    tuple of list of str
+        The MGE clusters and the MAGs."""
+    clusters = mc.clusters
+    mges = [str(name) for name in clusters.loc[(clusters["round"] == mtcl.MGE).to_numpy(), "name"]]
+    named = set(mges)
+    mags = [str(name) for name in mc.genomes["name"] if str(name) != mtmc.UNBINNED_GENOME and str(name) not in named]
+    return mges, mags
 
 
 def contact_pairs(network, mag, members, mges, mags):
@@ -219,6 +262,13 @@ def contact_pairs(network, mag, members, mges, mags):
     pairs["signal"] = signal
     pairs["share"] = 100 * signal / pairs.groupby("mge", sort=False)["signal"].transform("sum").to_numpy(dtype=np.float64)
     pairs["share_of_all"] = 100 * signal / pairs["mge"].map(total).to_numpy(dtype=np.float64)
+    return _ordered(pairs, mges, mags)
+
+
+def _ordered(pairs, mges, mags):
+    """The rows of pairs (columns mge, mag and signal among them) in the order of
+    Hosts.pairs: the MGE clusters in the order of mges, the MAGs of each by
+    decreasing signal, ties in the order of mags."""
     order = pd.DataFrame(
         {
             "mge_rank": pairs["mge"].map({name: rank for rank, name in enumerate(mges)}),
@@ -254,8 +304,8 @@ def find_hosts(metacool, mc, network, min_share=MIN_SHARE, min_contigs=MIN_CONTI
     Returns
     -------
     Hosts
-        The MGE clusters and MAGs in contact, the hosts of each MGE cluster,
-        and the MGE clusters of each MAG.
+        The MGE clusters and MAGs in contact, the MGE clusters and the MAGs of
+        the map, and the thresholds.
 
     Raises
     ------
@@ -264,46 +314,53 @@ def find_hosts(metacool, mc, network, min_share=MIN_SHARE, min_contigs=MIN_CONTI
     mag, members, mges, mags = map_bins(metacool, mc)
     pairs = contact_pairs(network, mag, members, mges, mags)
     pairs["host"] = (pairs["share"] >= min_share) & (pairs["contigs"] >= min_contigs)
-    hosts = pairs[pairs["host"].to_numpy()]
-    by_mge = {name: group for name, group in hosts.groupby("mge", sort=False)}
-    clusters = pd.DataFrame(
-        [
-            (
-                name,
-                len(by_mge[name]) if name in by_mge else 0,
-                SEPARATOR.join(by_mge[name]["mag"]) if name in by_mge else None,
-                SEPARATOR.join(f"{share:.2f}" for share in by_mge[name]["share"]) if name in by_mge else None,
-            )
-            for name in mges
-        ],
-        columns=["name", *mtmc.HOST_CLUSTER_COLUMNS],
-    )
-    rank = {name: position for position, name in enumerate(mges)}
-    hosted = {name: sorted(group["mge"], key=rank.__getitem__) for name, group in hosts.groupby("mag", sort=False)}
-    genomes = pd.DataFrame(
-        [(name, len(hosted.get(name, [])), SEPARATOR.join(hosted.get(name, []))) for name in mags],
-        columns=["name", *mtmc.HOST_GENOME_COLUMNS],
-    )
-    n_hosts = clusters["n_hosts"].to_numpy()
+    hosts = Hosts(pairs[PAIRS_COLUMNS], mges, mags, float(min_share), int(min_contigs))
+    n_hosts = np.array([len(found) for found in hosts.hosts_of().values()], dtype=np.int64)
+    hosting = sum(1 for found in hosts.mges_of().values() if found)
     logger.info(
         f"{len(mges)} MGE clusters and {len(mags)} MAGs: {int((n_hosts == 1).sum())} MGE clusters with one host, "
         f"{int((n_hosts > 1).sum())} with several, {int((n_hosts == 0).sum())} with none; "
-        f"{int((genomes['n_mges'] > 0).sum())} MAGs host at least one."
+        f"{hosting} MAGs host at least one."
     )
-    return Hosts(pairs[PAIRS_COLUMNS], clusters, genomes)
+    return hosts
 
 
-def recorded_thresholds(mc):
-    """The thresholds with which the hosts of the MGE clusters of a map (mc,
-    opened) were found, as (min_share, min_contigs): the --min-share and
-    --min-contigs of metator host, or the --mge-min-share and --mge-min-contigs
-    of pipeline --mges, as the host entry of the metator metadata of the map
-    records the parameters of the run (see metator.metacool.host_entry);
-    MIN_SHARE and MIN_CONTIGS for one that it does not record."""
-    parameters = (mtmc.host_entry(mc) or {}).get("parameters") or {}
-    min_share = parameters.get("min_share", parameters.get("mge_min_share", MIN_SHARE))
-    min_contigs = parameters.get("min_contigs", parameters.get("mge_min_contigs", MIN_CONTIGS))
-    return float(min_share), int(min_contigs)
+def stored_hosts(metacool, mc):
+    """The hosts of the MGE clusters that metator host stored in a map, its link
+    set mge_hosts (see metator.metacool.HOST_LINKS), as find_hosts found them:
+    the pairs in their order, with their columns, the MGE clusters and the
+    MAGs of the map, and the thresholds of the run, as the parameters of the
+    set record them (MIN_SHARE and MIN_CONTIGS for those it does not record).
+
+    Parameters
+    ----------
+    metacool : str
+        Path to the .metacool file, or URI of an entry of a .mmetacool
+        collection, for the messages.
+    mc : metacooler.MetaCooler
+        The map, opened.
+
+    Returns
+    -------
+    Hosts, or None
+        None for a map without hosts (see metator.metacool.holds_hosts): a
+        link set that no longer matches the map, which a program that does not
+        know the link sets of metacooler kept as it was while it moved the MGE
+        clusters or the genomes that it links, is one that metacooler does not
+        show, and says so."""
+    if not mtmc.holds_hosts(mc):
+        return None
+    links = mc.links(mtmc.HOST_LINKS)
+    parameters = mc.link_sets[mtmc.HOST_LINKS]["parameters"]
+    mges, mags = map_units(mc)
+    pairs = _ordered(links.rename(columns={"source": "mge", "target": "mag"}), mges, mags)
+    return Hosts(
+        pairs[PAIRS_COLUMNS],
+        mges,
+        mags,
+        float(parameters.get("min_share", MIN_SHARE)),
+        int(parameters.get("min_contigs", MIN_CONTIGS)),
+    )
 
 
 def write_hosts(pairs, path):

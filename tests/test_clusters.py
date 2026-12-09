@@ -222,11 +222,11 @@ def test_the_rounds_of_a_partition():
         (mtc.OVERLAPPING, "sample_metator_00001_00000", "c3"),
     ]
     assert partition.sizes([100, 50, 25]) == {1: 175}
-    # The validation records them with the columns of miComplete of the
-    # clusters that it checked.
-    rounds = mtc.record_partition(mtc.Rounds(), partition, names, quality={"sample_metator_00001_00000": {"Completeness": 0.9}})
+    # The validation records them so too: no column, as metacooler computes
+    # the quality of each cluster from the marker genes of its contigs.
+    rounds = mtc.record_partition(mtc.Rounds(), partition, names)
     clusters, _ = rounds.tables()
-    assert list(clusters.Completeness.isna()) == [True, True, False]
+    assert list(clusters.columns) == ["round", "name", "parent_round", "parent"]
     # A partition of no cluster (a network without an edge): empty rounds.
     clusters, members = mtc.partition_rounds(mtc.Partition(core={}, overlapping={}, names={}), names)
     assert clusters.empty and members.empty
@@ -242,8 +242,9 @@ def _mge_summary(rows):
 def test_the_mge_round_of_a_summary(name):
     """The round mge (or mge_random) is the summary of the MGE clusters of metator
     mge, in its order: one cluster per row, named BinName, without a parent,
-    with the contigs of Contigs; its other columns but BinLength and
-    ContigsNumber, which the map computes from the contigs."""
+    with the contigs of Contigs, and its score (binning_score: BinningScore);
+    the map computes the rest from the contigs (BinLength, ContigsNumber, GC,
+    Hit)."""
     summary = _mge_summary(
         [
             ["MetaTOR_MGE_00001", 12000, 45.1234, 100, 0.9123, 2, "nan,c7"],
@@ -251,12 +252,11 @@ def test_the_mge_round_of_a_summary(name):
         ]
     )
     clusters, members = mtc.mge_round(summary, name)
-    assert list(clusters.columns) == ["round", "name", "parent_round", "parent", "GC", "Hit", "BinningScore"]
+    assert list(clusters.columns) == ["round", "name", "parent_round", "parent", mtc.BINNING_SCORE]
     assert list(clusters["round"]) == [name] * 2 and list(clusters["name"]) == ["MetaTOR_MGE_00001", "MetaTOR_MGE_00002"]
     assert clusters["parent_round"].isna().all() and clusters["parent"].isna().all()
-    # The values as computed: the map stores them unrounded.
-    assert list(clusters["GC"]) == [45.1234, 55.0] and list(clusters["Hit"]) == [100, 50]
-    assert clusters["BinningScore"].iloc[0] == 0.9123 and pd.isna(clusters["BinningScore"].iloc[1])
+    # The score as computed: the map stores it unrounded.
+    assert clusters[mtc.BINNING_SCORE].iloc[0] == 0.9123 and pd.isna(clusters[mtc.BINNING_SCORE].iloc[1])
     assert members.values.tolist() == [[name, "MetaTOR_MGE_00001", "nan"], [name, "MetaTOR_MGE_00001", "c7"],
                                        [name, "MetaTOR_MGE_00002", "NA"]]  # fmt: skip
 
@@ -285,9 +285,9 @@ def test_the_numbers_of_the_rounds_are_read_back_exactly(tmp_path):
 
 
 def test_the_numbers_of_an_mge_summary_are_kept_exactly():
-    """The round mge, which metator mge stores in the map, has the numbers of its
-    summary as computed: unrounded, where mges_cluster_summary.tsv rounded them
-    to two decimals."""
+    """The round mge, which metator mge stores in the map, has the score of its
+    summary as computed: unrounded, where mges_bin_summary.tsv rounded it to
+    two decimals."""
     summary = _mge_summary([[f"MetaTOR_MGE_{i:05d}", 100, value, 5, value, 1, f"c{i}"] for i, value in enumerate(_LONG_NUMBERS)])
     clusters, _ = mtc.mge_round(summary)
-    assert clusters["GC"].tolist() == _LONG_NUMBERS and clusters["BinningScore"].tolist() == _LONG_NUMBERS
+    assert clusters[mtc.BINNING_SCORE].tolist() == _LONG_NUMBERS

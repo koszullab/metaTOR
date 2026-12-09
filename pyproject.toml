@@ -57,13 +57,23 @@ dependencies = [
     # metator._micomplete).
     "pyrodigal>=3.0",
     "pyhmmer>=0.10.11",
-    "rich-click>=1.9",
+    # 1.9.2: the first release whose help of a command names its aliases
+    # (Aliases: scaffold, in metator scaffolds --help); 1.9.0 and 1.9.1 run
+    # an alias, but leave it out of the help.
+    "rich-click>=1.9.2",
     # metaTOR 2.0 needs metacooler 0.4.0 (the map's lock and edit sessions,
     # metacooler fasta, the contig network as a table of ids, the QC split
     # at 1001 bp), 0.5.1, with which a map updated in place no longer grows
     # (0.4.0 and 0.5.0 kept every run's history in it, about 2 KB a run),
     # and 0.6.0, whose compute_dendrograms the pipeline's step dendrogram
-    # calls. The bioconda recipe of metaTOR, which the docs recommend, must
+    # calls. metator host also needs the link sets of a map (write_links,
+    # drop_links, MetaCooler.links), metator scaffolds the /scaffolds group
+    # (write_scaffolds, MetaCooler.scaffolds), and the validation and metator
+    # markers the /markers group, from which metator dump, export and report
+    # compute the quality of the genomes and clusters (write_markers,
+    # MetaCooler.markers, genome_stats, cluster_stats), which no release has
+    # yet: the floor becomes the release that brings them
+    # ([tool.uv.sources] below until then). The bioconda recipe of metaTOR, which the docs recommend, must
     # require metacooler>=0.6.0 too, pysam, pyrodigal and pyhmmer, and drop
     # hicstuff, pypairix, pyfastx, prodigal and hmmer: metacooler must be on
     # bioconda or conda-forge first (submit its recipe if it is not), or the
@@ -77,7 +87,7 @@ dependencies = [
     # report_mqc.yaml, the custom content that MultiQC aggregates.
     "jinja2>=3.1",
     "pyyaml>=6.0",
-    # metator scaffold, and the step scaffold, which metator pipeline runs by
+    # metator scaffolds, and the step scaffolds, which metator pipeline runs by
     # default: instaGRAAL's refine (instagraal.refine), which came with
     # koszullab/instaGRAAL#53, in 0.3.0. The bioconda recipe of metaTOR must
     # require instagraal>=0.3.0 too.
@@ -146,6 +156,18 @@ exclude = [
 [tool.uv]
 # uv notices a new version in src/metator/version.py (CONVENTIONS.md § 2).
 cache-keys = [{ file = "pyproject.toml" }, { file = "src/metator/version.py" }]
+
+[tool.uv.sources]
+# metator host stores the hosts of the MGE clusters as a link set of the map
+# (metacooler.write_links, MetaCooler.links), metator scaffolds stores the
+# scaffolds of the MAGs in the /scaffolds group of the map
+# (metacooler.write_scaffolds, MetaCooler.scaffolds), and the validation the
+# marker genes of the contigs in its /markers group (metacooler.write_markers,
+# MetaCooler.genome_stats), which no release of metacooler has yet: its
+# default branch, devel, which has them since js2264/metacooler#46, until the
+# release that brings them, when it becomes the floor of metacooler above and
+# this entry goes.
+metacooler = { git = "https://github.com/js2264/metacooler", branch = "devel" }
 
 [tool.ruff]
 line-length = 130

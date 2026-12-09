@@ -1,29 +1,25 @@
 #!/usr/bin/env python3
 
 """The marker genes of the contigs of a .metacool map, as miComplete finds
-those of a bin: metator markers.
+those of a bin: metator markers, and the validation, in its final clusters.
 
 miComplete gives a bin four numbers from the single-copy marker genes found
 in it: its completeness, redundancy, weighted completeness and weighted
 redundancy. Each comes from the marker genes of the bin, and each marker
 gene lies on one contig: stored per contig, the markers of a genome give its
-four numbers again, with no gene to find (see marker_quality), exactly those
-that miComplete gives it as the markers were found (trained in single genome
-mode on its contigs, in the order of the map, see below). Those of any other
-group of contigs (two genomes merged, a contig moved from one to another,
-contigs of no genome recruited) give an estimate of the numbers of a bin of
-them, from the genes found in the genomes of the map, which miComplete's own
-run on the group can differ from: it trains pyrodigal on the group itself,
-and counts the E-values of the hits over its proteins. Of 28 curated groups
-of the mock community MM133 (halves of MAGs, merges of two MAGs, MAGs with
-contigs of no genome), 23 came out exact; the merge of the MAGs of two
-organisms (GC 66.5% and 39.0%) has a redundancy of 1.6667 from the stored
-markers (175 copies of the 105 markers of Bact105), 1.1827 from miComplete,
-which, trained on the two together, finds 123 copies of 104 of them. This is
-what ``metator markers`` stores in a map (see metator.metacool.write_map), so
-that a viewer recomputes the numbers of a bin as a curation edits it: those
-of a genome of the map, and an estimate of those of a bin the curation
-made.
+four numbers again, with no gene to find, exactly those that miComplete
+gives it as the markers were found (trained in single genome mode on its
+contigs, in the order of the map, see below). Those of any other group of
+contigs (two genomes merged, a contig moved from one to another, contigs of
+no genome recruited) give an estimate of the numbers of a bin of them, from
+the genes found in the genomes of the map, which miComplete's own run on the
+group can differ from: it trains pyrodigal on the group itself, and counts
+the E-values of the hits over its proteins. Of 28 curated groups of the mock
+community MM133 (halves of MAGs, merges of two MAGs, MAGs with contigs of no
+genome), 23 came out exact; the merge of the MAGs of two organisms (GC 66.5%
+and 39.0%) has a redundancy of 1.6667 from the stored markers (175 copies of
+the 105 markers of Bact105), 1.1827 from miComplete, which, trained on the
+two together, finds 123 copies of 104 of them.
 
 The genes and their markers are found as metaTOR's miComplete finds them in
 a bin (see metator._micomplete): pyrodigal in its single genome mode,
@@ -54,19 +50,20 @@ The genomes, and groups of the other contigs, are searched side by side in
 threads: pyrodigal and pyhmmer release the GIL, and each search runs on one
 CPU, as miComplete runs hmmsearch in each of its processes.
 
-The markers of a contig, in a set, are written as a text (see
-encode_markers): its markers sorted by name, comma-separated, each with the
-number of its proteins that miComplete keeps when above one
-(``Ribosomal_L22,SecY*2``); ``*0`` for a marker that miComplete sees on the
-contig (a hit in the table of hmmsearch) but whose every hit it drops, which
-still counts in its weighted completeness, as miComplete counts the markers
-it sees there, and in none of its other numbers. Both columns hold text, an
-empty one for a contig without a marker. The markers entry of the map
-records the marker sets that they were found with, their markers and their
-weights, which turn them into numbers again (see map_sets and
-stored_quality): those of the miComplete that found them, which the one
-installed later, whose sets find new markers (see marker_set), may weigh
-otherwise.
+The markers are stored in the /markers group of the map, with metacooler
+(metacooler.write_markers; see metator.metacool.write_map): the markers of
+each set and their weights (those of the miComplete that found them, see
+marker_sets), the markers found on each contig, each with the number of its
+proteins that miComplete keeps (0 for a marker that miComplete sees on the
+contig, a hit in the table of hmmsearch, but whose every hit it drops, which
+counts in its weighted completeness only), and how the genes of each contig
+were found: their number, and the genome that pyrodigal was trained on
+(called_in, the genomes trained on numbered in the order of the genomes
+table; -1 for a contig in metagenome mode). metacooler computes the four
+numbers of any group of contigs from them as it reads the map
+(MetaCooler.genome_stats, cluster_stats and group_stats), and says whether
+they are those that the run found (markers_exact: the contigs of the group
+were trained on together, as one genome, and no other contig with them).
 """
 
 import functools
@@ -75,9 +72,9 @@ import os
 import statistics
 import threading
 import warnings
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -86,8 +83,10 @@ import metator.io as mio
 import metator.metacool as mtmc
 from metator.log import logger
 
-#: The marker sets of miComplete, in the order in which metaTOR keeps them on a
-#: tie (see kept_quality): bacterial, then archaeal.
+#: The marker sets of miComplete, in the order in which a tie keeps them
+#: (metacooler keeps the set of the higher weighted completeness, the first on
+#: a tie, as metator.validation.merge_micomplete keeps miComplete's results):
+#: bacterial, then archaeal.
 MARKER_SETS = ("Bact105", "Arch131")
 
 #: What metaTOR calls a bin of each marker set, in the column Markers of the
@@ -118,20 +117,17 @@ GENE_RULES = {
     "contigs, as one bin).",
 }
 
-#: How the markers of a contig are written in the contigs table of a map (see
-#: encode_markers): the markers apart, and a marker from its count.
-SEPARATOR = ","
-COUNT = "*"
-
 #: How many groups of contigs per thread the contigs in metagenome mode are
 #: searched in: smaller groups share the threads better.
 GROUPS_PER_THREAD = 4
 
+#: The tool that the /markers group of a map names, as metator markers and the
+#: validation store it (its parameters' tool): metacooler's warnings name it.
+MARKERS_TOOL = "metator markers"
 
-def marker_column(name):
-    """The column of the contigs table of a map that holds the markers of each
-    contig in the marker set name (see encode_markers): markers_<name>."""
-    return f"markers_{name}"
+#: The batch of the genes of a contig found in metagenome mode, alone (see
+#: ContigMarkers.genes): metacooler's -1.
+METAGENOME = -1
 
 
 @dataclass(frozen=True)
@@ -154,11 +150,6 @@ class MarkerSet:
     hmms: str
     markers: tuple
     weights: tuple
-
-    def entry(self):
-        """The set as the markers entry of the metadata of a map records it: its
-        markers in the order of its HMMs, and their weights."""
-        return {"markers": list(self.markers), "weights": list(self.weights)}
 
 
 @functools.cache
@@ -185,6 +176,21 @@ def marker_set(name):
             if fields[0] != "Standard deviation:":
                 weights[fields[0]] = float(fields[1])
     return MarkerSet(name, hmms, markers, tuple(weights[marker] for marker in markers))
+
+
+def marker_sets(sets=MARKER_SETS):
+    """The marker sets of the installed miComplete (see marker_set), as the
+    /markers group of a map stores them (metacooler.write_markers): a row per
+    marker of each set, its set, its name and its weight; the sets in the order
+    of sets, Bact105 first, the set that a tie keeps (as
+    metator.validation.merge_micomplete keeps miComplete's results), each
+    set's markers in the order of its HMMs."""
+    rows = [
+        (name, marker, weight)
+        for name in sets
+        for marker, weight in zip(marker_set(name).markers, marker_set(name).weights, strict=True)
+    ]
+    return pd.DataFrame(rows, columns=["set", "marker", "weight"])
 
 
 # The HMMs of each marker set, read once by each thread that searches them
@@ -366,10 +372,21 @@ class GroupMarkers:
         on (in single genome mode).
     markers : dict
         By marker set, the markers of each contig that has some (see
-        count_markers)."""
+        count_markers).
+    genes : dict
+        The number of genes of each contig that has some, by name (see
+        gene_counts)."""
 
     proteins: int | None
     markers: dict = field(default_factory=dict)
+    genes: dict = field(default_factory=dict)
+
+
+def gene_counts(proteins):
+    """The number of genes of each contig of a group, from their proteins (a
+    Proteins, see find_proteins): by name, those with a gene only, in the order
+    of their first protein."""
+    return dict(Counter(proteins.contigs))
 
 
 def group_markers(
@@ -406,7 +423,7 @@ def group_markers(
         proteins = find_proteins(contigs, meta=meta)
     if proteins is None:
         return GroupMarkers(None)
-    found = GroupMarkers(len(proteins))
+    found = GroupMarkers(len(proteins), genes=gene_counts(proteins))
     for name in sets:
         table = search_table(proteins, marker_set(name), evalue, z)
         found.markers[name] = count_markers(proteins, read_hits(table, bias, domain_cutoff))
@@ -420,14 +437,22 @@ def group_markers(
 
 @dataclass
 class ContigMarkers:
-    """The markers of the contigs of a map (see contig_markers).
+    """The markers of the contigs of a map (see contig_markers), as the /markers
+    group of the map stores them (see metacooler.write_markers).
 
     Attributes
     ----------
-    table : pandas.DataFrame
-        One row per contig of the map, in its order: its name (Name) and its
-        markers in each set (markers_Bact105, markers_Arch131; see
-        encode_markers), an empty text for none.
+    hits : pandas.DataFrame
+        One row per marker seen on a contig: the contig (contig), its set (set),
+        the marker (marker) and the number of its proteins that miComplete
+        keeps (count: 0 for a marker seen whose every hit it drops); by contig,
+        in the order of the map, then by set, in the order of MARKER_SETS, then
+        by marker name.
+    genes : pandas.DataFrame
+        One row per contig of the map, in its order: its name (contig), the
+        number of its genes (n_genes), and the genome that pyrodigal was
+        trained on to find them (called_in: the position of the genome in
+        trained, METAGENOME for a contig in metagenome mode).
     trained : dict
         The genomes whose genes were found in single genome mode, trained on
         their contigs: the number of proteins of each, by name, in the order of
@@ -445,10 +470,11 @@ class ContigMarkers:
     assignment : str, or None
         The binning that the genes were found in: the digest of the genome of
         each contig of the map as the run read it (see
-        metator.metacool.assignment_digest), which the markers entry of the
-        map records."""
+        metator.metacool.assignment_digest), which the parameters of the
+        /markers group of the map record."""
 
-    table: pd.DataFrame
+    hits: pd.DataFrame
+    genes: pd.DataFrame
     trained: dict
     small: list
     meta: int
@@ -633,10 +659,31 @@ def contig_markers(metacool, mc, sequences, threads=1, evalue=EVALUE, bias=BIAS,
     for group in [*found.values(), *searched]:
         for name, by_contig in group.markers.items():
             markers[name].update(by_contig)
-    table = pd.DataFrame({"Name": names})
-    for name in MARKER_SETS:
-        table[marker_column(name)] = [encode_markers(markers[name].get(contig, {})) for contig in names]
-    result = ContigMarkers(table, trained, small, len(meta), z, mtmc.assignment_digest(names, of_genome))
+    # The genes of each contig, and where they were found: in the genome that
+    # pyrodigal was trained on (its position among the trained genomes), or
+    # in metagenome mode.
+    n_genes = dict.fromkeys(names.tolist(), 0)
+    called_in = dict.fromkeys(names.tolist(), METAGENOME)
+    for batch, genome in enumerate(trained):
+        n_genes.update(found[genome].genes)
+        called_in.update((name, batch) for name, _ in groups[genome])
+    for found_proteins in proteins:
+        n_genes.update(gene_counts(found_proteins))
+    genes = pd.DataFrame({"contig": names, "n_genes": list(n_genes.values()), "called_in": list(called_in.values())}).astype(
+        {"n_genes": np.int64, "called_in": np.int64}
+    )
+    position = {name: index for index, name in enumerate(names.tolist())}
+    rows = sorted(
+        (
+            (contig, name, marker, count)
+            for name in MARKER_SETS
+            for contig, counts in markers[name].items()
+            for marker, count in counts.items()
+        ),
+        key=lambda row: (position[row[0]], MARKER_SETS.index(row[1]), row[2]),
+    )
+    hits = pd.DataFrame(rows, columns=["contig", "set", "marker", "count"]).astype({"count": np.int64})
+    result = ContigMarkers(hits, genes, trained, small, len(meta), z, mtmc.assignment_digest(names, of_genome))
     _log_markers(result)
     return result
 
@@ -651,256 +698,7 @@ def _log_markers(found):
         + (f", their marker genes searched as in a genome of {found.z:g} proteins." if found.z is not None else ".")
     )
     for name in MARKER_SETS:
-        column = found.table[marker_column(name)]
-        with_markers = column != ""
-        genes = sum(sum(decode_markers(text).values()) for text in column[with_markers])
-        logger.info(f"{name}: {genes} marker gene(s) on {int(with_markers.sum())} of the {len(column)} contigs.")
-
-
-# ---------------------------------------------------------------------------
-# The markers of a contig as a text, and the numbers of miComplete
-# ---------------------------------------------------------------------------
-
-
-def encode_markers(counts):
-    """The markers of a contig (counts: the number of proteins of each, see
-    count_markers) as the contigs table of a map stores them: sorted by name
-    (in the order of their bytes, ASCII), comma-separated, each followed by
-    ``*`` and its count when that is not 1 (``Ribosomal_L22,SecY*2``; ``*0``
-    for a marker that miComplete sees but drops); an empty text for none."""
-    return SEPARATOR.join(name if count == 1 else f"{name}{COUNT}{count}" for name, count in sorted(counts.items()))
-
-
-def decode_markers(text):
-    """The markers of a contig from their text (see encode_markers): the count of
-    each, by name. An empty text is none, and so is a missing value (None or
-    NaN), which a contigs table edited by another tool may hold: metaTOR
-    stores both columns as text (see metator.metacool._store_markers)."""
-    if text is None or (isinstance(text, float) and np.isnan(text)) or text == "":
-        return {}
-    counts = {}
-    for item in str(text).split(SEPARATOR):
-        name, star, count = item.partition(COUNT)
-        counts[name] = int(count) if star else 1
-    return counts
-
-
-def sum_markers(counts):
-    """The markers of a group of contigs: those of its contigs (counts, an
-    iterable of dicts, see decode_markers), summed by marker. A marker that
-    miComplete sees on a contig but drops (0) stays, as seen, at 0."""
-    total = {}
-    for markers in counts:
-        for name, count in markers.items():
-            total[name] = total.get(name, 0) + count
-    return total
-
-
-class Quality(NamedTuple):
-    """The four numbers that miComplete gives a bin, as it writes them (see
-    marker_quality)."""
-
-    completeness: float
-    redundancy: float
-    weighted_completeness: float
-    weighted_redundancy: float
-
-
-def marker_quality(counts, markers, weights):
-    """The completeness, redundancy, weighted completeness and weighted
-    redundancy that miComplete gives a bin whose markers are counts, in a
-    marker set, as miComplete computes and rounds them
-    (micomplete.micomplete._compile_results and
-    micomplete.completeness.calcCompleteness.attribute_weights).
-
-    With P the markers present (a count of one or more) and N the markers of
-    the set: completeness = P / N, and redundancy = the sum of the counts of
-    the present markers / P, each rounded to 4 decimals (by Python's round,
-    as miComplete: an exact tie to the even digit, 1.03125 to 1.0312). The weighted
-    completeness WC is the sum of the weights of the markers that miComplete
-    sees (present, or seen and dropped: a count of 0), rounded to 4 decimals,
-    0.0001 if that is 0; the weighted redundancy is (the sum of the weights of
-    the markers of more than one copy, each once, + WC) / WC, WC not rounded,
-    the quotient rounded to 4 decimals. A bin without a present marker has 0
-    for all four.
-
-    Parameters
-    ----------
-    counts : dict
-        The count of each marker of the bin, by name (see sum_markers): the
-        markers that miComplete sees in it only.
-    markers : sequence of str
-        The markers of the set (see MarkerSet.markers).
-    weights : sequence of float
-        The weight of each marker of the set, in the order of markers.
-
-    Returns
-    -------
-    Quality
-        The four numbers.
-
-    Raises
-    ------
-    ValueError
-        If counts names a marker that is not in the set."""
-    weight = dict(zip(markers, weights, strict=True))
-    unknown = [name for name in counts if name not in weight]
-    if unknown:
-        raise ValueError(f"Markers of no marker set of {len(markers)} markers: {', '.join(sorted(unknown))}.")
-    present = [name for name in markers if counts.get(name, 0) > 0]
-    if not present:
-        return Quality(0.0, 0.0, 0.0, 0.0)
-    completeness = round(len(present) / len(markers), 4)
-    redundancy = round(sum(counts[name] for name in present) / len(present), 4)
-    seen = sum(weight[name] for name in markers if name in counts)
-    duplicated = sum(weight[name] for name in present if counts[name] > 1)
-    weighted_redundancy = round((duplicated + seen) / seen, 4)
-    weighted_completeness = round(seen, 4) or 0.0001
-    return Quality(completeness, redundancy, weighted_completeness, weighted_redundancy)
-
-
-def kept_quality(qualities):
-    """The marker set that metaTOR keeps for a bin, and its numbers, from the
-    numbers of each set (qualities, by set name; see marker_quality), as
-    metator.validation.merge_micomplete keeps miComplete's results: Bact105,
-    unless Arch131 has the higher weighted completeness.
-
-    Returns
-    -------
-    tuple
-        The set's name for metaTOR (Bacteria or Archaea, see KINGDOMS), and its
-        Quality."""
-    bacteria, archaea = qualities["Bact105"], qualities["Arch131"]
-    if bacteria.weighted_completeness >= archaea.weighted_completeness:
-        return KINGDOMS["Bact105"], bacteria
-    return KINGDOMS["Arch131"], archaea
-
-
-def quality_of(texts, sets):
-    """The numbers that miComplete gives a group of contigs, from their markers
-    as a map stores them (texts: by marker set, the markers of each contig, see
-    encode_markers), with the marker sets that they were found with (sets: by
-    set, its markers and their weights), as metaTOR keeps them (see
-    kept_quality). For the markers that a map stores, the sets are those that
-    its markers entry records (see map_sets and stored_quality): those of the
-    miComplete that found them, which the one installed now may weigh
-    otherwise; for markers found now (see group_markers), those of the
-    installed miComplete (see entry_sets).
-
-    Returns
-    -------
-    tuple
-        Bacteria or Archaea, and the Quality of that set."""
-    qualities = {}
-    for name in MARKER_SETS:
-        counts = sum_markers(decode_markers(text) for text in texts[name])
-        qualities[name] = marker_quality(counts, sets[name]["markers"], sets[name]["weights"])
-    return kept_quality(qualities)
-
-
-def entry_sets():
-    """The marker sets of the miComplete installed now, which metator markers
-    finds new markers with, as the markers entry of the metadata of a map
-    records them (see metator.cli.markers_entry): by set, its column in the
-    contigs table, its markers in the order of its HMMs and their weights."""
-    return {name: {"column": marker_column(name), **marker_set(name).entry()} for name in MARKER_SETS}
-
-
-def _named(mc):
-    """The map mc (opened) as its messages name it: its file, or the URI of an
-    entry of a .mmetacool collection (file.mmetacool::entries/NAME)."""
-    return mc.uri.removesuffix("::/")
-
-
-def map_sets(mc):
-    """The marker sets that the marker genes of the contigs of a map were found
-    with, as its markers entry records them (see entry_sets and
-    metator.metacool.markers_entry): by set, in the order of MARKER_SETS, its
-    column in the contigs table (column), its markers (markers) and their
-    weights (weights). The numbers of a group of contigs of the map come from
-    them (see quality_of and stored_quality), not from the files of the
-    miComplete installed now, which finds new markers (see marker_set): its
-    weights, or its markers, may be other than those of the miComplete that
-    found the markers of the map.
-
-    Parameters
-    ----------
-    mc : metacooler.MetaCooler
-        The map, opened.
-
-    Returns
-    -------
-    dict
-        By set name: its column, its markers and their weights.
-
-    Raises
-    ------
-    metator.metacool.MetacoolError
-        If the map records no such sets: it holds no markers that metator
-        markers found, or its entry lacks a set, its column, or a weight (a
-        number) for each of its markers (by name)."""
-    entry = mtmc.markers_entry(mc)
-    sets = entry.get("sets") if entry is not None else None
-    if not isinstance(sets, dict):
-        raise mtmc.MetacoolError(
-            f"{_named(mc)} records no marker sets of metator markers (the sets of the markers entry of its metator "
-            "metadata): run metator markers on it first."
+        hits = found.hits[found.hits["set"] == name]
+        logger.info(
+            f"{name}: {int(hits['count'].sum())} marker gene(s) on {hits['contig'].nunique()} of the {len(found.genes)} contigs."
         )
-    found = {}
-    for name in MARKER_SETS:
-        spec = sets.get(name) if isinstance(sets.get(name), dict) else {}
-        markers, weights = spec.get("markers"), spec.get("weights")
-        readable = (
-            isinstance(spec.get("column"), str)
-            and isinstance(markers, list)
-            and isinstance(weights, list)
-            and len(markers) == len(weights)
-            and all(isinstance(marker, str) for marker in markers)
-            and all(isinstance(weight, (int, float)) and not isinstance(weight, bool) for weight in weights)
-        )
-        if not readable:
-            raise mtmc.MetacoolError(
-                f"The markers entry of {_named(mc)} records no marker set {name} that metaTOR reads (its column, its markers "
-                "by name, and a weight for each): run metator markers on the map again."
-            )
-        found[name] = {"column": spec["column"], "markers": list(markers), "weights": [float(weight) for weight in weights]}
-    return found
-
-
-def stored_quality(mc, contigs):
-    """The numbers that miComplete gives a group of contigs of a map (mc, opened;
-    contigs: their names, each counted once), from the markers that the map
-    stores, in the columns of its contigs table that its markers entry names,
-    with the marker sets that it records (see map_sets), as metaTOR keeps
-    them (see quality_of): those of a genome of the map as metator markers
-    found its genes, and an estimate of those of any other group (see the
-    module's docstring).
-
-    Returns
-    -------
-    tuple
-        Bacteria or Archaea, and the Quality of that set.
-
-    Raises
-    ------
-    metator.metacool.MetacoolError
-        If the map records no marker sets (see map_sets), lacks the column of
-        one, or a contig of the group."""
-    sets = map_sets(mc)
-    with mtmc.read_errors(_named(mc)):
-        table = mc.contigs
-    table = table.set_index(table["name"].astype(str))
-    names = list(dict.fromkeys(str(name) for name in contigs))
-    missing = [name for name in names if name not in table.index]
-    if missing:
-        raise mtmc.MetacoolError(
-            f"{len(missing)} contig(s) of the group are not contigs of {_named(mc)}: {mtmc._shown(missing)}."
-        )
-    absent = [spec["column"] for spec in sets.values() if spec["column"] not in table.columns]
-    if absent:
-        raise mtmc.MetacoolError(
-            f"{_named(mc)} lacks the column(s) {', '.join(absent)} of its contigs table that its markers entry names: run "
-            "metator markers on it again."
-        )
-    texts = {name: list(table.loc[names, spec["column"]]) for name, spec in sets.items()}
-    return quality_of(texts, sets)

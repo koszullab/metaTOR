@@ -18,9 +18,11 @@ seeds of the community and of the run are fixed:
 - each genome has --min-completeness (90 %) or more of its bp in one MAG;
 - with --mges, each MGE is one MGE cluster of its contigs alone, hosted by the
   MAG of its host genome;
+- the map holds the marker genes of its contigs (its /markers group), which
+  the validation stores;
 - every MAG with a contig that refine joins (metator.scaffold's
-  MIN_CONTIG_LENGTH, 15 kb, or more) is scaffolded, as both the map's genomes
-  table and scaffolds/scaffolds.txt say;
+  MIN_CONTIG_LENGTH, 15 kb, or more) is scaffolded, as both the map's
+  scaffolds and scaffolds/scaffolds.txt say;
 - --min-joins (90 %) or more of the joins of two contigs in a scaffold are
   those of the truth. refine cannot orient a contig of about one of its bins
   (5 kb), so a contig under --short (10 kb) in its place but turned counts as
@@ -38,15 +40,15 @@ import pandas as pd
 
 from metator.scaffold import MIN_CONTIG_LENGTH
 
-STEPS = ["network", "partition", "validation", "markers", "dendrogram", "scaffold", "export"]
+STEPS = ["network", "partition", "validation", "dendrogram", "scaffolds", "export"]
 
 
 def expected_steps(start, mges):
     """The steps of metator pipeline, in order: from pairs or BAM files it
-    builds the map first, and --mges adds mge and host after markers."""
+    builds the map first, and --mges adds mge and host after validation."""
     steps = list(STEPS)
     if mges:
-        steps[4:4] = ["mge", "host"]
+        steps[3:3] = ["mge", "host"]
     return ["map", *steps] if start == "pairs" else steps
 
 
@@ -71,7 +73,7 @@ class Checks:
 
 
 def check_outputs(checks, outdir, prefix):
-    """The files and directories of a run with the step scaffold."""
+    """The files and directories of a run with the step scaffolds."""
     for name in [
         f"{prefix}.metacool",
         f"{prefix}.report.html",
@@ -104,7 +106,7 @@ def joins(parts, molecules, short):
     the first on their molecule, in the direction the scaffold reads them.
     The direction of a contig under short bp is not held against it."""
     # Each contig's direction along its molecule, as the scaffold reads it.
-    way = parts["scaffold_orientation"] * parts["Reverse"].map({True: -1, False: 1})
+    way = parts["orientation"] * parts["Reverse"].map({True: -1, False: 1})
     rows = list(zip(parts.index, parts["Genome"], parts["Start"], parts["End"], way, parts["Length"] < short, strict=True))
     pairs = list(itertools.pairwise(rows))
     first = rows[0][1]
@@ -153,10 +155,16 @@ def main(argv=None):
     contigs = mc.contigs.set_index("name")
     contigs["cluster"] = contigs["genome_id"].map(mc.genomes["name"])
     contigs = contigs.join(truth)  # Genome, Kind, Host, Start, End, Reverse... of each contig
-    # The MGE clusters: True in the column mge (a string), which a run without --mges has not.
-    is_mge = genomes.get("mge", pd.Series("False", index=genomes.index)).astype(str) == "True"
+    # The MGE clusters: the genomes named after a cluster of the round mge,
+    # which mge --reassign makes of them; a run without --mges has no round mge.
+    rounds = [str(entry.get("name")) for entry in mc.cluster_rounds]
+    mge_clusters = set(mc.cluster_members("mge")["cluster"].astype(str)) if "mge" in rounds else set()
+    is_mge = pd.Series([name in mge_clusters for name in genomes.index], index=genomes.index, dtype=bool)
     mags = [name for name in genomes.index if name != "__unbinned__" and not is_mge[name]]
     print(f"{len(mags)} MAG(s), {int(is_mge.sum())} MGE cluster(s)")
+    # The marker genes of the contigs, which the validation stores in the map
+    # (none found on the random sequences of the community, but the group).
+    checks.require(mc.markers is not None, "the map holds no marker genes of its contigs: it has no /markers group")
 
     # The MAGs: the genome each comes from, and where each genome went.
     origin = contigs["Genome" if args.mges else "Host"]
@@ -178,6 +186,13 @@ def main(argv=None):
 
     # The MGEs: each one cluster of its own contigs, hosted by its host's MAG.
     if args.mges:
+        # The MAGs that host each MGE cluster: the links that are hosts in the
+        # link set mge_hosts, which metator host stores in the map, from the
+        # MGE clusters to the genomes.
+        stored = "mge_hosts" in mc.link_sets
+        checks.require(stored, "the map holds no hosts: it has no link set mge_hosts")
+        links = mc.links("mge_hosts") if stored else pd.DataFrame({"source": [], "target": [], "host": []})
+        hosted = links[links["host"].astype(bool)].groupby("source")["target"].agg(list).to_dict()
         for mge, row in molecules[molecules["Kind"] == "mge"].iterrows():
             clusters = set(contigs.loc[contigs["Genome"] == mge, "cluster"])
             cluster = next(iter(clusters), None)
@@ -189,26 +204,31 @@ def main(argv=None):
             others = sorted(set(contigs.loc[contigs["cluster"] == cluster, "Genome"]) - {mge})
             checks.require(not others, f"the MGE cluster {cluster} of {mge} holds contigs of {others} too")
             host = contigs[contigs["Genome"] == row["Host"]].groupby("cluster")["Length"].sum().idxmax()
-            # The column mges of a MAG: the MGE clusters that it hosts, separated by commas.
-            hosts = [mag for mag in mags if cluster in str(genomes.loc[mag, "mges"]).split(",")]
+            hosts = [mag for mag in mags if mag in hosted.get(cluster, [])]
             print(f"{mge}: {cluster}, hosted by {', '.join(hosts) or 'no MAG'}")
             checks.require(hosts == [host], f"{cluster} ({mge}) is hosted by {hosts}, not by {host}, the MAG of {row['Host']}")
 
-    # The scaffolds: the status of each MAG, and the joins of its contigs.
+    # The scaffolds: the status of each MAG, and the joins of its contigs, where
+    # metacooler reads each in the scaffolds of its MAG.
     table = pd.read_csv(args.outdir / "scaffolds" / "scaffolds.txt", sep="\t", index_col="MAG")
+    scaffolds = mc.scaffolds
+    checks.require(scaffolds is not None, "the map holds no scaffolds")
+    status_of = {} if scaffolds is None else dict(zip(scaffolds.genomes["genome"], scaffolds.genomes["status"], strict=True))
+    places = pd.DataFrame(columns=["contig", "scaffold", "rank", "orientation"]) if scaffolds is None else scaffolds.contigs
+    contigs = contigs.join(places.set_index("contig")[["scaffold", "rank", "orientation"]])
     right = total = 0
     for mag in mags:
         members = contigs[contigs["cluster"] == mag]
         if (members["length"] >= MIN_CONTIG_LENGTH).any():
-            status = (genomes.loc[mag, "scaffold_status"], table["status"].get(mag))
+            status = (status_of.get(mag), table["status"].get(mag))
             checks.require(status == ("scaffolded", "scaffolded"), f"{mag} is not scaffolded: {status}")
         good = bad = 0
         for scaffold, parts in members.dropna(subset=["scaffold"]).groupby("scaffold"):
-            parts = parts.sort_values("scaffold_rank")
+            parts = parts.sort_values("rank")
             for a, b, ok in joins(parts, molecules, args.short):
                 good, bad = good + ok, bad + (not ok)
                 if not ok:
-                    show = parts.loc[[a, b], ["Genome", "Start", "End", "Reverse", "scaffold_orientation"]]
+                    show = parts.loc[[a, b], ["Genome", "Start", "End", "Reverse", "orientation"]]
                     print(f"   wrong join in {scaffold}: {a} then {b}\n" + show.to_string().replace("\n", "\n      "))
             print(f"   {scaffold}: {len(parts)} contigs, {parts['Length'].sum():,} bp")
         print(f"   joins right: {good}/{good + bad}")

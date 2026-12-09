@@ -1,6 +1,5 @@
 """metator dump: the tables of a run, written from the map of its clusters."""
 
-import json
 import os
 import random
 import shutil
@@ -12,7 +11,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import metator.clusters as mtcl
 import metator.dump as mtd
+import metator.host as mth
 import metator.io as mio
 import metator.metacool as mtmc
 import metator.network as mtn
@@ -23,6 +24,12 @@ TABLES = list(mtd.TABLES)
 
 #: The contigs of the run with no contact with another contig.
 ISOLATED = ["contig_004", "contig_011", "contig_018"]
+
+#: The columns of the summary of the genomes that the map computes as the run
+#: did, and that the dump writes as the run wrote them: the size of each genome
+#: and the statistics of the lengths of its contigs, the recursive history of
+#: the final clusters, and the abundances.
+AS_THE_RUN = ["Length", "Contigs", "N50", "L50", "N90", "L90", "recursive", "step", "parent", "HiC_abundance", "SG_abundance"]
 
 
 def _without_contacts(pairs, isolated, path):
@@ -84,13 +91,17 @@ def _table(path):
 
 def test_the_run_takes_every_path_of_the_tables(run):
     """What the other tests rely on: contigs in no core cluster and in no final
-    cluster, a step stored as decimals, and two recursive steps."""
+    cluster, final clusters of a recursive step, two recursive steps, and the
+    marker genes of the contigs in the map, which the validation looked for
+    (and found none of, on the random sequences of the mock community)."""
     written = _table(run["kept"] / "contig_data_final.txt").set_index("Name")
     assert (written.loc[ISOLATED, ["Core_cluster_ID", "Final_cluster"]] == ["-", "ND"]).all().all()
     assert (written["Recursive_cluster_ID"] != "00000").any()
     mc = metacooler.MetaCooler(str(run["map"]))
-    assert "__unbinned__" in set(mc.genomes["name"]) and mc.genomes["step"].dtype == np.float64
+    assert "__unbinned__" in set(mc.genomes["name"]) and mc.markers is not None and not len(mc.markers.hits)
     assert [entry["name"] for entry in mc.cluster_rounds] == ["core", "overlapping", "recursive_1", "recursive_2", "final"]
+    final = mc.clusters[(mc.clusters["round"] == "final").to_numpy()]
+    assert (final[mtcl.RECURSION_STEP] > 0).any() and (final[mtcl.RECURSION_STEP] == 0).any()
     # A contig of a cluster that step 2 split again: in both recursive rounds.
     members = mc.cluster_members()
     first, second = (set(members.contig[(members["round"] == name).to_numpy()]) for name in ["recursive_1", "recursive_2"])
@@ -100,18 +111,37 @@ def test_the_run_takes_every_path_of_the_tables(run):
 def test_dump_writes_the_tables_that_the_run_kept(run, tmp_path, run_cli):
     """The tables of the dump are those that the run wrote, but for the ID of the
     contigs and the order of the rows of the contigs: each in the order of the
-    map, which the run regrouped by cluster."""
+    map, which the run regrouped by cluster; and but for what the map computes
+    of its genomes and its clusters from the marker genes of their contigs,
+    which the run measured with miComplete (here a stub of it)."""
     out = tmp_path / "dump"
     run_cli("dump", run["map"], "-o", out)
     assert sorted(path.name for path in out.iterdir() if not path.name.endswith(".log")) == sorted(TABLES)
     kept = run["kept"]
-    # Byte for byte: the summary of the final clusters (its step a whole
-    # number, though the map stores it as decimals) and the clustering rounds,
-    # both recursive rounds included.
-    for name in ["cluster_summary.txt", "clusters.txt"]:
-        assert (out / name).read_bytes() == (kept / name).read_bytes(), name
-    rounds = {line.split("\t")[0] for line in _lines(out / "clusters.txt")[1:]}
-    assert rounds == {"core", "overlapping", "recursive_1", "recursive_2", "final"}
+    mc = metacooler.MetaCooler(str(run["map"]))
+    # The summary of the genomes: the rows and the columns of the run's, the
+    # columns that the map computes as the run did as the run wrote them, the
+    # GC content within 0.01 of miComplete's, which counts the bases of a text
+    # that holds more than them, and the quality of the marker genes and the
+    # number of genes (CDs) those that metacooler computes from the marker
+    # genes of the map.
+    summary, written = _summary(out / "cluster_summary.txt"), _summary(kept / "cluster_summary.txt")
+    assert (list(summary.index), list(summary.columns)) == (list(written.index), list(written.columns))
+    pd.testing.assert_frame_equal(summary[AS_THE_RUN], written[AS_THE_RUN])
+    assert ((summary["GC-content"].astype(float) - written["GC-content"].astype(float)).abs() <= 0.0101).all()
+    stats = mc.genome_stats().set_index("genome").loc[summary.index]
+    for column, stat in mtd.STATS_COLUMNS.items():
+        if column not in AS_THE_RUN:
+            assert summary[column].tolist() == [f"{value:.2f}" for value in stats[stat]], column
+    # The clustering rounds, both recursive rounds included, as the run wrote
+    # them, then what the map computes of each cluster from its contigs: its
+    # GC content, its hits and the statistics of metacooler.
+    rounds, written = _table(out / "clusters.txt"), _table(kept / "clusters.txt")
+    pd.testing.assert_frame_equal(rounds[list(written.columns)], written)
+    computed = _dumped_stats(mc)
+    assert list(rounds.columns) == [*written.columns, "gc", "hits", *computed]
+    assert set(rounds["round"]) == {"core", "overlapping", "recursive_1", "recursive_2", "final"}
+    _check_cluster_values(mc, out / "clusters.txt")
     # The same contigs, in each of their clusters and in their final one: no
     # contig in no final cluster in binning.txt.
     for name in ["binning.txt", "cluster_members.txt"]:
@@ -140,6 +170,45 @@ def test_dump_writes_the_tables_that_the_run_kept(run, tmp_path, run_cli):
     assert not (set(network.contig1) | set(network.contig2)) & set(ISOLATED)
 
 
+def _check_cluster_values(mc, path):
+    """The values that metator dump computes of each cluster of the rounds of the
+    map mc (path: its clusters.txt) are those of its contigs: the mean of
+    their GC content, by their lengths (gc), the sum of their hits (hits), and
+    metacooler's statistics of them (see metacooler.MetaCooler.cluster_stats),
+    each read back exactly."""
+    text = {"round": str, "name": str, "parent_round": str, "parent": str}
+    rounds = pd.read_csv(path, sep="\t", dtype=text, keep_default_na=False, na_values=["NA"], **mtcl.EXACT_FLOATS)
+    table = mtn.stored_network(mc.uri, mc).table.set_index("Name")
+    members = mc.cluster_members()
+    contigs = members.assign(
+        size=members["contig"].map(table["Size"]).astype(float),
+        gc=members["contig"].map(table["GC_content"]).astype(float),
+        hits=members["contig"].map(table["Hit"]).astype(int),
+    )
+    contigs["weighted"] = contigs["gc"] * contigs["size"]
+    sums = contigs.groupby(["round", "cluster"], sort=False)[["weighted", "size", "hits"]].sum()
+    keys = pd.MultiIndex.from_frame(rounds[["round", "name"]])
+    expected = (sums["weighted"] / sums["size"]).reindex(keys).to_numpy(float)
+    np.testing.assert_allclose(rounds["gc"].to_numpy(float), expected, rtol=1e-12)
+    assert rounds["hits"].tolist() == sums["hits"].reindex(keys).astype(int).tolist()
+    stats = mc.cluster_stats()
+    for column in _dumped_stats(mc):
+        pd.testing.assert_series_equal(rounds[column], stats[column], check_names=False, check_dtype=False)
+
+
+def _dumped_stats(mc):
+    """The statistics of metacooler that metator dump writes of each cluster of
+    the map mc: those of mc.cluster_stats, but the aggregates of the contig
+    columns that the run declared (gc, depth, ...: see
+    metator.metacool.CONTIG_AGGREGATES), which the map gives to any reader and
+    clusters.txt does not repeat."""
+    assert mc.aggregates and set(mc.aggregates) <= set(mtmc.CONTIG_AGGREGATES)
+    aggregated = {name for column, kinds in mc.aggregates.items() for name in [column, *[f"{column}_share"] * ("share" in kinds)]}
+    stats = list(mc.cluster_stats().columns.drop(["round", "cluster"]))
+    assert aggregated <= set(stats)
+    return [column for column in stats if column not in aggregated]
+
+
 def test_dump_gives_each_cluster_its_size(copied, metagenome, run, tmp_path, run_cli):
     """clusters.txt gives every cluster of every round its number of contigs and
     their length, after its parent (n_contigs, length): those that the map
@@ -166,30 +235,31 @@ def test_dump_gives_each_cluster_its_size(copied, metagenome, run, tmp_path, run
 def test_dump_writes_the_hosts(copied, metagenome, run, tmp_path, run_cli):
     """After metator host, cluster_summary.txt gives each final cluster the number
     of MGE clusters that it hosts and their names (n_mges, mges), after the
-    columns of the validation, which are written as the run wrote them; and
-    clusters.txt the hosts of each MGE cluster (n_hosts, hosts, host_shares),
-    NA for the clusters of the other rounds."""
+    other columns, which are those of the map without the hosts: from the
+    hosts that the map holds, the pairs that host wrote in its mge_hosts.txt.
+    clusters.txt holds the rounds as the runs wrote them, no hosts."""
     truth = metagenome.truth
     mges = tmp_path / "mges.txt"
     mges.write_text("".join(f"{name}\n" for name in truth.Name[truth.Kind == "mge"]))
     run_cli("mge", copied, "-a", run["assembly"], "-m", mges, "-o", tmp_path / "mge", "-T", tmp_path / "tmp", "--inplace")
     run_cli("host", copied, "-o", tmp_path / "host", "--inplace")
     run_cli("dump", copied, "-o", tmp_path / "dump")
-    kept = _lines(run["kept"] / "cluster_summary.txt")
+    mtd.dump(str(run["map"]), str(tmp_path / "plain"))
+    kept = _lines(tmp_path / "plain" / "cluster_summary.txt")
     dumped = _lines(tmp_path / "dump" / "cluster_summary.txt")
     assert [line.rsplit("\t", 2)[0] for line in dumped] == kept
     assert dumped[0].split("\t")[-2:] == ["n_mges", "mges"]
-    genomes = metacooler.MetaCooler(str(copied)).genomes.set_index("name")
+    hosts = mth.stored_hosts(str(copied), metacooler.MetaCooler(str(copied)))
+    pairs = pd.read_csv(tmp_path / "host" / "tables" / mth.HOSTS_FILE, sep="\t", **mtcl.EXACT_FLOATS)
+    pd.testing.assert_frame_equal(hosts.pairs, pairs)
+    hosted = hosts.mges_of()
     summary = pd.read_csv(tmp_path / "dump" / "cluster_summary.txt", sep="\t", dtype=str, keep_default_na=False, index_col=0)
-    assert summary["n_mges"].tolist() == [str(int(genomes.loc[name, "n_mges"])) for name in summary.index]
-    assert summary["mges"].tolist() == genomes.loc[summary.index, "mges"].tolist()
+    assert summary["n_mges"].tolist() == [str(len(hosted[name])) for name in summary.index]
+    assert summary["mges"].tolist() == [",".join(hosted[name]) for name in summary.index]
     assert summary["n_mges"].astype(int).sum() == len(metagenome.mges)
     clusters = pd.read_csv(tmp_path / "dump" / "clusters.txt", sep="\t", dtype=str, keep_default_na=False)
-    mge = clusters[clusters["round"] == "mge"]
-    assert len(mge) == len(metagenome.mges) and (mge["n_hosts"] == "1.0").all()
-    assert set(mge["hosts"]) <= set(summary.index) and mge["host_shares"].str.fullmatch(r"\d+\.\d\d").all()
-    other = clusters[clusters["round"] != "mge"]
-    assert (other[["n_hosts", "hosts", "host_shares"]] == "NA").all().all()
+    assert len(clusters[clusters["round"] == "mge"]) == len(metagenome.mges)
+    assert not {"n_hosts", "hosts", "host_shares"} & set(clusters.columns)
 
 
 def test_dump_of_an_entry_is_that_of_its_map(run, tmp_path, run_cli):
@@ -250,8 +320,11 @@ def test_dump_follows_clusters_edited_after_the_run(copied, run, tmp_path):
     """A map whose contigs were moved between clusters by hand (metacooler
     reassign) is dumped as its genomes are: the moved contig in its new
     cluster in contig_data_final.txt and binning.txt, every other column as
-    the run wrote it; the summary is the run's, the values that the genomes
-    table carried over."""
+    the run wrote it; the summary computes the values of the two clusters
+    whose contigs changed from their contigs as they are now (their length,
+    their number of contigs and their abundances move with the contig), and
+    keeps their recursive history; the other genomes are as the dump of the
+    map of the run writes them."""
     genomes = _genomes(metacooler.MetaCooler(str(copied)))
     binned = sorted(name for name, genome in genomes.items() if genome != "__unbinned__")
     moved = next(name for name in binned if list(genomes.values()).count(genomes[name]) > 1)
@@ -260,8 +333,22 @@ def test_dump_follows_clusters_edited_after_the_run(copied, run, tmp_path):
     assignment[moved] = other
     metacooler.reassign(str(copied), assignment, inplace=True)
     mtd.dump(str(copied), str(tmp_path / "out"))
+    mtd.dump(str(run["map"]), str(tmp_path / "plain"))
     kept = run["kept"]
-    assert (tmp_path / "out" / "cluster_summary.txt").read_bytes() == (kept / "cluster_summary.txt").read_bytes()
+    summary, plain = _summary(tmp_path / "out" / "cluster_summary.txt"), _summary(tmp_path / "plain" / "cluster_summary.txt")
+    changed = [genomes[moved], other]
+    assert (list(summary.index), list(summary.columns)) == (list(plain.index), list(plain.columns))
+    pd.testing.assert_frame_equal(summary.drop(index=changed), plain.drop(index=changed))
+    history = ["recursive", "step", "parent"]
+    pd.testing.assert_frame_equal(summary.loc[changed, history], plain.loc[changed, history])
+    size = int(_table(kept / "contig_data_final.txt").set_index("Name").loc[moved, "Size"])
+    difference = summary.loc[changed, ["Contigs", "Length"]].astype(float) - plain.loc[changed, ["Contigs", "Length"]].astype(
+        float
+    )
+    assert difference.values.tolist() == [[-1, -size], [1, size]]
+    for column in ["HiC_abundance", "SG_abundance"]:
+        shares = summary.loc[changed, column].astype(float), plain.loc[changed, column].astype(float)
+        assert (shares[0] != shares[1]).all() and abs(shares[0].sum() - shares[1].sum()) <= 2e-4, column
     assert _binning(tmp_path / "out" / "binning.txt") == assignment
     dumped = _table(tmp_path / "out" / "contig_data_final.txt").set_index("Name")
     expected = _table(kept / "contig_data_final.txt").set_index("Name")[list(dumped.columns)].loc[dumped.index]
@@ -273,26 +360,34 @@ def test_dump_follows_genomes_that_are_no_final_cluster(copied, run, tmp_path):
     """A cluster made by hand from contigs in no final cluster (the isolated
     contigs, in __unbinned__) is a genome that is no final cluster: the tables
     put its contigs in it, and the summary writes it after the final clusters,
-    without values (the genomes table has none for it). A final cluster whose
-    contigs all leave it is no genome, nor a row of the summary; a map without
-    genomes writes the header of the summary alone, and an empty binning.txt."""
+    with the values that the map computes of it but those of the recursive
+    partition, which did not make it (recursive, step and parent), the other
+    genomes as the dump of the map of the run writes them. A final cluster
+    whose contigs all leave it is no genome, nor a row of the summary; a map
+    without genomes writes the header of the summary alone, and an empty
+    binning.txt."""
     genomes = _genomes(metacooler.MetaCooler(str(copied)))
     assignment = {name: genome for name, genome in genomes.items() if genome != "__unbinned__"}
     made = {**assignment, **dict.fromkeys(ISOLATED, "my_bin")}
     metacooler.reassign(str(copied), made, inplace=True)
     mtd.dump(str(copied), str(tmp_path / "out"))
-    kept = _lines(run["kept"] / "cluster_summary.txt")
-    empty = "my_bin" + "\t" * (len(kept[0].split("\t")) - 1)
-    assert _lines(tmp_path / "out" / "cluster_summary.txt") == [*kept, empty]
+    mtd.dump(str(run["map"]), str(tmp_path / "plain"))
+    plain = _lines(tmp_path / "plain" / "cluster_summary.txt")
+    assert _lines(tmp_path / "out" / "cluster_summary.txt")[:-1] == plain
+    mine = _summary(tmp_path / "out" / "cluster_summary.txt").loc["my_bin"]
+    sizes = _table(run["kept"] / "contig_data_final.txt").set_index("Name").loc[ISOLATED, "Size"].astype(int)
+    assert (mine["Contigs"], mine["Length"]) == ("3.00", f"{sizes.sum():.2f}")
+    assert (mine[["recursive", "step", "parent"]] == "").all() and (mine[["GC-content", "N50", "HiC_abundance"]] != "").all()
     assert _binning(tmp_path / "out" / "binning.txt") == made
     gone = assignment[sorted(assignment)[0]]
     metacooler.reassign(str(copied), {name: "my_bin" for name, genome in assignment.items() if genome == gone}, inplace=True)
     mtd.dump(str(copied), str(tmp_path / "out"), force=True)
-    left = [line for line in kept if not line.startswith(f"{gone}\t")]
-    assert _lines(tmp_path / "out" / "cluster_summary.txt") == [*left, empty]
+    lines = _lines(tmp_path / "out" / "cluster_summary.txt")
+    assert lines[:-1] == [line for line in plain if not line.startswith(f"{gone}\t")]
+    assert lines[-1].startswith("my_bin\t") and lines[-1] != "\t".join(["my_bin", *mine])
     metacooler.reassign(str(copied), {name: "ND" for name in genomes}, inplace=True)
     mtd.dump(str(copied), str(tmp_path / "out"), force=True)
-    assert _lines(tmp_path / "out" / "cluster_summary.txt") == kept[:1]
+    assert _lines(tmp_path / "out" / "cluster_summary.txt") == plain[:1]
     assert _lines(tmp_path / "out" / "binning.txt") == []
 
 
@@ -300,10 +395,12 @@ def test_dump_follows_the_mge_genomes(copied, run, metagenome, tmp_path, run_cli
     """After metator mge --reassign, the tables follow the genomes of the map:
     each MGE contig in its MGE genome, in contig_data_final.txt (every other
     column as the run wrote it) and in binning.txt, which lists the final
-    clusters and the MGE genomes; the summary writes the final clusters, with
-    the values of the validation, then the MGE genomes, with theirs (GC, Hit,
-    BinningScore), and the column mge; the clustering rounds keep the history:
-    the final clusters of the run, and the MGE clusters."""
+    clusters and the MGE genomes; the summary writes the final clusters, then
+    the MGE genomes, each with the values that the map computes of it, as it
+    does of the clusters of the round mge, and no recursive history; the
+    final clusters that keep their contigs are as the dump of the map of the
+    run writes them; the clustering rounds keep the history: the final
+    clusters of the run, and the MGE clusters."""
     truth = metagenome.truth
     mges = tmp_path / "mges.txt"
     mge_contigs = list(truth.Name[truth.Kind == "mge"])
@@ -313,6 +410,7 @@ def test_dump_follows_the_mge_genomes(copied, run, metagenome, tmp_path, run_cli
     run_cli("mge", copied, "-a", run["assembly"], "-m", mges, "-o", tmp_path / "mge", "-T", tmp_path / "tmp", "--inplace",
             "--reassign")  # fmt: skip
     run_cli("dump", copied, "-o", tmp_path / "dump")
+    mtd.dump(str(run["map"]), str(tmp_path / "plain"))
     mc = metacooler.MetaCooler(str(copied))
     members = mc.cluster_members("mge")
     in_mge = dict(zip(members.contig.astype(str), members.cluster.astype(str), strict=True))
@@ -324,23 +422,25 @@ def test_dump_follows_the_mge_genomes(copied, run, metagenome, tmp_path, run_cli
     data = _table(kept / "contig_data_final.txt").set_index("Name")[list(dumped.columns)].loc[dumped.index]
     data["Final_cluster"] = ["ND" if expected[name] == "__unbinned__" else expected[name] for name in dumped.index]
     pd.testing.assert_frame_equal(dumped, data)
-    summary, written = _summary(tmp_path / "dump" / "cluster_summary.txt"), _summary(kept / "cluster_summary.txt")
-    clusters = mc.clusters
-    round_mge = clusters[(clusters["round"] == "mge").to_numpy()].set_index("name")
-    mags = [name for name in written.index if name in set(expected.values())]
+    summary, plain = _summary(tmp_path / "dump" / "cluster_summary.txt"), _summary(tmp_path / "plain" / "cluster_summary.txt")
+    rounds = _table(tmp_path / "dump" / "clusters.txt")
+    round_mge = rounds[rounds["round"] == "mge"].set_index("name")
+    mags = [name for name in plain.index if name in set(expected.values())]
     assert list(summary.index) == [*mags, *sorted(round_mge.index)]
-    assert list(summary.columns) == [*written.columns, "GC", "Hit", "BinningScore", "mge"]
-    pd.testing.assert_frame_equal(summary.loc[mags, list(written.columns)], written.loc[mags])
-    assert (summary.loc[mags, ["GC", "Hit", "BinningScore"]] == "").all().all() and (summary.loc[mags, "mge"] == "False").all()
+    assert list(summary.columns) == list(plain.columns)
+    unchanged = [name for name in mags if name not in {held[contig] for contig in mge_contigs}]
+    assert unchanged != mags
+    pd.testing.assert_frame_equal(summary.loc[unchanged], plain.loc[unchanged])
     genomes = summary.loc[sorted(round_mge.index)]
-    assert (genomes[list(written.columns)] == "").all().all() and (genomes["mge"] == "True").all()
-    for column, format in {"GC": "%.2f", "Hit": "%d", "BinningScore": "%.4f"}.items():
-        values = round_mge.loc[genomes.index, column]
-        assert list(genomes[column]) == ["" if pd.isna(value) else format % value for value in values], column
+    assert (genomes[["recursive", "step", "parent"]] == "").all().all()
+    computed = round_mge.loc[genomes.index]
+    assert list(genomes["Contigs"]) == [f"{int(n):.2f}" for n in computed["n_contigs"]]
+    assert list(genomes["Length"]) == [f"{int(n):.2f}" for n in computed["length"]]
+    assert list(genomes["GC-content"]) == [f"{float(gc):.2f}" for gc in computed["gc"]]
+    assert list(genomes["N50"]) == [f"{int(n):.2f}" for n in computed["n50"]]
     dumped_members = _lines(tmp_path / "dump" / "cluster_members.txt")
     assert sorted(line for line in dumped_members if not line.startswith("mge\t")) == sorted(_lines(kept / "cluster_members.txt"))
-    assert {line.split("\t")[0] for line in _lines(tmp_path / "dump" / "clusters.txt")[1:]} == {
-        "core", "overlapping", "recursive_1", "recursive_2", "final", "mge"}  # fmt: skip
+    assert set(rounds["round"]) == {"core", "overlapping", "recursive_1", "recursive_2", "final", "mge"}
 
 
 def test_dump_refuses_the_tables_of_an_earlier_dump(run, tmp_path, run_cli):
@@ -407,8 +507,8 @@ def test_dump_refuses_a_map_replaced_as_it_reads_its_contacts(copied, run, tmp_p
     metacooler.reassign(str(other), {name: f"bin_{i % 3}" for i, name in enumerate(names)}, inplace=True)
     map_contig_table = mtn.map_contig_table
 
-    def then_replaced(metacool, mc=None):
-        table = map_contig_table(metacool, mc)
+    def then_replaced(metacool, mc=None, contacts=None):
+        table = map_contig_table(metacool, mc, contacts)
         os.replace(other, copied)
         return table
 
@@ -435,104 +535,70 @@ def test_dump_refuses_a_map_that_changes_while_it_is_read(copied, tmp_path, monk
     assert not (tmp_path / "out").exists()
 
 
-def test_dump_refuses_a_summary_the_map_lacks(copied, tmp_path):
-    """The values of the summary come from the genomes table of the map: a column
-    that an edit dropped is named, and so is one whose format does not write
-    its values (a text written as a number)."""
-    metacooler.annotate(str(copied), drop=["genomes.Completeness"], inplace=True)
-    with pytest.raises(mtmc.MetacoolError, match=r"lacks the column\(s\) 'Completeness' of the summary"):
-        mtd.dump(str(copied), str(tmp_path / "out"))
-    validation = _validation(copied)
-    validation["summary_columns"].remove("Completeness")
-    validation["summary_formats"]["parent"] = "%.2f"
-    mtmc._store_metator_entries(str(copied), {"validation": validation})
-    with pytest.raises(mtmc.MetacoolError, match=r"The column parent of the genomes table of .* holds a value that"):
-        mtd.dump(str(copied), str(tmp_path / "out"))
-    assert not (tmp_path / "out").exists()
-
-
-def _validation(metacool):
-    """A copy of the validation entry of the metator metadata of a map."""
-    return json.loads(json.dumps(metacooler.MetaCooler(str(metacool)).metadata["metator"]["validation"]))
-
-
-def _without_rows_and_formats(validation):
-    del validation["summary_rows"], validation["summary_formats"]
-
-
-def _rows_as_text(validation):
-    validation["summary_rows"] = " ".join(validation["summary_rows"])
-
-
-def _columns_as_text(validation):
-    validation["summary_columns"] = " ".join(validation["summary_columns"])
-
-
-def _unknown_format(validation):
-    validation["summary_formats"]["step"] = "%5.1f"
-
-
-@pytest.mark.parametrize(
-    "edit, message",
-    [
-        (
-            _without_rows_and_formats,
-            r"lacks summary_rows, summary_formats, which record how the summary of its clusters \(cluster_summary.txt\) "
-            "is written: a development build of metaTOR 2.0 validated the map",
-        ),
-        (_rows_as_text, "summary_rows, which must be the names of the clusters"),
-        (_columns_as_text, "summary_columns, which must be the names of the columns"),
-        (_unknown_format, "summary_formats, which must give each column one of the formats %.2f, %.4f, %d, %s"),
-    ],
-)
-def test_dump_refuses_a_summary_that_the_validation_did_not_record(copied, tmp_path, edit, message):
-    """The map records how the validation wrote the summary of its clusters: a map
-    that a development build validated, which does not, is refused, and so is
-    one that does not record it as metator validation does."""
-    validation = _validation(copied)
-    edit(validation)
-    mtmc._store_metator_entries(str(copied), {"validation": validation})
-    with pytest.raises(mtmc.MetacoolError, match=message):
-        mtd.dump(str(copied), str(tmp_path / "out"))
-    assert not (tmp_path / "out").exists()
-
-
-def test_cluster_summary_is_the_summary_of_the_run(run):
-    """The fields of the summary, written, are the run's cluster_summary.txt: its
-    rows and columns in its order, each value in the format of its column,
-    though the map stores the step as decimals next to the missing value of
-    __unbinned__."""
+def test_genome_summary_is_in_the_order_of_the_run(run):
+    """The rows of the summary of the genomes are the final clusters in the order
+    of the round final, that of the summary of the run, which is not that of
+    their names; its columns those of SUMMARY_COLUMNS, each with its format,
+    for a map with the depth of its contigs."""
     mc = metacooler.MetaCooler(str(run["map"]))
-    layout = mtd.summary_layout(str(run["map"]), mc.metadata["metator"]["validation"])
-    summary = mtd.cluster_summary(str(run["map"]), mc, layout)
-    assert summary.to_csv(sep="\t") == (run["kept"] / "cluster_summary.txt").read_text()
-    assert list(summary.index) == layout.rows != sorted(layout.rows)
+    values, layout = mtd.genome_summary(mc, mtn.stored_network(mc.uri, mc).table)
+    written = _summary(run["kept"] / "cluster_summary.txt")
+    assert layout.rows == list(written.index) == list(values.index) != sorted(layout.rows)
+    assert layout.columns == list(mtd.SUMMARY_COLUMNS) == list(values.columns)
+    assert layout.formats == mtd.SUMMARY_COLUMNS
 
 
-def test_cluster_summary_writes_each_value_in_its_format():
-    """Each value in the format of its column, from the genomes table, in the
-    order of the rows of the summary: a missing value (NaN, None, an empty
-    text) is an empty field, a whole number stored as decimals is written
-    whole, a number written with decimals keeps them."""
+def test_the_history_of_a_round_final_without_its_steps(run):
+    """A round final without the column recursion_step (that of a development
+    build of metaTOR 2.0): the step of each final cluster is that of the round
+    that it comes from (its parent_round: recursive_<k>, or overlapping for
+    step 0), the step that the column gives."""
+    mc = metacooler.MetaCooler(str(run["map"]))
 
     class Map:
-        genomes = pd.DataFrame(
-            {
-                "name": ["b", "a", "__unbinned__"],
-                "x": [1.005, np.nan, np.nan],
-                "n": [3.0, 2.0, np.nan],
-                "t": pd.Series(["yes", "", None], dtype=object),
-                "ab": [0.12345, 1.0, np.nan],
-            }
-        )
+        clusters = mc.clusters.drop(columns=[mtcl.RECURSION_STEP])
 
+    history = mtd.final_history(mc)
+    assert {step for step, _ in history.values()} >= {0, 1}
+    assert mtd.final_history(Map()) == history
+
+
+def test_cluster_summary_writes_each_value_in_its_format(monkeypatch):
+    """Each value in the format of its column, in the order of the rows of the
+    summary: a missing value (NaN, None) is an empty field, a whole number
+    given as decimals is written whole, a number written with decimals keeps
+    them."""
+
+    class Map:
+        # No link set: no hosts.
+        link_sets = ()
+
+    values = pd.DataFrame(
+        {
+            "x": [np.nan, 1.005],
+            "n": [2.0, 3.0],
+            "t": [None, "yes"],
+            "ab": [1.0, 0.12345],
+        },
+        index=pd.Index(["a", "b"], dtype=object),
+    )
     layout = mio.SummaryLayout(["a", "b"], ["x", "n", "t", "ab"], {"x": "%.2f", "n": "%d", "t": "%s", "ab": "%.4f"})
-    summary = mtd.cluster_summary("map", Map(), layout)
+    monkeypatch.setattr(mtd, "genome_summary", lambda mc, table: (values, layout))
+    summary = mtd.cluster_summary("map", Map(), None)
     assert summary.to_csv(sep="\t") == "\tx\tn\tt\tab\na\t\t2\t\t1.0000\nb\t1.00\t3\tyes\t0.1235\n"
     # The hosts of the MGE clusters that metator host stored, after the
-    # columns of the summary: whole numbers stored as decimals, and text.
-    Map.genomes = Map.genomes.assign(mges=pd.Series(["", "MGE_1,MGE_2", ""], dtype=object), n_mges=[0.0, 2.0, np.nan])
-    summary = mtd.cluster_summary("map", Map(), layout)
+    # columns of the summary: the MGE clusters that each MAG hosts (none for
+    # b, which is in contact with one).
+    pairs = pd.DataFrame(
+        [
+            ("MGE_1", "a", 9.0, 5, 90.0, 90.0, True),
+            ("MGE_1", "b", 1.0, 1, 10.0, 10.0, False),
+            ("MGE_2", "a", 5.0, 5, 100.0, 50.0, True),
+        ],
+        columns=mth.PAIRS_COLUMNS,
+    )
+    monkeypatch.setattr(mth, "stored_hosts", lambda metacool, mc: mth.Hosts(pairs, ["MGE_1", "MGE_2"], ["b", "a"]))
+    summary = mtd.cluster_summary("map", Map(), None)
     assert (
         summary.to_csv(sep="\t")
         == "\tx\tn\tt\tab\tn_mges\tmges\na\t\t2\t\t1.0000\t2\tMGE_1,MGE_2\nb\t1.00\t3\tyes\t0.1235\t0\t\n"

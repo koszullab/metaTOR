@@ -280,9 +280,9 @@ ABUNDANCE_COLUMNS = ("HiC_abundance", "SG_abundance")
 
 
 class SummaryLayout(NamedTuple):
-    """How write_bin_summary wrote the summary of the final clusters
-    (cluster_summary.txt), which the map of the clusters records with its
-    values (see metator.cli.validation_entry), to write it again: a header
+    """How the summary of the final clusters (cluster_summary.txt) is written, as
+    write_bin_summary writes it in the temporary directory of a validation,
+    and metator dump from the map (see metator.dump.genome_summary): a header
     line, an empty field then the columns, then a line per row, its name then a
     field per column, tab-separated.
 
@@ -317,9 +317,10 @@ def _summary_format(column, values):
 
 
 #: The summary of the final clusters at full precision, which the validation
-#: writes beside cluster_summary.txt (whose floats have 2 decimals), and which
-#: the map of the clusters stores: the quality classes of the clusters (see
-#: metator.validation.bin_quality) are those of the values of miComplete.
+#: writes beside cluster_summary.txt (whose floats have 2 decimals), in its
+#: temporary directory: the values of miComplete, from which the validation
+#: draws its plots and logs the quality classes of the clusters (see
+#: metator.validation.bin_quality).
 SUMMARY_FULL_FILE = "cluster_summary_full.txt"
 
 
@@ -340,9 +341,7 @@ def write_bin_summary(bin_summary, bin_summary_file, full_file=None):
     Returns
     -------
     SummaryLayout
-        How the summary is written: its rows, its columns and their format,
-        which the map of the clusters records (see
-        metator.cli.validation_entry)."""
+        How the summary is written: its rows, its columns and their format."""
 
     # Transform dictionnary to pandas DataFrame.
     bin_summary = pd.DataFrame.from_dict(bin_summary, orient="index")

@@ -197,10 +197,10 @@ def clusters_map(metagenome, metagenome_files, tmp_path_factory):
     from its pairs, one bin per contig, as metator validation writes it: one
     genome per genome of the community, its final clusters, the MGE contigs in
     none; the contact statistics of its reads (the QC block, from the pairs, at
-    1001 bp); the network that metator network stores (GC_content, Hit, the
-    weights of empirical_hit); and the clustering rounds of the run,
-    overlapping and final (with columns of text, decimals, whole numbers and
-    booleans)."""
+    1001 bp); the network that metator network stores (the gc, depth and
+    n_restriction_sites columns, the weights of empirical_hit); and the
+    clustering rounds of the run, overlapping and final (with columns of text,
+    decimals, whole numbers and booleans)."""
     return _clusters_map(metagenome, metagenome_files, tmp_path_factory.mktemp("clusters_map"))
 
 
@@ -237,8 +237,12 @@ def hosted_run(hosted_map, metagenome_inputs, tmp_path):
 
 
 def test_mge_binning(metagenome, clusters_map):
-    """The two contigs of the phage form one MGE cluster, the plasmid another."""
+    """The two contigs of the phage form one MGE cluster, the plasmid another;
+    each with its length, its GC content (the mean of its contigs, by their
+    length) and its hits (counted on the contacts of the map)."""
     import metacooler
+
+    import metator.network as mtn
 
     metacool, _ = clusters_map
     summary, bins = mtm.mge_binning(str(metacool), _mge_contigs(metagenome))
@@ -246,14 +250,15 @@ def test_mge_binning(metagenome, clusters_map):
     assert found == {frozenset(c.name for c in mge.contigs) for mge in metagenome.mges}
     assert list(summary.BinName) == [f"MetaTOR_MGE_{key:05d}" for key in bins]
     contigs = metacooler.MetaCooler(str(metacool)).contigs.set_index("name")
+    hits = pd.Series(mtn.contig_hits(mtn.contig_contacts(str(metacool)), len(contigs)), index=contigs.index)
     assert list(summary.columns) == ["BinName", "BinLength", "GC", "Hit", "BinningScore", "ContigsNumber", "Contigs"]
     for row in summary.to_dict("records"):
         members = str(row["Contigs"]).split(",")
         expected = [str(c) for c in bins[int(str(row["BinName"])[-5:])]["Contigs"]]
         assert members == sorted(members, key=lambda name: (-contigs.loc[name, "length"], name)) == expected
         assert row["BinLength"] == contigs.loc[members, "length"].sum() and row["ContigsNumber"] == len(members)
-        assert row["Hit"] == contigs.loc[members, "Hit"].sum()
-        weighted = (contigs.loc[members, "GC_content"] * contigs.loc[members, "length"]).sum()
+        assert row["Hit"] == hits[members].sum()
+        weighted = (contigs.loc[members, "gc"] * contigs.loc[members, "length"]).sum()
         assert row["GC"] == pytest.approx(weighted / row["BinLength"])
     assert summary.BinningScore.notna().sum() == 1  # only the phage was associated
     assert summary.BinningScore.max() > 0.8
@@ -388,7 +393,7 @@ def test_mge_on_a_map_without_clusters(metagenome, metagenome_files, metagenome_
     _check_mge_round(mc, summary)
     # genome is metacooler's, computed from the genomes of the map.
     assert list(mc.clusters.columns) == ["round", "name", "parent_round", "parent", "n_contigs", "length", "genome",
-                                         "GC", "Hit", "BinningScore"]  # fmt: skip
+                                         "binning_score"]  # fmt: skip
     assert _outside_clusters(metacool, "mge") == before
 
 
@@ -462,14 +467,26 @@ def _check_mge_round(mc, summary, name="mge"):
     one cluster per row, in its order, named BinName, without a parent, whose
     length and number of contigs are BinLength and ContigsNumber, whose contigs
     are Contigs (in the order of the map, as metacooler stores the members of a
-    cluster), with its other columns: GC, Hit and BinningScore (no host column:
-    mge finds no host)."""
+    cluster), with its score (binning_score: BinningScore); its GC content and
+    its hits, which the map computes from its contigs as metator dump writes
+    them, are those of the summary (GC, Hit), which the round does not store
+    (no host column either: mge finds no host)."""
+    import metator.clusters as mtcl
+    import metator.dump as mtd
+    import metator.metacool as mtmc
+    import metator.network as mtn
+
     stored = _round(mc, name)
     assert list(stored["name"]) == list(summary["BinName"]) and stored["parent"].isna().all()
     assert list(stored["length"]) == list(summary["BinLength"]) and list(stored["n_contigs"]) == list(summary["ContigsNumber"])
-    for column in ["GC", "Hit", "BinningScore"]:
-        np.testing.assert_array_equal(stored[column].to_numpy(float), summary[column].to_numpy(float))
-    assert not {"MetagenomicBin", "AssociationScore", "AssociatedBins"} & set(stored.dropna(axis=1, how="all").columns)
+    np.testing.assert_array_equal(stored[mtcl.BINNING_SCORE].to_numpy(float), summary["BinningScore"].to_numpy(float))
+    held = set(stored.dropna(axis=1, how="all").columns)
+    assert not {"GC", "Hit", "BinningScore", "MetagenomicBin", "AssociationScore", "AssociatedBins"} & held
+    clusters, members = mtmc.map_rounds(mc)
+    computed = mtd.cluster_values(mc, mtn.stored_network(mc.uri, mc).table, clusters, members)
+    computed = computed[(computed["round"] == name).to_numpy()]
+    np.testing.assert_allclose(computed["gc"].to_numpy(float), summary["GC"].to_numpy(float), rtol=1e-12)
+    assert computed["hits"].tolist() == summary["Hit"].astype(int).tolist()
     members = mc.cluster_members(name)
     found = {cluster: list(contigs) for cluster, contigs in members.groupby("cluster", sort=False)["contig"]}
     position = {contig: i for i, contig in enumerate(mc.contigs["name"])}
@@ -598,7 +615,7 @@ def test_mge_stores_its_clusters_in_the_map(output, mge_run, tmp_path, monkeypat
     assert entry["command"] == f"metator mge {' '.join([str(source), *args, *map(str, options)])}"
     assert entry["parameters"]["map"] == str(source) and entry["parameters"]["threshold_bin"] == 0.8
     run = mc.metadata["metator"]["mge"]
-    read = {"contigs": ["GC_content", "Hit", "qc_intra_contig_long"], "metadata": ["qc"]}
+    read = {"contigs": ["gc", "qc_intra_contig_long"], "metadata": ["qc"]}
     assert run == {key: entry[key] for key in ["version", "command", "parameters"]} | {"read": read} and entry["read"] == read
     _check_binning_rounds(held, mc)
     assert _outside_clusters(written, "mge") == before
@@ -844,7 +861,7 @@ def _cannot_cluster(metacool, case):
     elif case == "contact statistics at 10 kb":
         _edit_metadata(metacool, lambda metadata: metadata["qc"].update(distance_threshold=10_000))
     elif case == "a map without the network":
-        metacooler.annotate(str(metacool), drop=["contigs.Hit"], inplace=True)
+        metacooler.annotate(str(metacool), drop=["contigs.gc"], inplace=True)
 
 
 # How to make a map that mge reads, as its refusals say.
@@ -919,7 +936,7 @@ MGE_MAP_ERRORS = {
     ),
     "a map without the network": (
         ["{map}"],
-        "{map} lacks the Hit column(s) of its contigs table that metator network stores: run metator network on the "
+        "{map} lacks the gc column(s) of its contigs table that metator network stores: run metator network on the "
         "map first (or pipeline), or give the map that such a run wrote in its output directory (network, pipeline "
         "or validation).",
     ),
@@ -1054,7 +1071,7 @@ def _final_clusters(metagenome):
     in none, no summary and no round."""
     import metator.metacool as mtmc
 
-    return mtmc.FinalClusters({str(metagenome.truth.Name.iloc[0]): "metator_00001_00000"}, None, None, {})
+    return mtmc.FinalClusters({str(metagenome.truth.Name.iloc[0]): "metator_00001_00000"}, None, {})
 
 
 @pytest.mark.parametrize("with_mge", [True, False], ids=["with the round mge", "without"])
@@ -1149,10 +1166,12 @@ def _assignment(mc):
 def _values(mc):
     """The values of the genomes of the map mc, indexed by their names: its
     genomes table without the columns that metacooler computes (their
-    length, contigs, bins and contacts)."""
+    length, contigs, bins, the fingerprint of their contigs, and their
+    contacts)."""
+    from metacooler.schema import reserved_columns
+
     genomes = mc.genomes.set_index(mc.genomes["name"].astype(str).rename(None))
-    computed = [column for column in genomes.columns if column in ("name", "length", "n_contigs", "n_bins")]
-    return genomes.drop(columns=computed + [column for column in genomes.columns if column.startswith("qc_")])
+    return genomes.drop(columns=[column for column in genomes.columns if column in reserved_columns("genomes")])
 
 
 def _with_mge_genomes(assignment, summary):
@@ -1165,13 +1184,14 @@ def _with_mge_genomes(assignment, summary):
 
 def test_mge_reassign_makes_genomes_of_the_mge_clusters(hosted_run, run_cli, logged):
     """--reassign makes each MGE cluster a genome of the map, named after it,
-    with its GC content, hits and clustering score: its contigs leave the
-    genomes that held them, the final cluster of the host of the phage, which
-    keeps its other contigs and its values, and that of the plasmid, which is
-    no genome then. The column mge says which genomes are MGE genomes (True;
-    False for the others, none for __unbinned__). The clustering rounds, the
-    contigs table and the network are kept, and the map is valid; the log says
-    which genomes lost contigs."""
+    without values (the map computes them from its contigs): its contigs leave
+    the genomes that held them, the final cluster of the host of the phage,
+    which keeps its other contigs, its values gone with its contigs, as
+    metacooler reassign blanks the results of a genome whose contigs change,
+    and that of the plasmid, which is no genome then. The other genomes keep
+    their values. The MGE genomes are those of the round mge. The clustering
+    rounds, the contigs table and the network are kept, and the map is valid;
+    the log says which genomes lost contigs."""
     import metacooler
 
     import metator.metacool as mtmc
@@ -1189,18 +1209,13 @@ def test_mge_reassign_makes_genomes_of_the_mge_clusters(hosted_run, run_cli, log
     assert _assignment(mc) == _with_mge_genomes(held, summary)
     after = _values(mc)
     plasmid = held[summary.Contigs[summary.ContigsNumber == 1].iloc[0]]
+    host = held[summary.Contigs[summary.ContigsNumber == 2].iloc[0].split(",")[0]]
     kept = [genome for genome in values.index if genome != plasmid]
     assert list(after.index) == sorted([*kept, *summary.BinName], key=lambda name: (name != "__unbinned__", name))
-    pd.testing.assert_frame_equal(after.loc[kept, list(values.columns)], values.loc[kept])
-    assert list(after.loc[kept, "mge"]) == ["" if genome == "__unbinned__" else "False" for genome in kept]
-    assert (after.loc[list(summary.BinName), "mge"] == "True").all()
-    for column in ["GC", "Hit", "BinningScore"]:
-        # From a genomes table of text, which metacooler reads with pandas: to
-        # the bit with pandas 3, to about one part in 10^13 with pandas 2.
-        mges = after.loc[list(summary.BinName), column].to_numpy(float)
-        np.testing.assert_allclose(mges, summary[column].to_numpy(float), rtol=1e-12, atol=0)
-        assert after.loc[kept, column].isna().all()
-    missing = after.loc[list(summary.BinName), list(values.columns)].map(lambda value: value == "" or pd.isna(value))
+    assert list(after.columns) == list(values.columns)
+    unchanged = [genome for genome in kept if genome != host]
+    pd.testing.assert_frame_equal(after.loc[unchanged], values.loc[unchanged])
+    missing = after.loc[[host, *summary.BinName]].map(lambda value: value == "" or pd.isna(value))
     assert missing.all().all()
     _check_mge_round(mc, summary)
     # The clusters of the rounds are kept, but the genome of each, which
@@ -1208,7 +1223,6 @@ def test_mge_reassign_makes_genomes_of_the_mge_clusters(hosted_run, run_cli, log
     # are no genome any more, and the MGE genome of the plasmid for its own.
     _check_binning_rounds(rounds, mc, without=["genome"])
     binning = _binning_rounds(mc)[1].set_index("name")["genome"]
-    host = held[summary.Contigs[summary.ContigsNumber == 2].iloc[0].split(",")[0]]
     plasmid_genome = summary.BinName[summary.ContigsNumber == 1].iloc[0]
     expected = {name: None if name == host else plasmid_genome if name == plasmid else name for name in binning.index}
     assert {name: None if pd.isna(genome) else genome for name, genome in binning.items()} == expected
@@ -1222,10 +1236,9 @@ def test_mge_reassign_makes_genomes_of_the_mge_clusters(hosted_run, run_cli, log
     assert mtn.stored_network(str(metacool)).digest == network
     assert ("INFO", "The 2 MGE clusters of the run are genomes of the map, of 3 contig(s): 3 of them leave 2 "
             "genome(s), 0 were in none.") in logged()  # fmt: skip
-    assert ("INFO", f"1 genome(s) lose contigs to MGE genomes, and keep the values of their validation, which describe "
-            f"them with those contigs: {host} (2).") in logged()  # fmt: skip
+    assert ("INFO", f"1 genome(s) lose contigs to MGE genomes: {host} (2).") in logged()
     assert ("WARNING", f"1 genome(s) of the map are no genome any more, as all their contigs are in MGE genomes: "
-            f"'{plasmid}'. Their values leave the genomes table with them.") in logged()  # fmt: skip
+            f"'{plasmid}'.") in logged()  # fmt: skip
     assert mtmc.mge_genomes(mc) == list(summary.BinName)
 
 
@@ -1234,9 +1247,9 @@ def test_mge_reruns_replace_or_undo_the_mge_genomes(hosted_run, tmp_path, run_cl
     with its own (here each MGE contig a cluster of its own), and does not add
     them; --random leaves them as they are; a run without --reassign undoes
     them: their contigs go back to their final clusters, the host of the phage
-    with its values, the cluster of the plasmid without the values that it
-    lost with its contig, with a warning, and the columns of the MGE genomes
-    are gone."""
+    and the cluster of the plasmid without the values that they lost with
+    their contigs (metacooler reassign blanks the results of a genome whose
+    contigs change), the other genomes with theirs."""
     import metacooler
 
     import metator.metacool as mtmc
@@ -1246,14 +1259,16 @@ def test_mge_reruns_replace_or_undo_the_mge_genomes(hosted_run, tmp_path, run_cl
     held, values = _assignment(before), _values(before)
     first = _expected_summary(metacool, args)
     plasmid = held[first.Contigs[first.ContigsNumber == 1].iloc[0]]
+    host = held[first.Contigs[first.ContigsNumber == 2].iloc[0].split(",")[0]]
     run_cli("mge", metacool, *args, "--reassign", "--inplace")
     second = mtm.mge_binning(str(metacool), mio.import_mges_contigs(args[3]), threshold_bin=100)[0]
     run_cli("mge", metacool, *args, "-s", "100", "--reassign", "--inplace", "-o", tmp_path / "again")
     mc = metacooler.MetaCooler(str(metacool))
     assert len(second) == 3 and _assignment(mc) == _with_mge_genomes(held, second)
     assert sorted(mtmc.mge_genomes(mc)) == sorted(second.BinName)
-    kept = [genome for genome in values.index if genome in set(_assignment(mc).values())]
+    kept = [genome for genome in values.index if genome in set(_assignment(mc).values()) and genome != host]
     pd.testing.assert_frame_equal(_values(mc).loc[kept, list(values.columns)], values.loc[kept])
+    assert _values(mc).loc[host].map(lambda value: value == "" or pd.isna(value)).all()
     reassigned, genomes = _assignment(mc), _values(mc)
     np.random.seed(7)
     run_cli("mge", metacool, *args, "--random", "--inplace", "-o", tmp_path / "random")
@@ -1265,19 +1280,16 @@ def test_mge_reruns_replace_or_undo_the_mge_genomes(hosted_run, tmp_path, run_cl
     assert _assignment(mc) == held and not mtmc.mge_genomes(mc)
     after = _values(mc)
     assert list(after.columns) == list(values.columns)
-    pd.testing.assert_frame_equal(after.drop(index=plasmid), values.drop(index=plasmid))
-    assert after.loc[plasmid].map(lambda value: value == "" or pd.isna(value)).all()
+    pd.testing.assert_frame_equal(after.drop(index=[plasmid, host]), values.drop(index=[plasmid, host]))
+    assert after.loc[[plasmid, host]].map(lambda value: value == "" or pd.isna(value)).all().all()
     assert ("INFO", "The 3 MGE genome(s) of the map are undone (" + ", ".join(f"'{name}'" for name in sorted(second.BinName))
             + "): of their 3 contig(s), 3 go back to their final cluster, and 0 to none.") in logged()  # fmt: skip
-    assert ("WARNING", f"1 final cluster(s) are genomes of the map again, without values: '{plasmid}'. Their values left "
-            "the genomes table with their last contigs, which an MGE genome took: run metator validation again to "
-            "measure them.") in logged()  # fmt: skip
 
 
 def test_mge_undoes_the_mge_genomes_made_by_hand(hosted_run, tmp_path, run_cli):
     """Genomes named after the clusters of the round mge of the map, as
     metacooler reassign --round mge makes them, are MGE genomes too: the next
-    run of mge undoes them, though the column mge does not say so."""
+    run of mge undoes them."""
     import metacooler
 
     metacool, args = hosted_run
@@ -1288,6 +1300,39 @@ def test_mge_undoes_the_mge_genomes_made_by_hand(hosted_run, tmp_path, run_cli):
     assert _assignment(metacooler.MetaCooler(str(metacool))) == _with_mge_genomes(held, summary)
     run_cli("mge", metacool, *args, "--inplace", "-o", tmp_path / "again")
     assert _assignment(metacooler.MetaCooler(str(metacool))) == held
+
+
+def test_mge_reassign_again_keeps_the_scaffolds(hosted_run, run_cli, logged):
+    """Scaffolds found on the genomes that mge --reassign made are of the
+    binning that the same run makes again: the run keeps them, as metacooler
+    keeps those of each genome whose contigs stay together, without a word of
+    metacooler about them."""
+    import metacooler
+
+    import metator.metacool as mtmc
+
+    metacool, args = hosted_run
+    run_cli("mge", metacool, *args, "--reassign", "--inplace")
+    mc = metacooler.MetaCooler(str(metacool))
+    held = _assignment(mc)
+    genomes = [name for name in mc.genomes["name"].astype(str) if name != mtmc.UNBINNED_GENOME]
+    lengths = dict(zip(mc.contigs["name"].astype(str), mc.contigs["length"], strict=True))
+    names = [name for name, genome in held.items() if genome == genomes[0]]
+    pieces = pd.DataFrame(
+        [(f"{genomes[0]}_scaffold_{rank}", name, 0, int(lengths[name]), 1, 0) for rank, name in enumerate(names, 1)],
+        columns=["scaffold", "contig", "start", "end", "orientation", "gap"],
+    )
+    table = pd.DataFrame([(genome, "scaffolded", "") for genome in genomes], columns=["genome", "status", "reason"])
+    scaffolds = mtmc.Scaffolds(pieces, [], table, {"version": "test"})
+    mtmc.write_map(str(metacool), str(metacool), scaffolds=scaffolds, force=True)
+    stored = metacooler.MetaCooler(str(metacool)).scaffolds
+    assert stored is not None and len(stored.pieces) == len(names)
+    run_cli("mge", metacool, *args, "--reassign", "--inplace", "-F")
+    after = metacooler.MetaCooler(str(metacool))
+    assert _assignment(after) == held and after.scaffolds is not None
+    pd.testing.assert_frame_equal(after.scaffolds.pieces, stored.pieces)
+    pd.testing.assert_frame_equal(after.scaffolds.genomes, stored.genomes)
+    assert not [message for level, message in logged() if level == "WARNING" and "scaffold" in message]
 
 
 def test_mge_refuses_reassign_with_random(mge_run, tmp_path, run_cli):
@@ -1326,6 +1371,45 @@ def test_mge_reassign_refuses_an_mge_cluster_named_after_a_genome(mge_run, run_c
     with pytest.raises(mtmc.MetacoolError, match=named):
         run_cli("mge", metacool, *args, "--reassign", "--inplace")
     assert metacool.read_bytes() == before
+
+
+def test_the_mge_genomes_that_a_development_build_flagged():
+    """The MGE genomes of a map that a development build of metaTOR 2.0 wrote:
+    those that the column mge of its genomes table says are (True, as text or
+    not), with or without the round mge that they were made of."""
+    import metator.metacool as mtmc
+
+    class Map:
+        genomes = pd.DataFrame(
+            {"name": ["__unbinned__", "MetaTOR_1", "MetaTOR_MGE_2", "MetaTOR_MGE_1"], "mge": ["", "False", "True", True]}
+        )
+        cluster_rounds = ({"name": "overlapping"}, {"name": "final"})
+
+    assert mtmc.mge_genomes(Map()) == ["MetaTOR_MGE_2", "MetaTOR_MGE_1"]
+
+
+def test_mge_drops_the_column_mge_of_a_development_build(mge_run, tmp_path, run_cli):
+    """The column mge that a development build of metaTOR 2.0 stored in the
+    genomes table (True for an MGE genome) goes as the next run of mge writes
+    the genomes, here as it undoes the MGE genomes."""
+    import metacooler
+
+    import metator.metacool as mtmc
+
+    metacool, args = mge_run
+    held = _assignment(metacooler.MetaCooler(str(metacool)))
+    run_cli("mge", metacool, *args, "--reassign", "--inplace")
+    mc = metacooler.MetaCooler(str(metacool))
+    mges = mtmc.mge_genomes(mc)
+    table = tmp_path / "flags.txt"
+    names = [name for name in mc.genomes["name"].astype(str) if name != mtmc.UNBINNED_GENOME]
+    table.write_text("genome_name\tmge\n" + "".join(f"{name}\t{name in mges}\n" for name in names))
+    metacooler.annotate(str(metacool), genomes_table=str(table), inplace=True)
+    flagged = metacooler.MetaCooler(str(metacool))
+    assert mtmc.MGE_GENOME_COLUMN in flagged.genomes.columns and mtmc.mge_genomes(flagged) == mges
+    run_cli("mge", metacool, *args, "--inplace", "-o", tmp_path / "undone")
+    mc = metacooler.MetaCooler(str(metacool))
+    assert _assignment(mc) == held and mtmc.MGE_GENOME_COLUMN not in mc.genomes.columns
 
 
 def test_mge_undoes_the_mge_genomes_of_a_map_without_values(mge_run, tmp_path, run_cli):

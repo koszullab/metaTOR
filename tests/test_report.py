@@ -1,7 +1,9 @@
 """The report of a run (metator.report, metator report): what the map of its
 clusters holds, digested, as <name>.report.txt, .report_mqc.yaml and .report.html, on a
-pipeline --mges run of the mock community (stub miComplete)."""
+pipeline --mges run of the mock community (stub miComplete, and stub marker
+genes)."""
 
+import dataclasses
 import json
 import os
 import random
@@ -16,24 +18,54 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+import metator.cli as mtcli
 import metator.dump as mtd
+import metator.markers as mtmk
 import metator.metacool as mtmc
 import metator.network as mtn
 import metator.outputs as mto
 import metator.report as mtr
+import metator.validation as mtv
 from metator._report import format_value, json_ready
 from metator.cli import cli
 from tests import synthetic
-from tests.hdf5 import edit_metator_entry
 from tests.logs import logs
 from tests.maps import contig_map
 
 
+def _with_markers(metagenome):
+    """metator.cli.find_markers, but the marker genes of the random sequences of
+    the mock community (none) with those of two final clusters, on contigs of
+    no MGE, which the step mge leaves where they are: every marker of Bact105
+    once on the first (an HQ MAG), and on the second those of the first
+    markers of Bact105 that weigh 0.8 together (an MQ MAG)."""
+    find_markers = mtcli.find_markers
+    mges = set(metagenome.truth.Name[metagenome.truth.Kind == "mge"])
+
+    def found(metacool, mc, sequences, threads, *args):
+        markers = find_markers(metacool, mc, sequences, threads, *args)
+        names, genomes = mtmc.map_assignment(mc)
+        clusters = [genome for genome in dict.fromkeys(genomes) if genome != mtmc.UNBINNED_GENOME]
+        bacteria = mtmk.marker_set("Bact105")
+        weights = np.cumsum(bacteria.weights)
+        sets = {clusters[0]: bacteria.markers, clusters[1]: bacteria.markers[: int(np.searchsorted(weights, 0.8)) + 1]}
+        rows = []
+        for cluster, markers_of in sets.items():
+            contigs = [name for name, genome in zip(names, genomes, strict=True) if genome == cluster and name not in mges]
+            rows += [(contigs[k % len(contigs)], "Bact105", marker, 1) for k, marker in enumerate(markers_of)]
+        position = {name: k for k, name in enumerate(names.tolist())}
+        rows.sort(key=lambda row: (position[row[0]], row[2]))
+        hits = pd.DataFrame(rows, columns=["contig", "set", "marker", "count"])
+        return dataclasses.replace(markers, hits=pd.concat([markers.hits, hits], ignore_index=True))
+
+    return found
+
+
 @pytest.fixture(scope="module")
 def run(metagenome, metagenome_files, tmp_path_factory):
-    """A pipeline --mges run on the mock community, with a stub miComplete that
-    gives a cluster a weighted completeness of 0.8951 (an MQ MAG, 0.90 once
-    rounded): its output directory, its map and its log. Read only."""
+    """A pipeline --mges run on the mock community, with a stub miComplete, and
+    the marker genes of an HQ and an MQ MAG (see _with_markers): its output
+    directory, its map and its log. Read only."""
     directory = tmp_path_factory.mktemp("report")
 
     def micomplete(fasta_dir, outfile, threads):
@@ -54,6 +86,7 @@ def run(metagenome, metagenome_files, tmp_path_factory):
             "-s", "20000", "-i", "10", "-j", "5", "--mges", str(mges), "--seed", "3"]  # fmt: skip
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr("metator.validation.micomplete_quality", micomplete)
+        monkeypatch.setattr(mtcli, "find_markers", _with_markers(metagenome))
         monkeypatch.setattr(sys, "argv", ["metator", *args])
         random.seed(0)
         result = CliRunner().invoke(cli, args, catch_exceptions=False)
@@ -73,11 +106,12 @@ def _read(run):
 
 def test_the_report_is_the_run(run):
     """The numbers of the report are those of the run: its contigs, its rounds,
-    its final clusters by quality class, as its log counts them (from the
-    values of miComplete: the cluster of 0.8951 is an MQ MAG), its MAGs, its
-    MGE clusters and their hosts, as host counted them."""
-    mc, layout, stored = _read(run)
-    report = mtr.collect(str(run["map"]), mc, layout, stored)
+    its final clusters by quality class, from the quality that metacooler
+    computes of each from the marker genes of its contigs, which the
+    validation found in them (an HQ and an MQ MAG), its MAGs, its MGE clusters
+    and their hosts, as host counted them."""
+    mc, stored = _read(run)
+    report = mtr.collect(str(run["map"]), mc, stored)
     sections, tables = report.sections, report.tables
     assert sections["report"]["sample"] == "sample" and sections["report"]["format_version"] == mtr.FORMAT_VERSION
     assert sections["run"]["steps"] == "network,partition,validation,markers,mge,host,dendrogram"
@@ -93,34 +127,33 @@ def test_the_report_is_the_run(run):
         mc.dendrogram_parameters["method"], mc.dendrogram_parameters["distance"])  # fmt: skip
     assert sections["run"]["size_bp"] == 20000 and sections["run"]["normalization"] == "empirical_hit"
     assert sections["run"]["seed"] == sections["run"]["rec_seed"] == 3
-    # The marker genes of the contigs, found in the final clusters, before the
-    # step mge made MGE genomes of some of their contigs, as the run said once.
+    # The marker genes of the contigs, found in the final clusters by the
+    # validation, before the step mge made MGE genomes of some of their
+    # contigs, as the run said once.
     assert sections["run"]["markers_predate_genomes"] is True
     log = run["log"]
     assert log.count("which predate its new genomes") == 1
-    assert log.index("] markers: ") < log.index("] mge: ") < log.index("which predate its new genomes")
+    assert log.index("] validation: ") < log.index("] mge: ") < log.index("which predate its new genomes")
     lengths = mc.contigs["length"].to_numpy()
     assert sections["contigs"]["contigs"] == len(lengths) and sections["contigs"]["contigs_bp"] == lengths.sum()
     ordered = np.sort(lengths)[::-1]
     assert sections["contigs"]["contig_n50_bp"] == ordered[np.argmax(np.cumsum(ordered) >= ordered.sum() / 2)]
-    # The quality classes, as the log counts them.
-    counted = dict(
-        re.findall(r"INFO :: (HQ MAGs|MQ MAGs|LQ MAGs|Contaminated potential MAGs|Other clusters): ([0-9]+)\t", run["log"])
-    )
-    keys = {"HQ MAGs": "hq_mags", "MQ MAGs": "mq_mags", "LQ MAGs": "lq_mags", "Contaminated potential MAGs": "contaminated_mags",
-            "Other clusters": "other_clusters"}  # fmt: skip
-    assert {keys[label]: int(count) for label, count in counted.items()} == {
-        key: sections["clusters"][key] for key in keys.values()
-    }
-    assert sections["clusters"]["mq_mags"] == 1 and sections["clusters"]["final_clusters"] == len(layout.rows)
+    # The quality classes, from the quality that metacooler computes of the
+    # final clusters.
+    stats = mc.cluster_stats("final")
+    classes = [mtv.bin_quality(*row) for row in zip(stats["weighted_completeness"], stats["weighted_redundancy"], strict=True)]
+    keys = {"HQ": "hq_mags", "MQ": "mq_mags", "LQ": "lq_mags", "Contaminated": "contaminated_mags", "Other": "other_clusters"}
+    assert {key: classes.count(label) for label, key in keys.items()} == {key: sections["clusters"][key] for key in keys.values()}
+    assert sections["clusters"]["hq_mags"] == sections["clusters"]["mq_mags"] == 1
+    assert sections["clusters"]["final_clusters"] == len(stats)
     # The rounds, the MAGs, the MGE clusters and their hosts.
     assert tables["rounds"]["round"].tolist() == [entry["name"] for entry in mc.cluster_rounds]
     assert sorted(tables["mags"]["name"]) == sorted(mto.map_mags(mc))
-    assert (tables["mags"]["quality"] == "MQ").sum() == 1
+    assert (tables["mags"]["quality"] == "MQ").sum() == (tables["mags"]["quality"] == "HQ").sum() == 1
     (hosts,) = re.findall(r"([0-9]+) MGE clusters and ([0-9]+) MAGs: ([0-9]+) MGE clusters with one host", run["log"])[-1:]
     assert sections["mges"]["mge_clusters"] == int(hosts[0]) == len(tables["mge_clusters"])
     assert sections["hosts"]["mge_clusters_with_one_host"] == int(hosts[2])
-    assert len(tables["hosts"]) == sum(len(hosted) for hosted in mto.hosted_mges(mc).values())
+    assert len(tables["hosts"]) == sum(len(hosted) for hosted in mto.hosted_mges(str(run["map"]), mc).values())
 
 
 def test_report_txt_reads_back(run):
@@ -134,8 +167,8 @@ def test_report_txt_reads_back(run):
     assert sections["commands"]["validation"].startswith("metator pipeline ")
     assert list(tables) == ["rounds", "mags", "mge_clusters", "hosts"]
     assert list(tables["mags"].columns) == list(mtr.MAG_COLUMNS)
-    mc, layout, stored = _read(run)
-    report = mtr.collect(str(run["map"]), mc, layout, stored)
+    mc, stored = _read(run)
+    report = mtr.collect(str(run["map"]), mc, stored)
     for name, table in report.tables.items():
         assert len(tables[name]) == len(table), name
     text = (run["out"] / TXT).read_text()
@@ -276,8 +309,8 @@ def test_a_report_without_mges(run, tmp_path):
     keep = [entry for entry in mc.cluster_rounds if entry["name"] != mtcl.MGE]
     clusters, members = mtmc.map_rounds(mc)
     metacooler.write_clusters(str(metacool), keep, clusters[clusters["round"] != mtcl.MGE], members[members["round"] != mtcl.MGE])
-    mc, layout, stored = mtd.read_run(str(metacool))
-    report = mtr.collect(str(metacool), mc, layout, stored)
+    mc, stored = mtd.read_run(str(metacool))
+    report = mtr.collect(str(metacool), mc, stored)
     assert "mges" not in report.sections and "hosts" not in report.sections
     assert "mge_clusters" not in report.tables and "plot-hosts" not in mtr.figures(report)
     mtr.write_report(report, str(tmp_path / "out"))
@@ -300,9 +333,9 @@ def test_a_report_before_host(run, tmp_path, run_cli, logged):
     run_cli("mge", metacool, "-a", run["assembly"], "-m", mges, "--reassign", "--inplace", "-o", tmp_path / "out",
             "-T", tmp_path / "tmp")  # fmt: skip
     assert len([message for _, message in logged() if f"{metacool} keeps the marker genes" in message]) == 1
-    mc, layout, stored = mtd.read_run(str(metacool))
+    mc, stored = mtd.read_run(str(metacool))
     assert not mtmc.holds_hosts(mc)
-    report = mtr.collect(str(metacool), mc, layout, stored)
+    report = mtr.collect(str(metacool), mc, stored)
     assert "mges" in report.sections and "hosts" not in report.sections and "hosts" not in report.tables
     # mge --reassign made the same MGE genomes again: the genomes of the
     # contigs did not change, and metacooler kept the dendrograms, which still
@@ -321,11 +354,11 @@ def test_a_report_before_host(run, tmp_path, run_cli, logged):
 
 
 def test_the_report_of_a_map_with_scaffolds(run, tmp_path):
-    """The scaffolds of the MAGs that metator scaffold stored in the map (the
-    columns of its table of the MAGs, and its scaffold entry): the step
-    scaffold last of the steps of the run, how the scaffolds were made, its
-    command line; the section scaffolds, summed over the MAGs, by their
-    status; their columns in the table of the MAGs; and on the page, the
+    """The scaffolds of the MAGs that metator scaffolds stored in the map (its
+    /scaffolds group, and its scaffolds entry): the step scaffolds last of the
+    steps of the run, how the scaffolds were made, its command line; the
+    section scaffolds, summed over the MAGs, by their status; their columns
+    in the table of the MAGs, as metacooler reads them; and on the page, the
     section, the plot of the N50 of the scaffolds of each scaffolded MAG
     against that of its contigs, a column per MAG, and links to the
     scaffolds that are beside it. The report of the run, without them, has
@@ -338,34 +371,40 @@ def test_the_report_of_a_map_with_scaffolds(run, tmp_path):
     contigs = mc.contigs.assign(genome=mc.genomes["name"].astype(str).to_numpy()[mc.contigs["genome_id"].to_numpy()])
     mags = sorted(mto.map_mags(mc), key=lambda mag: -(contigs["genome"] == mag).sum())
     assert len(mags) >= 4 and (contigs["genome"] == mags[0]).sum() >= 2
-    # mags[0]: its first two contigs joined, a circular scaffold; mags[1]: a
-    # scaffold per contig; mags[2]: refine stopped on it; the others, skipped.
+    # mags[0]: its first two contigs joined, the junction between them, a
+    # circular scaffold; mags[1]: a scaffold per contig; mags[2]: refine
+    # stopped on it; the others, skipped.
     joined, apart, failed, *skipped = mags
-    places, genomes = [], []
-    for mag, circular, n50, largest in [(joined, 1, 50_000, 90_000), (apart, 0, 20_000, 30_000)]:
-        names = contigs["name"][contigs["genome"] == mag].astype(str).tolist()
-        numbers = [1, *range(1, len(names))] if mag == joined else range(1, len(names) + 1)
-        sequences = [f"{mag}_scaffold_{number}" for number in numbers]
-        places += [(name, sequence, rank, 1) for rank, (name, sequence) in enumerate(zip(names, sequences, strict=True), 1)]
-        genomes.append((mag, len(set(sequences)), n50, largest, circular, mtsc.SCAFFOLDED))
-    genomes += [(failed, None, None, None, None, mtsc.FAILED)] + [(mag, None, None, None, None, mtsc.SKIPPED) for mag in skipped]
-    entry = {"version": "test", "command": "metator scaffold sample.metacool -a assembly.fa", "parameters": {},
-             "instagraal": "0.3.0", "contacts": "pairs", "enzyme": "DpnII", "junction": "NNNNNN", "binsize": mtsc.BINSIZE,
-             mtmc.ASSIGNMENT_DIGEST: mtmc.assignment_digest(*mtmc.map_assignment(mc))}  # fmt: skip
+    pieces, lengths = [], {}
+    for mag in (joined, apart):
+        part = contigs[contigs["genome"] == mag]
+        numbers = [1, *range(1, len(part))] if mag == joined else range(1, len(part) + 1)
+        gaps = [0, 6, *[0] * (len(part) - 2)] if mag == joined else [0] * len(part)
+        for name, length, number, gap in zip(part["name"].astype(str), part["length"], numbers, gaps, strict=True):
+            pieces.append((f"{mag}_scaffold_{number}", name, 0, int(length), 1, gap))
+            lengths.setdefault(mag, {}).setdefault(number, 0)
+            lengths[mag][number] += int(length) + gap
+    genomes = [(joined, mtsc.SCAFFOLDED, ""), (apart, mtsc.SCAFFOLDED, ""), (failed, mtsc.FAILED, "refine stopped")]
+    genomes += [(mag, mtsc.SKIPPED, "no contig long enough") for mag in skipped]
+    entry = {"version": "test", "command": "metator scaffolds sample.metacool -a assembly.fa", "parameters": {},
+             "instagraal": "0.3.0", "contacts": "pairs", "enzyme": "DpnII", "junction": "NNNNNN", "binsize": mtsc.BINSIZE}  # fmt: skip
     scaffolds = mtmc.Scaffolds(
-        pd.DataFrame(places, columns=["Name", *mtmc.SCAFFOLD_CONTIG_COLUMNS]),
-        pd.DataFrame(genomes, columns=["genome", *mtmc.SCAFFOLD_GENOME_COLUMNS]),
+        pd.DataFrame(pieces, columns=["scaffold", "contig", "start", "end", "orientation", "gap"]),
+        [f"{joined}_scaffold_1"],
+        pd.DataFrame(genomes, columns=["genome", "status", "reason"]),
         entry,
     )
     mtmc.write_map(str(metacool), str(metacool), scaffolds=scaffolds, force=True)
+    n50 = {mag: mtr._n50(pd.Series(list(lengths[mag].values())))[0] for mag in (joined, apart)}
+    largest = {mag: max(lengths[mag].values()) for mag in (joined, apart)}
 
-    mc, layout, stored = mtd.read_run(str(metacool))
-    report = mtr.collect(str(metacool), mc, layout, stored)
+    mc, stored = mtd.read_run(str(metacool))
+    report = mtr.collect(str(metacool), mc, stored)
     sections, tables = report.sections, report.tables
-    assert sections["run"]["steps"] == "network,partition,validation,markers,mge,host,dendrogram,scaffold"
+    assert sections["run"]["steps"] == "network,partition,validation,markers,mge,host,dendrogram,scaffolds"
     assert [sections["run"][key] for key in ("scaffold_contacts", "scaffold_junction_bp", "instagraal_version")] == [
         "pairs", 6, "0.3.0"]  # fmt: skip
-    assert sections["commands"]["scaffold"] == entry["command"]
+    assert sections["commands"]["scaffolds"] == entry["command"]
     size = {mag: int((contigs["genome"] == mag).sum()) for mag in mags}
     length = {mag: int(contigs["length"][contigs["genome"] == mag].sum()) for mag in mags}
     assert sections["scaffolds"] == {
@@ -378,11 +417,12 @@ def test_the_report_of_a_map_with_scaffolds(run, tmp_path):
         "mags_with_joins": 1,
         "circular_scaffolds": 1,
         "mags_with_circular_scaffolds": 1,
-        "largest_scaffold_bp": 90_000,
+        "largest_scaffold_bp": max(largest.values()),
     }
     rows = tables["mags"].set_index("name")
     columns = ["scaffold_status", "scaffolds", "scaffold_n50_bp", "largest_scaffold_bp", "circular_scaffolds"]
-    assert rows.loc[joined, columns].tolist() == [mtsc.SCAFFOLDED, size[joined] - 1, 50_000, 90_000, 1]
+    assert rows.loc[joined, columns].tolist() == [mtsc.SCAFFOLDED, size[joined] - 1, n50[joined], largest[joined], 1]
+    assert rows.loc[apart, columns].tolist() == [mtsc.SCAFFOLDED, size[apart], n50[apart], largest[apart], 0]
     assert rows.loc[failed, "scaffold_status"] == mtsc.FAILED and rows.loc[failed, columns[1:]].isna().all()
 
     # report.txt reads back, the section scaffolds before the commands.
@@ -403,29 +443,58 @@ def test_the_report_of_a_map_with_scaffolds(run, tmp_path):
     dots = {
         name: (x, y) for trace in figure["data"][1:] for name, x, y in zip(trace["text"], trace["x"], trace["y"], strict=True)
     }
-    n50 = {mag: mtr._n50(contigs["length"][contigs["genome"] == mag])[0] for mag in (joined, apart)}
-    assert dots == {joined: (n50[joined], 50_000), apart: (n50[apart], 20_000)}
+    contig_n50 = {mag: mtr._n50(contigs["length"][contigs["genome"] == mag])[0] for mag in (joined, apart)}
+    assert dots == {mag: (contig_n50[mag], n50[mag]) for mag in (joined, apart)}
     assert f'href="{mtsc.SCAFFOLDS_DIR}/{joined}.fa"' in page and f'href="{mtsc.SCAFFOLDS_DIR}/{apart}.fa"' not in page
     assert f'href="{mtsc.SCAFFOLDS_DIR}/{mtsc.SUMMARY_FILE}"' in page
 
+    # An edit of metacooler that moves a contig into another genome drops the
+    # scaffolds of the two MAGs whose contigs it changes, their status too,
+    # and keeps the others'.
+    moved = dict(zip(contigs["name"].astype(str), contigs["genome"], strict=True))
+    moved[str(contigs["name"][contigs["genome"] == joined].iloc[0])] = apart
+    metacooler.reassign(str(metacool), moved, inplace=True, layout="keep")
+    mc, stored = mtd.read_run(str(metacool))
+    report = mtr.collect(str(metacool), mc, stored)
+    rows = report.tables["mags"].set_index("name")
+    assert rows.loc[[joined, apart], columns].isna().all(axis=None) and rows.loc[failed, "scaffold_status"] == mtsc.FAILED
+    assert report.sections["scaffolds"]["mags_scaffolded"] == 0 and report.sections["scaffolds"]["mags_failed"] == 1
+    # Once it holds none, the map leaves their entry: no step of the map any
+    # more.
+    metacooler.drop_scaffolds(str(metacool))
+    mc, stored = mtd.read_run(str(metacool))
+    assert mtmc.SCAFFOLD_ENTRY in mc.metadata["metator"] and not mtmc.holds_scaffolds(mc)
+    sections = mtr.collect(str(metacool), mc, stored).sections
+    assert "scaffolds" not in sections["run"]["steps"].split(",") and "scaffold_contacts" not in sections["run"]
+    assert "scaffolds" not in sections and "scaffolds" not in sections["commands"]
+    # Nor once another tool stored its own, which are not the step's.
+    first = str(contigs["name"][contigs["genome"] == apart].iloc[0])
+    metacooler.write_scaffolds(str(metacool), pd.DataFrame({"scaffold": ["s1"], "contig": [first]}), parameters={"tool": "yahs"})
+    mc, stored = mtd.read_run(str(metacool))
+    report = mtr.collect(str(metacool), mc, stored)
+    assert "scaffolds" not in report.sections["run"]["steps"].split(",") and "scaffolds" not in report.sections
+    assert report.tables["mags"][columns].isna().all(axis=None)
 
-@pytest.mark.parametrize("case", ["predating", "found in the genomes of the map", "of an earlier metaTOR"])
+
+@pytest.mark.parametrize("case", ["predating", "found in the genomes of the map", "recording no binning"])
 def test_the_report_says_whether_the_markers_predate_the_genomes(case, run, tmp_path):
     """The marker genes of the run were found in its final clusters, before its
     step mge made MGE genomes of some of their contigs: they predate the
     genomes of the map, as the report says (true, and a note on its page); not
-    once the binning that the markers entry records is that of the map
+    once the binning that the /markers group records is that of the map
     (false), and the report cannot tell when it records none (NA)."""
     metacool = tmp_path / "sample.metacool"
     shutil.copyfile(run["map"], metacool)
+    mc = metacooler.MetaCooler(str(metacool))
+    held = mc.markers
+    parameters = {key: value for key, value in held.parameters.items() if key != mtmc.ASSIGNMENT_DIGEST}
     if case == "found in the genomes of the map":
-        digest = mtmc.assignment_digest(*mtmc.map_assignment(metacooler.MetaCooler(str(metacool))))
-        edit_metator_entry(metacool, "markers", lambda entry: entry.update({mtmc.ASSIGNMENT_DIGEST: digest}))
-    elif case == "of an earlier metaTOR":
-        edit_metator_entry(metacool, "markers", lambda entry: entry.pop(mtmc.ASSIGNMENT_DIGEST))
-    mc, layout, stored = mtd.read_run(str(metacool))
-    report = mtr.collect(str(metacool), mc, layout, stored)
-    predate = {"predating": True, "found in the genomes of the map": False, "of an earlier metaTOR": None}[case]
+        parameters[mtmc.ASSIGNMENT_DIGEST] = mtmc.assignment_digest(*mtmc.map_assignment(mc))
+    if case != "predating":
+        metacooler.write_markers(str(metacool), held.sets, held.hits, genes=held.contigs, parameters=parameters)
+    mc, stored = mtd.read_run(str(metacool))
+    report = mtr.collect(str(metacool), mc, stored)
+    predate = {"predating": True, "found in the genomes of the map": False, "recording no binning": None}[case]
     assert report.sections["run"]["markers_predate_genomes"] is predate
     mtr.write_report(report, str(tmp_path / "out"))
     sections, _ = mtr.read_txt(tmp_path / "out" / TXT)
@@ -437,8 +506,8 @@ def test_the_report_says_whether_the_markers_predate_the_genomes(case, run, tmp_
 def test_write_report_replaces_a_link(run, tmp_path):
     """write_report replaces a symbolic link where a file of the report goes, not
     its target."""
-    mc, layout, stored = _read(run)
-    report = mtr.collect(str(run["map"]), mc, layout, stored)
+    mc, stored = _read(run)
+    report = mtr.collect(str(run["map"]), mc, stored)
     out = tmp_path / "out"
     out.mkdir()
     target = tmp_path / "kept.txt"
@@ -451,14 +520,24 @@ def test_write_report_replaces_a_link(run, tmp_path):
 
 def test_the_values_of_the_report():
     """How the report writes its values: the N50 and L50 of no contig, a value of
-    the map that is no number, the names of a missing list, a boolean in
-    report.txt, and numpy's types in the figures of report.html (JSON)."""
+    the map that is no number, a boolean in report.txt, and numpy's types in
+    the figures of report.html (JSON)."""
     assert mtr._n50([]) == (0, 0) and mtr._n50([5, 3, 2]) == (5, 1)
     assert mtr._number("abc") is None and mtr._number(None) is None and mtr._number(" ") is None
     assert mtr._number(float("nan")) is None and mtr._number("0.5") == 0.5
-    assert mtr._names(float("nan")) == [] and mtr._names("a,b") == ["a", "b"]
     # report.txt's values and the page's JSON are written by chromokit's report kit.
     assert format_value("key", True) == "true" and format_value("key", np.bool_(False)) == "false"
     assert format_value("share_pct", 12.345) == "12.35" and format_value("trans_contig_ratio", 1.0) == "1.0000"
     figures = {"a": np.array([1, 2]), "b": np.int64(3), "c": np.bool_(True), "d": float("inf"), "e": (np.float64(0.5),)}
     assert json_ready(figures) == {"a": [1, 2], "b": 3, "c": True, "d": None, "e": [0.5]}
+
+
+def test_the_gc_content_of_a_group_of_contigs():
+    """The GC content of a group of contigs (an MGE cluster of the report): the
+    mean of the gc of its contigs, weighed by their lengths; None for a group
+    without contigs, with a contig whose gc is unknown, or of no length."""
+    gc_of, lengths_of = {"a": 40.0, "b": 60.0, "c": float("nan"), "d": 50.0}, {"a": 1, "b": 3, "c": 5, "d": 0}
+    assert mtr._gc(["a", "b"], gc_of, lengths_of) == 55.0
+    assert mtr._gc([], gc_of, lengths_of) is None
+    assert mtr._gc(["a", "c"], gc_of, lengths_of) is None and mtr._gc(["a", "e"], gc_of, lengths_of) is None
+    assert mtr._gc(["d"], gc_of, lengths_of) is None

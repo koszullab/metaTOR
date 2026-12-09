@@ -64,7 +64,7 @@ reason and how to fix it (see [`mge`](../cli.md#mge)).
 | Output | What it holds |
 |---|---|
 | `fasta/mges/` | Two FASTA files per MGE cluster (`MetaTOR_MGE_00001`...): `<name>.fa`, its contigs, and `<name>.stitched.fa`, one record with the contigs joined by 200 `N`. Longest contig first |
-| The round `mge` of the map | One cluster per MGE cluster: its contigs, length, GC content, hits and clustering score (`BinningScore`) |
+| The round `mge` of the map | One cluster per MGE cluster: its contigs and its clustering score (`binning_score`). The map computes its length and number of contigs, and `metator dump` its GC content and hits, from its contigs |
 | `sample.metator_<date>.log` | The log, in the current directory (`sample` for `sample.metacool`) |
 
 The clustering score of an MGE cluster is the lowest score at which its
@@ -72,9 +72,9 @@ contigs merged (empty for a single contig). The stitched file holds one
 sequence, for the tools that check the quality of an MGE genome and expect
 one sequence per genome.
 
-`mge` writes no summary table: the round `mge` holds it, and
-[`metator dump`](../cli.md#dump) writes it out. `-F` replaces the
-`fasta/mges/` of an earlier run.
+`mge` writes no summary table: [`metator dump`](../cli.md#dump) writes the
+round `mge` out, with what the map computes of each cluster. `-F` replaces
+the `fasta/mges/` of an earlier run.
 
 ## In the contact map of the run
 
@@ -109,21 +109,24 @@ mc.metadata["metator"]["mge"]  # the run
 ## MGE genomes
 
 With `--reassign`, each MGE cluster also becomes a genome of the map, named
-after it, with its `GC`, `Hit` and `BinningScore` in the genomes table. Its
-contigs leave the genomes that held them (MAGs or `__unbinned__`).
+after it (`MetaTOR_MGE_00001`...). Its contigs leave the genomes that held
+them (MAGs or `__unbinned__`).
 
-- The MAGs keep their other contigs and their validation values, which still
-  describe them with the contigs they lost. The log names each MAG that loses
-  contigs, and how many. The marker genes that `metator markers` stored on
-  their contigs, found in the MAGs with those contigs, give an estimate of
-  their numbers without them: the log says once that the markers predate the
-  new genomes, and `metator markers` run again finds them in the MAGs as they
-  are (see
+- The genomes table holds no value of metaTOR: the map computes those of
+  each genome from the contigs it holds, so a MAG that loses contigs is
+  measured without them. The log names each MAG that loses contigs, and how
+  many. Its quality comes from the marker genes that the validation found
+  on its contigs, in the MAG with those contigs: an estimate of its numbers
+  without them. The log says once that the markers predate the new genomes,
+  and `metator markers` finds them again in the MAGs as they are (see
   [Marker genes of the contigs](../formats.md#marker-genes-of-the-contigs)).
+- metacooler blanks the results that other tools stored for the genomes
+  whose contigs change (taxonomy, and other columns), rather than leave
+  them out of date.
 - A MAG made only of MGE contigs is no longer a genome, with a warning; the
   round `final` keeps it.
-- The column `mge` of the genomes table is `True` for MGE genomes and `False`
-  for MAGs (as text).
+- The MGE genomes are those named after a cluster of the round `mge`
+  (`metator.metacool.mge_genomes`).
 
 ```bash
 metator mge binning/sample.metacool -a assembly.fa -m mges.txt -o binning --reassign
@@ -138,15 +141,15 @@ MGE genomes next to the MAGs.
 import metacooler
 
 mc = metacooler.MetaCooler("binning/sample.metacool")
-mc.genomes[mc.genomes["mge"] == "True"]  # the MGE genomes, with GC, Hit and BinningScore
+mges = set(mc.cluster_members("mge")["cluster"])
+mc.genomes[mc.genomes["name"].isin(mges)]  # the MGE genomes, their length and contigs
 ```
 
 A run that replaces the round `mge` (any run but `--random`) first undoes
 the MGE genomes of the map: their contigs go back to their MAG or to
 `__unbinned__`. So a second run with `--reassign` replaces the MGE genomes,
-and a run without it restores the MAGs (a MAG that had lost all its contigs
-comes back without values, with a warning: run `validation` again to measure
-them).
+and a run without it restores the MAGs, measured from their contigs again
+(a MAG that had lost all its contigs comes back too).
 
 ## The hosts
 
@@ -207,8 +210,7 @@ metator host binning/sample.metacool -o binning
 |---|---|
 | `tables/mge_hosts.txt` | One row per MGE cluster and MAG in contact: their signal, the contigs of the MAG in contact, the share of the signal (`share`) and of all contacts (`share_of_all`), and whether the MAG is a host (see [Hosts of the MGE clusters](../formats.md#hosts-of-the-mge-clusters)) |
 | `plots/mge_hosts.pdf` | The distribution of the signal of the hosts (log scale) and of their share |
-| The round `mge` of the map | The number of hosts of each MGE cluster, their names by decreasing share, and their shares (`n_hosts`, `hosts`, `host_shares`) |
-| The genomes table of the map | The number of MGE clusters each MAG hosts, and their names (`n_mges`, `mges`) |
+| The link set `mge_hosts` of the map | The rows of `tables/mge_hosts.txt`, from the MGE clusters of the round `mge` to the genomes, with the thresholds of the run (see [The hosts in the map](../formats.md#the-hosts-in-the-map)) |
 | `sample.metator_<date>.log` | The log, in the output directory |
 
 The entry `host` of the `metator` key of the map's metadata records the run,
@@ -218,21 +220,28 @@ with the normalisation of the network it read and its digest
 ```python
 import metacooler
 
+import metator.host as mth
+
 mc = metacooler.MetaCooler("binning/sample.metacool")
-mge = mc.clusters[mc.clusters["round"] == "mge"]
-mge[["name", "n_hosts", "hosts", "host_shares"]]  # the hosts of each MGE cluster
-mc.genomes[["name", "n_mges", "mges"]]  # the MGE clusters of each MAG
+mc.links("mge_hosts")  # every MGE cluster and MAG in contact, as in mge_hosts.txt
+hosts = mth.stored_hosts("binning/sample.metacool", mc)
+hosts.hosts_of()  # the hosts of each MGE cluster, by decreasing share
+hosts.mges_of()  # the MGE clusters that each MAG hosts
 mc.metadata["metator"]["host"]  # the run
 ```
 
-`metator dump` writes the hosts of each MGE cluster in `clusters.txt`, and
-the MGE clusters of each MAG in `cluster_summary.txt`.
+`metacooler dump -t links binning/sample.metacool` prints the links, and
+`metator dump` writes the MGE clusters of each MAG in
+`cluster_summary.txt`; `metator export` writes `tables/mge_hosts.txt` and
+`plots/mge_hosts.pdf` again from the map.
 
 A second `host` run replaces the hosts. A run that changes what they were
 found from (the round `mge`, the genomes or the network) drops them, with a
 warning: `mge` but `--random`, `partition`, `validation`, `pipeline`, and
-`network` with another network. Run `host` again then; `pipeline --mges`
-finds them again itself, but with `--no-host`.
+`network` with another network. So does an edit of metacooler that moves a
+contig to another genome, changes the MGE clusters or the contacts. Run
+`host` again then; `pipeline --mges` finds them again itself, but with
+`--no-host`.
 
 Marbouty et al., 2021, and Bignaud et al., 2025, study the phages of a
 community and their hosts (see [Citing metaTOR](../citation.md)).

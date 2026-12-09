@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 import metator.metacool as mtmc
+import metator.network as mtn
 from metator.log import logger
 
 # The contacts within a contig that mge counts: those of reads more than
@@ -23,8 +24,9 @@ DISTANCE_THRESHOLD = 1001
 INTRA_LONG = "qc_intra_contig_long"
 
 # The columns of the contigs table of the map that mge reads, but its
-# contacts: those that metator network stores.
-MGE_COLUMNS = ["GC_content", "Hit"]
+# contacts: those that metator network stores, the GC content of each contig.
+# Its hits are counted on the contacts (see metator.network.contig_hits).
+MGE_COLUMNS = ["gc"]
 
 # How to make a map that mge reads, said when it refuses one.
 HOW_TO_MAKE_A_MAP = (
@@ -155,7 +157,7 @@ def _no_mge_contig(metacool):
     return mtmc.MetacoolError(f"None of the MGE contigs is in {metacool}: there is no MGE contig to cluster.")
 
 
-def mge_contigs(metacool, mc, mges_list):
+def mge_contigs(metacool, mc, mges_list, contacts):
     """The MGE contigs of a map, the longest first (ties by name), with the values
     of each that mge reads.
 
@@ -172,13 +174,18 @@ def mge_contigs(metacool, mc, mges_list):
         The map, opened (see check_mge_map).
     mges_list : list of str
         Names of the MGE contigs (see metator.io.import_mges_contigs).
+    contacts : pandas.DataFrame
+        The contacts of the map (see metator.network.contig_contacts), which
+        the hits of the contigs are counted on.
 
     Returns
     -------
     pandas.DataFrame
         One row per MGE contig of the map, the longest first, ties by name:
-        Name, Size (its length), GC_content and Hit (as metator network stored
-        them).
+        Name, Size (its length), GC_content (the gc column of the map, which
+        metator network stores) and Hit (its contacts, see
+        metator.network.contig_hits), as the contig data of metaTOR 1.x named
+        them.
     numpy.ndarray
         Their positions in the map, from 0, in that order.
     numpy.ndarray
@@ -209,14 +216,14 @@ def mge_contigs(metacool, mc, mges_list):
         {
             "Name": names.iloc[positions].to_numpy(),
             "Size": selected["length"].to_numpy(dtype=np.int64),
-            "GC_content": selected["GC_content"].to_numpy(dtype=np.float64),
-            "Hit": selected["Hit"].to_numpy(dtype=np.int64),
+            "GC_content": pd.to_numeric(selected["gc"], errors="coerce").to_numpy(dtype=np.float64),
+            "Hit": mtn.contig_hits(contacts, len(contigs))[positions],
         }
     )
     return data, positions, selected[INTRA_LONG].to_numpy(dtype=np.int64)
 
 
-def map_matrix(metacool, n_contigs, positions, intra):
+def map_matrix(metacool, n_contigs, positions, intra, contacts=None):
     """The contacts of the MGE contigs of a map, as resolve_matrix reads them: the
     matrix of their raw contacts, in the order of positions.
 
@@ -234,14 +241,15 @@ def map_matrix(metacool, n_contigs, positions, intra):
         matrix (see mge_contigs).
     intra : numpy.ndarray
         Contacts within each, between reads more than 1 kb apart.
+    contacts : pandas.DataFrame, optional
+        The contacts of the map (see metator.network.contig_contacts), when
+        they are read already: the map is not read again.
 
     Returns
     -------
     numpy.ndarray
         Raw matrix of contacts between the MGE contigs."""
-    import metator.network as mtn
-
-    network = mtn.map_network(metacool, None)
+    network = mtn.map_network(metacool, None, contacts)
     index = np.full(n_contigs, -1, dtype=np.int64)
     index[positions] = np.arange(len(positions))
     # IDs from 1; each pair of contigs once, in the upper triangle of the
@@ -345,8 +353,9 @@ def mge_binning(
     with mtmc._metacooler_logging(), mtmc.read_errors(metacool):
         mc = mtmc.open_map(metacool)
         check_mge_map(metacool, mc)
-        mges_data, positions, intra = mge_contigs(metacool, mc, mges_list)
-        mat = map_matrix(metacool, len(mc.contigs), positions, intra)
+        contacts = mtn.contig_contacts(metacool)
+        mges_data, positions, intra = mge_contigs(metacool, mc, mges_list, contacts)
+        mat = map_matrix(metacool, len(mc.contigs), positions, intra, contacts)
     logger.info(
         f"{len(positions)} MGE contig(s) in {metacool}: {int(np.triu(mat, 1).sum())} contacts between them, "
         f"{int(intra.sum())} within them (between reads more than 1 kb apart)."

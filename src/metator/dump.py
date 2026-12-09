@@ -6,10 +6,12 @@ A run keeps everything it finds in its map and writes its tables in its
 temporary directory only. ``metator dump MAP -o DIR`` writes them from the
 map, read only: ``contig_data_final.txt`` (in the map's order, without the
 ``ID`` column, whose values were positions in the map the run read),
-``cluster_summary.txt`` (rows, columns and formats as the validation
-recorded them), ``binning.txt``, ``clusters.txt`` (with the number of
-contigs and the length of each cluster, which the map computes),
-``cluster_members.txt`` and ``network.txt``.
+``cluster_summary.txt`` (the summary of each genome, as metaTOR 1.x wrote
+that of its final clusters, computed from the map: see genome_summary),
+``binning.txt``, ``clusters.txt`` (with what the map computes of each
+cluster: its number of contigs, its length, its GC content, its hits and its
+quality, from the marker genes of its contigs), ``cluster_members.txt`` and
+``network.txt``.
 
 The map must be the map of the clusters as its run wrote it (see
 check_dumpable); every table is read through one opened map, and they are
@@ -24,6 +26,7 @@ import numpy as np
 import pandas as pd
 
 import metator.clusters as mtcl
+import metator.host as mth
 import metator.io as mio
 import metator.metacool as mtmc
 import metator.network as mtn
@@ -40,27 +43,60 @@ TABLES = (CONTIG_DATA_FILE, SUMMARY_FILE, BINNING_FILE, mtcl.CLUSTERS_FILE, mtcl
 #: metacooler's genome of the contigs in no genome: those in no final cluster.
 UNBINNED_GENOME = mtmc.UNBINNED_GENOME
 
-#: The keys of the validation entry of the metator metadata of a map that
-#: record how the run wrote the summary of its final clusters
-#: (cluster_summary.txt): its rows, its columns and their formats (see
-#: metator.cli.validation_entry and metator.io.SummaryLayout).
-SUMMARY_KEYS = ("summary_rows", "summary_columns", "summary_formats")
+#: The columns of the summary of the genomes of a run (cluster_summary.txt), in
+#: order, each with its format, as metaTOR 1.x wrote the summary of its final
+#: clusters (see metator.io.write_bin_summary): the 13 numbers of miComplete,
+#: with two decimals, as metaTOR read them (as decimal numbers); whether the
+#: cluster comes from the recursive partition of the validation (recursive),
+#: the recursive step that made it (step, 0 for none) and the cluster that it
+#: was split from (parent, none for step 0); and its share of the Hi-C reads
+#: and of the shotgun reads (HiC_abundance, SG_abundance: a map without the
+#: depth of its contigs has no SG_abundance), with four.
+SUMMARY_COLUMNS = {
+    "Length": "%.2f",
+    "GC-content": "%.2f",
+    "Present Markers": "%.2f",
+    "Completeness": "%.2f",
+    "Redundancy": "%.2f",
+    "Weighted completeness": "%.2f",
+    "Weighted redundancy": "%.2f",
+    "Contigs": "%.2f",
+    "N50": "%.2f",
+    "L50": "%.2f",
+    "N90": "%.2f",
+    "L90": "%.2f",
+    "CDs": "%.2f",
+    "recursive": "%s",
+    "step": "%d",
+    "parent": "%s",
+    "HiC_abundance": "%.4f",
+    "SG_abundance": "%.4f",
+}
 
-#: The formats of the columns of the summary that the validation writes (see
-#: metator.io.SummaryLayout).
-SUMMARY_FORMATS = ("%.2f", "%.4f", "%d", "%s")
+#: The statistics that metacooler computes of each genome of a map (see
+#: metacooler.MetaCooler.genome_stats) that give the numbers of miComplete of
+#: the summary, by column: those of the lengths of its contigs, and those of
+#: the marker genes of its contigs (none for a map without them), in the set
+#: kept for it, the higher weighted completeness, Bact105 on a tie, as
+#: metaTOR keeps miComplete's results (see metator.validation.merge_micomplete).
+#: CDs, the number of proteins of the genome, is its number of genes.
+STATS_COLUMNS = {
+    "Present Markers": "present_markers",
+    "Completeness": "completeness",
+    "Redundancy": "redundancy",
+    "Weighted completeness": "weighted_completeness",
+    "Weighted redundancy": "weighted_redundancy",
+    "N50": "n50",
+    "L50": "l50",
+    "N90": "n90",
+    "L90": "l90",
+    "CDs": "n_genes",
+}
 
-#: The columns of the summary that the MGE genomes of a map add, after those of
-#: the validation, when its genomes table says which genomes are MGE genomes
-#: (its column mge, see metator.metacool.MGE_GENOME_COLUMN): the values that
-#: metator mge --reassign gives them, those of their MGE clusters, and the
-#: column mge itself, each with its format.
-MGE_SUMMARY_FORMATS = {"GC": "%.2f", "Hit": "%d", "BinningScore": "%.4f", mtmc.MGE_GENOME_COLUMN: "%s"}
-
-#: The columns of the summary that the hosts of the MGE clusters add, after
-#: those of the validation, when metator host stored them in the genomes table
-#: of the map (see metator.metacool.HOST_GENOME_COLUMNS), each with its format:
-#: the number of MGE clusters that each MAG hosts, and their names.
+#: The columns of the summary that the hosts of the MGE clusters add, last,
+#: when metator host stored them in the map (see metator.host.stored_hosts),
+#: each with its format: the number of MGE clusters that each MAG hosts, and
+#: their names, in the order of the round mge, separated by commas.
 HOST_SUMMARY_FORMATS = {"n_mges": "%d", "mges": "%s"}
 
 #: The columns that a recursive step of the validation sets.
@@ -74,7 +110,7 @@ def check_dumpable(metacool, mc):
     The genomes of the map need not be the final clusters of its run: the
     tables follow the genomes (those that metator mge --reassign makes of its
     MGE clusters, or a curation by hand with metacooler reassign), each with
-    the values that the genomes table gives it.
+    the values that the map computes of it (see genome_values).
 
     Returns
     -------
@@ -168,67 +204,165 @@ def binning(data):
     return binned[["Name", "Final_cluster"]]
 
 
-def summary_layout(metacool, validation):
-    """How the run wrote the summary of its final clusters (cluster_summary.txt),
-    as the validation entry of its map records it (validation, see
-    metator.cli.validation_entry): its rows, its columns and their formats,
-    with which the values in the genomes table of the map write it again (see
-    cluster_summary).
+def genome_values(mc, table):
+    """What the map of a run gives each of its genomes, computed from its contigs
+    as they are, never stored, so never out of date: the columns of the summary
+    (SUMMARY_COLUMNS) but recursive, step and parent. Its length and its
+    number of contigs (Length, Contigs), as metacooler keeps them; its GC
+    content (GC-content: the mean of the gc of its contigs, weighed by their
+    lengths; miComplete's differs by up to 0.01 from it, as it counts the
+    bases of a text that holds more than them); the statistics of metacooler
+    (STATS_COLUMNS: none without the marker genes of its contigs, and CDs
+    none when the genes of one of its contigs are unknown); its share of the
+    hits of the contigs of the map, in percent (HiC_abundance: the read ends of
+    the contacts, see metator.network.contig_hits), and of their shotgun
+    reads (SG_abundance: the length of each contig times its depth), for a map
+    with the depth of its contigs.
+
+    Parameters
+    ----------
+    mc : metacooler.MetaCooler
+        The map, opened.
+    table : pandas.DataFrame
+        The contig data of the contigs of the map, in its order (see
+        metator.network.map_contig_table): Size, GC_content, Hit and
+        Shotgun_coverage (- for none).
 
     Returns
     -------
+    pandas.DataFrame
+        One row per genome of the map, in the order of its genomes table,
+        indexed by name; NaN for a value that the map does not give."""
+    genomes = mc.genomes
+    names = genomes["name"].astype(str).to_numpy()
+    n = len(names)
+    genome_id = mc.contigs["genome_id"].to_numpy(dtype=np.int64)
+    sizes = table["Size"].to_numpy(dtype=np.float64)
+    gc = pd.to_numeric(table["GC_content"], errors="coerce").to_numpy(dtype=np.float64)
+    hits = pd.to_numeric(table["Hit"], errors="coerce").to_numpy(dtype=np.float64)
+    depth = pd.to_numeric(table["Shotgun_coverage"], errors="coerce").to_numpy(dtype=np.float64)
+    stats = mc.genome_stats()
+    columns = {
+        "Length": genomes["length"].to_numpy(dtype=np.float64),
+        "GC-content": _weighted_mean(genome_id, gc, sizes, n),
+        "Contigs": genomes["n_contigs"].to_numpy(dtype=np.float64),
+    }
+    for column, stat in STATS_COLUMNS.items():
+        columns[column] = stats[stat].to_numpy(dtype=np.float64) if stat in stats.columns else np.full(n, np.nan)
+    # A genome whose contigs' genes are unknown has no number of proteins.
+    columns["CDs"] = np.where(columns["CDs"] < 0, np.nan, columns["CDs"])
+    columns["HiC_abundance"] = _shares(genome_id, np.nan_to_num(hits), n)
+    if (~np.isnan(depth)).any():
+        columns["SG_abundance"] = _shares(genome_id, np.nan_to_num(sizes * depth), n)
+    order = [column for column in SUMMARY_COLUMNS if column in columns]
+    return pd.DataFrame({column: columns[column] for column in order}, index=pd.Index(names, dtype=object))
+
+
+def _weighted_mean(groups, values, weights, n):
+    """The mean of values in each of n groups (groups: the group of each value),
+    weighed by weights: NaN for a group without values, or with a missing
+    one."""
+    known = ~np.isnan(values)
+    total = np.bincount(groups[known], weights=(values * weights)[known], minlength=n)
+    weight = np.bincount(groups[known], weights=weights[known], minlength=n)
+    unknown = np.bincount(groups[~known], minlength=n) > 0
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mean = total / weight
+    return np.where(unknown | (weight == 0), np.nan, mean)
+
+
+def _shares(groups, values, n):
+    """The share of each of n groups (groups: the group of each value) in the sum
+    of values, in percent: NaN for a sum of 0."""
+    total = values.sum()
+    summed = np.bincount(groups, weights=values, minlength=n)
+    return np.full(n, np.nan) if total == 0 else 100 * summed / total
+
+
+def final_history(mc):
+    """The recursive step of each final cluster of the map of a run (its round
+    final), and the cluster that it was split from: by name, in the order of
+    the round (that of the validation's summary), a tuple (step, parent): the
+    step that made it, 0 for an overlapping cluster that the validation kept
+    as it was (the round's recursion_step, or else the step of the round that
+    it comes from, its parent_round), and the cluster of the recursive round of
+    that step that it comes from (its parent there), None for step 0."""
+    clusters = mc.clusters
+    rounds = clusters["round"].astype(str).to_numpy()
+    names = clusters["name"].astype(str).to_numpy()
+    parents = dict(zip(zip(rounds, names, strict=True), clusters["parent"], strict=True))
+    final = clusters[rounds == mtcl.FINAL]
+    steps = final[mtcl.RECURSION_STEP] if mtcl.RECURSION_STEP in final.columns else pd.Series(np.nan, index=final.index)
+    history = {}
+    for name, step, came_from in zip(final["name"].astype(str), steps, final["parent_round"], strict=True):
+        step = _round_step(came_from) if _missing(step) else int(step)
+        parent = parents.get((mtcl.recursive_round(step), name)) if step > 0 else None
+        history[name] = (step, None if parent is None or _missing(parent) else str(parent))
+    return history
+
+
+def _round_step(name):
+    """The recursive step of the round name (recursive_<k>: k), 0 for any other
+    round (overlapping, or none)."""
+    name = "" if name is None or _missing(name) else str(name)
+    return int(name[len(mtcl.recursive_round("")) :]) if _is_recursive_round(name) else 0
+
+
+def genome_summary(mc, table):
+    """The summary of the genomes of the map of a run (cluster_summary.txt), as
+    metaTOR 1.x wrote that of its final clusters, computed from the map as it
+    is (see genome_values): a row per genome, the final clusters that are
+    genomes of the map first, in the order of the round final (that of the
+    validation's summary), then its other genomes, in the order of its genomes
+    table (the MGE genomes that metator mge --reassign makes, or genomes of a
+    curation by hand), but __unbinned__. A final cluster says whether it comes
+    from the recursive partition (recursive), its step and the cluster that it
+    was split from (see final_history); another genome, nothing.
+
+    Parameters
+    ----------
+    mc : metacooler.MetaCooler
+        The map, opened.
+    table : pandas.DataFrame
+        The contig data of the contigs of the map, in its order (see
+        genome_values).
+
+    Returns
+    -------
+    pandas.DataFrame
+        The values, by genome name (an index without a name), with the columns
+        of SUMMARY_COLUMNS that the map gives (SG_abundance only with the depth
+        of its contigs); None or NaN for none.
     metator.io.SummaryLayout
-        The rows, the columns and the format of each column.
-
-    Raises
-    ------
-    metator.metacool.MetacoolError
-        If the entry lacks one of them, as that of a map that a development
-        build of metaTOR 2.0 validated does, or does not record them as metator
-        validation records them: each time, run metator validation on the map
-        again."""
-    missing = [key for key in SUMMARY_KEYS if key not in validation]
-    if missing:
-        raise mtmc.MetacoolError(
-            f"The validation entry of the metator metadata of {metacool} lacks {', '.join(missing)}, which record how "
-            "the summary of its clusters (cluster_summary.txt) is written: a development build of metaTOR 2.0 "
-            "validated the map. Run metator validation on the map again."
-        )
-    rows, columns, formats = (validation[key] for key in SUMMARY_KEYS)
-    malformed = []
-    if not _texts(rows):
-        malformed.append("summary_rows, which must be the names of the clusters")
-    if not _texts(columns):
-        malformed.append("summary_columns, which must be the names of the columns")
-    elif not isinstance(formats, dict) or any(formats.get(column) not in SUMMARY_FORMATS for column in columns):
-        malformed.append(f"summary_formats, which must give each column one of the formats {', '.join(SUMMARY_FORMATS)}")
-    if malformed:
-        raise mtmc.MetacoolError(
-            f"The validation entry of the metator metadata of {metacool} does not record the summary of its clusters "
-            f"as metator validation records it: {'; '.join(malformed)}. Run metator validation on the map again."
-        )
-    return mio.SummaryLayout(rows, columns, {column: formats[column] for column in columns})
+        Its rows, its columns and the format of each."""
+    values = genome_values(mc, table)
+    history = final_history(mc)
+    present = set(values.index)
+    rows = [name for name in history if name in present]
+    rows += [name for name in values.index if name != UNBINNED_GENOME and name not in history]
+    summary = values.loc[rows].copy()
+    of = [history.get(name) for name in rows]
+    position = list(summary.columns).index("HiC_abundance")
+    summary.insert(
+        position, "recursive", pd.Series([None if h is None else h[0] > 0 for h in of], index=summary.index, dtype=object)
+    )
+    summary.insert(position + 1, "step", pd.Series([None if h is None else h[0] for h in of], index=summary.index, dtype=object))
+    summary.insert(
+        position + 2, "parent", pd.Series([None if h is None else h[1] for h in of], index=summary.index, dtype=object)
+    )
+    summary.index = pd.Index(rows, dtype=object)
+    columns = list(summary.columns)
+    return summary, mio.SummaryLayout(rows, columns, {column: SUMMARY_COLUMNS[column] for column in columns})
 
 
-def _texts(values):
-    """Whether values is a list of texts."""
-    return isinstance(values, list) and all(isinstance(value, str) for value in values)
-
-
-def cluster_summary(metacool, mc, layout):
-    """The summary of the genomes of the map of a run (cluster_summary.txt), from
-    its genomes table, as the validation wrote the summary of its final
-    clusters (layout, see summary_layout): a line per genome, the final
-    clusters of the summary that are genomes of the map, in its order, then
-    its other genomes, in the order of the genomes table (the MGE genomes that
-    metator mge --reassign makes, or genomes of a curation by hand); its name
-    then the value of each column in the genomes table, written with the
-    format of the column (an empty field for a missing value: NaN, None or an
-    empty text), after a header, an empty field then the columns. The columns
-    are those of the summary, then, when the genomes table says which genomes
-    are MGE genomes, those of MGE_SUMMARY_FORMATS that it holds, then those of
-    HOST_SUMMARY_FORMATS that it holds: the hosts of the MGE clusters that
-    metator host stored there.
+def cluster_summary(metacool, mc, table):
+    """The summary of the genomes of the map of a run (cluster_summary.txt), as
+    text: the values of genome_summary, each written with the format of its
+    column (an empty field for a missing value), after a header, an empty
+    field then the columns, then, when the map holds the hosts of its MGE
+    clusters that metator host found (see metator.host.stored_hosts), the
+    columns of HOST_SUMMARY_FORMATS, from them: for each MAG, the MGE clusters
+    that it hosts (an empty field for the genomes that are no MAG).
 
     Returns
     -------
@@ -240,40 +374,77 @@ def cluster_summary(metacool, mc, layout):
     Raises
     ------
     metator.metacool.MetacoolError
-        If the genomes table lacks a column of the summary, or holds a value
-        that the format of its column does not write (an edit of the map
-        changed them since the run)."""
-    genomes = mc.genomes.set_index(mc.genomes["name"].astype(str))
-    missing = [column for column in layout.columns if column not in genomes.columns]
-    if missing:
-        raise mtmc.MetacoolError(
-            f"The genomes table of {metacool} lacks the column(s) {mtmc._shown(missing)} of the summary of its "
-            "clusters, which metator validation stored there (an edit of the map dropped them since): run metator "
-            "validation on the map again."
+        If the hosts that the map holds cannot be read (see
+        metator.host.stored_hosts)."""
+    values, layout = genome_summary(mc, table)
+    formats = dict(layout.formats)
+    hosts = mth.stored_hosts(metacool, mc)
+    if hosts is not None:
+        # The MGE clusters that each MAG hosts, from the hosts: none for the
+        # genomes that are no MAG.
+        mges_of = hosts.mges_of()
+        hosted = [mges_of.get(name) for name in layout.rows]
+        values = values.assign(
+            n_mges=pd.Series([None if mges is None else len(mges) for mges in hosted], index=values.index, dtype=object),
+            mges=pd.Series([None if mges is None else ",".join(mges) for mges in hosted], index=values.index, dtype=object),
         )
-    formats = {column: layout.formats[column] for column in layout.columns}
-    if mtmc.MGE_GENOME_COLUMN in genomes.columns:
-        for column, written in MGE_SUMMARY_FORMATS.items():
-            if column in genomes.columns and column not in formats:
-                formats[column] = written
-    for column, written in HOST_SUMMARY_FORMATS.items():
-        if column in genomes.columns and column not in formats:
-            formats[column] = written
-    listed = set(layout.rows)
-    rows = [row for row in layout.rows if row in genomes.index]
-    rows += [name for name in genomes.index if name != UNBINNED_GENOME and name not in listed]
-    values = genomes.loc[rows, list(formats)]
-    fields = {}
-    for column, written in formats.items():
-        try:
-            fields[column] = ["" if _missing(value) else written % value for value in values[column]]
-        except (TypeError, ValueError) as error:
-            raise mtmc.MetacoolError(
-                f"The column {column} of the genomes table of {metacool} holds a value that metator did not write "
-                f"there ({written}: {error}): an edit of the map changed it since. Run metator validation on the map "
-                "again."
-            ) from error
-    return pd.DataFrame(fields, index=pd.Index(rows, dtype=object), columns=list(formats), dtype=object)
+        formats.update(HOST_SUMMARY_FORMATS)
+    fields = {
+        column: ["" if _missing(value) else written % value for value in values[column]] for column, written in formats.items()
+    }
+    return pd.DataFrame(fields, index=pd.Index(layout.rows, dtype=object), columns=list(formats), dtype=object)
+
+
+def cluster_values(mc, table, clusters, members):
+    """The clusters table of the rounds of a map, as metator dump writes it
+    (clusters.txt): that of the map (clusters and members, see
+    metator.metacool.map_rounds), with what the map computes of each cluster
+    from its contigs, after its parent: its number of contigs and their length
+    (see metator.clusters.with_sizes), as the run wrote them, then, last, its
+    GC content (gc, as genome_values computes that of a genome), its hits
+    (hits: the read ends of its contigs' contacts) and the statistics of
+    metacooler (see metacooler.MetaCooler.cluster_stats): those of the
+    lengths of its contigs, and those of their marker genes, for a map with
+    them (an estimate of miComplete's numbers, but for the clusters whose
+    contigs were found together as one genome: markers_exact).
+
+    Parameters
+    ----------
+    mc : metacooler.MetaCooler
+        The map, opened.
+    table : pandas.DataFrame
+        The contig data of the contigs of the map, in its order (see
+        genome_values).
+    clusters, members : pandas.DataFrame
+        The tables of the rounds of the map, in the order of mc.clusters.
+
+    Returns
+    -------
+    pandas.DataFrame
+        A copy of clusters with those columns."""
+    names = table["Name"].astype(str).to_numpy()
+    lengths = pd.Series(table["Size"].to_numpy(), index=names)
+    sized = mtcl.with_sizes(clusters, members, lengths)
+    # Each member, by the position of the cluster in the table and of the
+    # contig in the map.
+    keys = pd.MultiIndex.from_frame(clusters[["round", "name"]].astype(str))
+    group = keys.get_indexer(pd.MultiIndex.from_frame(members[["round", "cluster"]].astype(str)))
+    contig = pd.Index(names).get_indexer(members["contig"].astype(str))
+    n = len(clusters)
+    sizes = table["Size"].to_numpy(dtype=np.float64)[contig]
+    gc = pd.to_numeric(table["GC_content"], errors="coerce").to_numpy(dtype=np.float64)[contig]
+    hits = pd.to_numeric(table["Hit"], errors="coerce").to_numpy(dtype=np.float64)[contig]
+    sized["gc"] = _weighted_mean(group, gc, sizes, n)
+    sized["hits"] = np.bincount(group, weights=np.nan_to_num(hits), minlength=n).astype(np.int64)
+    stats = mc.cluster_stats().reset_index(drop=True)
+    # The aggregates of the contig columns (gc, depth, ...: see
+    # metator.metacool.CONTIG_AGGREGATES) are the map's for any reader;
+    # clusters.txt keeps its own columns.
+    aggregated = {f"{column}_share" for column in mc.aggregates} | set(mc.aggregates)
+    for column in stats.columns:
+        if column not in ("round", "cluster") and column not in aggregated:
+            sized[column] = stats[column].to_numpy()
+    return sized
 
 
 def _missing(value):
@@ -361,24 +532,22 @@ DUMP_AGAIN = "No table was written: run metator dump again once the run that wri
 def read_run(metacool, remedy=DUMP_AGAIN):
     """The map of the clusters of a run, opened once, as metator dump and metator
     export read it, once refused what they refuse: a map without the clusters
-    of a validation, or whose clusters were edited since (see check_dumpable),
-    without the summary that metaTOR 2.0 records (see summary_layout), or
-    whose network is not the one that its clusters were made from (see
-    check_network). A read that spans a replacement of the map raises a
-    MapReplacedError, whose message ends with remedy.
+    of a validation (see check_dumpable), or whose network is not the one that
+    its clusters were made from (see check_network). A read that spans a
+    replacement of the map raises a MapReplacedError, whose message ends with
+    remedy.
 
     Returns
     -------
     tuple
-        The map, opened (a metacooler.MetaCooler); the layout of the summary
-        of its final clusters (see summary_layout); and its network, read
+        The map, opened (a metacooler.MetaCooler), and its network, read
         through it (see metator.network.stored_network): the contig data of
-        its contigs, and the network weighed with the stored normalization
-        (whose Hit column must be that of its contacts), which must be the one
-        that the clusters were made from."""
+        its contigs (their hits counted on its contacts), and the network
+        weighed with the stored normalization, which must be the one that the
+        clusters were made from."""
     with mtmc._metacooler_logging(), mtmc.read_errors(metacool, remedy):
         mc = mtmc.open_map(metacool)
-        layout = summary_layout(metacool, check_dumpable(metacool, mc))
+        check_dumpable(metacool, mc)
     try:
         stored = mtn.stored_network(metacool, mc)
     except mtmc.MapReplacedError as error:
@@ -390,7 +559,7 @@ def read_run(metacool, remedy=DUMP_AGAIN):
         ) from error
     with mtmc._metacooler_logging(), mtmc.read_errors(metacool, remedy):
         check_network(metacool, mc, stored)
-    return mc, layout, stored
+    return mc, stored
 
 
 def dump(metacool, outdir, force=False):
@@ -422,11 +591,10 @@ def dump(metacool, outdir, force=False):
     metator.metacool.MetacoolError
         If outdir holds one of the tables already (without force), or a
         directory in the place of one, the map cannot be read, holds no
-        clusters of a validation or clusters edited since (see check_dumpable),
-        no summary of them that metaTOR 2.0 records (see summary_layout), no
-        network, partition or summary that metaTOR stored, or a network other
-        than the one its clusters were made from (see check_network), or was
-        replaced while it was read, or a table cannot be written."""
+        clusters of a validation (see check_dumpable), no network or partition
+        that metaTOR stored, or a network other than the one its clusters were
+        made from (see check_network), or was replaced while it was read, or a
+        table cannot be written."""
     blocked = [name for name in TABLES if os.path.isdir(join(outdir, name)) and not os.path.islink(join(outdir, name))]
     if blocked:
         raise mtmc.MetacoolError(
@@ -440,18 +608,17 @@ def dump(metacool, outdir, force=False):
             "another output directory."
         )
     try:
-        mc, layout, stored = read_run(metacool)
+        mc, stored = read_run(metacool)
         with mtmc._metacooler_logging(), mtmc.read_errors(metacool, DUMP_AGAIN):
             data = contig_data_final(metacool, mc, stored.table)
-            summary = cluster_summary(metacool, mc, layout)
+            summary = cluster_summary(metacool, mc, stored.table)
             clusters, members = mtmc.map_rounds(mc)
-            # Each cluster with its number of contigs and their length, which
-            # the map computes, as the run wrote them in its clusters.txt: the
-            # MGE clusters too, which mges_bin_summary.tsv gave as
-            # ContigsNumber and BinLength.
-            contigs = mc.contigs
-            lengths = pd.Series(contigs["length"].to_numpy(), index=contigs["name"].astype(str).to_numpy())
-            clusters = mtcl.with_sizes(clusters, members, lengths)
+            # Each cluster with what the map computes of it: its number of
+            # contigs and their length, as the run wrote them in its
+            # clusters.txt, its GC content and its hits (the MGE clusters too,
+            # which mges_bin_summary.tsv gave as ContigsNumber, BinLength, GC
+            # and Hit), and its quality.
+            clusters = cluster_values(mc, stored.table, clusters, members)
     except mtmc.MapReplacedError as error:
         raise mtmc.MapReplacedError(
             f"{metacool} was replaced or written while metator dump read it, by a run that updated it: what was "

@@ -2,6 +2,7 @@
 # checked against its ground truth: network, partition, validation (with a
 # stub miComplete) and the whole pipeline.
 
+import io
 import json
 import os
 import random
@@ -17,10 +18,12 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
+from metacooler.schema import reserved_columns
 
 import metator.cli as mtcli
 import metator.clusters as mtcl
 import metator.dump as mtd
+import metator.host as mth
 import metator.metacool as mtmc
 import metator.network as mtn
 import metator.outputs as mto
@@ -77,24 +80,35 @@ def _kept(out):
     raise FileNotFoundError(f"No tables of a validation of {out}")
 
 
-def _summary_from_the_map(path):
-    """The summary of the final clusters of the run that wrote the map of the
-    clusters at path (cluster_summary.txt), as the map alone writes it again:
-    its genomes table holds the values, and its entry validation how they are
-    written (its rows, columns and their formats, see
-    metator.cli.validation_entry), an empty field for a missing value."""
-    mc = metacooler.MetaCooler(str(path))
-    entry = mc.metadata["metator"]["validation"]
-    genomes = mc.genomes.set_index("name")
-    columns, formats = entry["summary_columns"], entry["summary_formats"]
+# The columns of the summary of the genomes (cluster_summary.txt) that the map
+# computes from its contigs as the run did (see metator.dump.genome_values):
+# the others are miComplete's numbers, which the map computes from the marker
+# genes of its contigs (none in the mock community), and the GC content, within
+# 0.01 of miComplete's.
+AS_THE_RUN = ["Length", "Contigs", "N50", "L50", "N90", "L90", "recursive", "step", "parent", "HiC_abundance", "SG_abundance"]
 
-    def field(value, written):
-        return "" if value is None or value == "" or (isinstance(value, float) and np.isnan(value)) else written % value
 
-    lines = ["\t".join(["", *columns])]
-    for row in entry["summary_rows"]:
-        lines.append("\t".join([row, *(field(genomes.loc[row, column], formats[column]) for column in columns)]))
-    return "\n".join(lines) + "\n"
+def _check_summary_of_the_map(path, kept):
+    """The summary of the genomes of the map of the clusters at path, as metator
+    dump writes it (see metator.dump.cluster_summary), is the one that the run
+    wrote (kept: its cluster_summary.txt) for the rows, the columns, the values
+    that the map computes as the run did (AS_THE_RUN) and the GC content,
+    within 0.01 of miComplete's; miComplete's other numbers are those that
+    metacooler computes from the marker genes of the map (see
+    metacooler.MetaCooler.genome_stats)."""
+    mc, stored = mtd.read_run(str(path))
+    # As metator dump writes it, and as the test reads both.
+    text = mtd.cluster_summary(str(path), mc, stored.table).to_csv(sep="\t")
+    summary = pd.read_csv(io.StringIO(text), sep="\t", index_col=0, dtype=str, keep_default_na=False)
+    written = pd.read_csv(kept, sep="\t", index_col=0, dtype=str, keep_default_na=False)
+    assert (list(summary.index), list(summary.columns)) == (list(written.index), list(written.columns))
+    columns = [column for column in AS_THE_RUN if column in written.columns]
+    pd.testing.assert_frame_equal(summary[columns], written[columns])
+    assert ((summary["GC-content"].astype(float) - written["GC-content"].astype(float)).abs() <= 0.0101).all()
+    stats = mc.genome_stats().set_index("genome").loc[summary.index]
+    for column, stat in mtd.STATS_COLUMNS.items():
+        if column not in AS_THE_RUN:
+            assert summary[column].tolist() == [f"{value:.2f}" for value in stats[stat]], column
 
 
 def _named_edges(network, contig_data):
@@ -293,9 +307,9 @@ def test_validation_splits_a_merged_bin(
     # The bins of the split are recursive bins, of step 1; the others are not.
     assert list(summary.recursive) == list(summary.step > 0)
     assert summary.recursive.any() and not summary.recursive.all()
-    # The map alone writes the summary again, byte for byte: the map of the
-    # clusters, in the output directory.
-    assert _summary_from_the_map(out / metacool.name) == (_kept(out) / "cluster_summary.txt").read_text()
+    # The map alone writes the summary again: the map of the clusters, in the
+    # output directory.
+    _check_summary_of_the_map(out / metacool.name, _kept(out) / "cluster_summary.txt")
     # metacooler wrote the FASTA files of the clusters of the recursive step,
     # and indexed nothing beside the assembly.
     assert not os.path.exists(f"{metagenome_inputs['assembly']}.fxi")
@@ -664,8 +678,7 @@ def test_pipeline_recovers_the_genomes(metagenome, metagenome_inputs, tmp_path, 
     expected = 100 * bases / (truth.Length * truth.Abundance).sum()
     assert summary.SG_abundance.astype(float).to_numpy() == pytest.approx(expected[summary.index].to_numpy(), rel=0.1)
     # The contact map of the clusters, in the output directory: one bin per
-    # contig, one genome per cluster (the cluster summary columns with it),
-    # and every pair a contact.
+    # contig, one genome per cluster, and every pair a contact.
     written = out / metacool.name
     metacooler.validate(str(written))
     clr = cooler.Cooler(str(written))
@@ -675,15 +688,20 @@ def test_pipeline_recovers_the_genomes(metagenome, metagenome_inputs, tmp_path, 
     assert sorted(mc.contigs.name) == sorted(final.Name)
     assert dict(zip(mc.contigs.name, mc.contigs.genome_id.map(mc.genomes.name), strict=True)) == dict(host_bin)
     assert sorted(mc.genomes.name) == sorted(summary.index)
-    assert mc.genomes.set_index("name").Completeness[summary.index].to_numpy() == pytest.approx(summary.Completeness.to_numpy())
+    # The genomes table holds their names, and what metacooler computes of
+    # them: the map computes their values from their contigs.
+    assert set(mc.genomes.columns) <= set(reserved_columns("genomes"))
+    _check_summary_of_the_map(written, _kept(out) / "cluster_summary.txt")
     # What metaTOR measured on each contig (with a depth file and an
-    # enzyme: the four columns), not its bins, then its marker genes.
-    columns = ["GC_content", "Hit", "Shotgun_coverage", "Restriction_site"]
+    # enzyme: the three columns; never the hits, which the contacts give),
+    # not its bins; their marker genes, in the map's markers.
+    columns = mtmc.CONTIG_COLUMNS
     stored = [column for column in mc.contigs.columns if not column.startswith("qc_")]
-    assert stored == ["name", "length", "genome_id", *columns, *mtmc.MARKER_COLUMNS]
-    measured = final.set_index("Name").loc[mc.contigs.name, columns]
+    assert stored == ["name", "length", "genome_id", *columns]
+    assert mc.markers is not None and list(dict.fromkeys(mc.markers.sets["set"])) == ["Bact105", "Arch131"]
+    measured = final.set_index("Name").loc[mc.contigs.name]
     for column in columns:
-        assert mc.contigs[column].tolist() == measured[column].tolist(), column
+        assert mc.contigs[column].tolist() == mtmc.map_values(column, measured[mtmc.TABLE_COLUMNS[column]]).tolist(), column
     # Clean-up: no pyfastx index, no intermediate table in the output
     # directory (the tables of the validation stay in the temporary
     # directory, kept here as -N keeps it: see _keep_the_tables, and metator
@@ -704,8 +722,9 @@ def test_pipeline_recovers_the_genomes(metagenome, metagenome_inputs, tmp_path, 
 def test_pipeline_map_is_the_map_of_the_pairs(metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli):
     """The map that a run leaves is the map of the pairs of its input map and its
     final tables (see tests.maps.pairs_map): the same bins, contacts, contigs
-    table (column for column), genomes table (the columns of the cluster
-    summary and the contact statistics of each cluster) and QC block."""
+    table (column for column), genomes table (the names of the genomes and
+    what metacooler computes of them: the contact statistics of each one) and
+    QC block."""
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
     from_pairs = metacooler.from_pairs
     maps = []
@@ -731,7 +750,6 @@ def test_pipeline_map_is_the_map_of_the_pairs(metagenome, metagenome_inputs, tmp
         metagenome_inputs["pairs"],
         _kept(out) / "contig_data_final.txt",
         expected,
-        bin_summary=str(_kept(out) / "cluster_summary.txt"),
         assembly_name=clr.info["genome-assembly"],
         metadata={key: value for key, value in clr.info["metadata"]["metator"].items() if key != "version"},
     )
@@ -743,15 +761,14 @@ def test_pipeline_map_is_the_map_of_the_pairs(metagenome, metagenome_inputs, tmp
     assert "metator_empirical_hit" in bins.columns
     pd.testing.assert_frame_equal(bins.drop(columns="metator_empirical_hit", errors="ignore"), _whole(ref.bins()))
     pd.testing.assert_frame_equal(_whole(clr.pixels()), _whole(ref.pixels()))
-    # The run's map also stores the marker genes of its contigs, last, which
-    # the map of the pairs does not hold.
-    chroms = _whole(clr.chroms())
-    assert list(chroms.columns[-2:]) == list(mtmc.MARKER_COLUMNS)
-    pd.testing.assert_frame_equal(chroms.drop(columns=list(mtmc.MARKER_COLUMNS)), _whole(ref.chroms()))
+    # The run's map also stores the marker genes of its contigs, in its
+    # markers, which the map of the pairs does not hold.
+    pd.testing.assert_frame_equal(_whole(clr.chroms()), _whole(ref.chroms()))
+    assert metacooler.MetaCooler(str(written)).markers is not None
     _assert_normalized_as_the_network(written, tmp_path)
     genomes = metacooler.MetaCooler(str(written)).genomes
     pd.testing.assert_frame_equal(genomes, metacooler.MetaCooler(str(expected)).genomes)
-    assert {"Completeness", "qc_inter_genome"} <= set(genomes.columns)
+    assert "Completeness" not in genomes.columns and "qc_inter_genome" in genomes.columns
     info, ref_info = dict(clr.info), dict(ref.info)
     metadata, ref_metadata = info.pop("metadata"), ref_info.pop("metadata")
     assert metadata["qc"] == ref_metadata["qc"] and metadata["qc"]["n_pairs_read"] == len(metagenome.pairs)
@@ -761,9 +778,8 @@ def test_pipeline_map_is_the_map_of_the_pairs(metagenome, metagenome_inputs, tmp
     assert [entry["source"] for entry in metadata["reassign"]] == [str(metacool)]
     # The columns of the input map (tests.maps.contig_map), then those that
     # the run stores, once, as metator network stores them (dropped, then
-    # added), then the marker genes of the contigs.
-    assert len(metadata["annotate"]) == 4 and len(ref_metadata["annotate"]) == 1
-    assert metadata["annotate"][-1]["added"] == [f"contigs.{column}" for column in mtmc.MARKER_COLUMNS]
+    # added).
+    assert len(metadata["annotate"]) == 3 and len(ref_metadata["annotate"]) == 1
 
 
 def _whole(selector) -> pd.DataFrame:
@@ -880,7 +896,9 @@ def _assert_same_clusters(out, ref, contigs=None):
     for name, index in [("cluster_summary.txt", 0), ("clusters.txt", ["round", "name"])]:
         found = [table(run, name, index_col=index).sort_index() for run in (out, ref)]
         if contigs is not None:
-            found = [frame.drop(columns="SG_abundance") for frame in found]
+            # The shotgun abundance of a cluster of the summary: its share of
+            # the sequenced bases of the contigs of the map.
+            found = [frame.drop(columns="SG_abundance", errors="ignore") for frame in found]
         pd.testing.assert_frame_equal(found[0], found[1], check_exact=False, rtol=1e-12)
     members = [table(run, "cluster_members.txt").sort_values(["round", "cluster", "contig"]) for run in (out, ref)]
     pd.testing.assert_frame_equal(members[0].reset_index(drop=True), members[1].reset_index(drop=True))
@@ -929,11 +947,9 @@ def test_pipeline_from_a_metacool(metagenome, metagenome_inputs, tmp_path, monke
     # The contigs table of the input map: metacooler reassign relabels its
     # contigs in place (the same bins), and writes genome_id again, after the
     # other columns; metaTOR then stores its own columns last, as in the map
-    # of the first run: those of the network, then the marker genes, which
-    # the second run finds again in the same clusters.
+    # of the first run: those of the network.
     chroms, ref_chroms = _whole(clr.chroms()), _whole(ref.chroms())
-    columns = ["name", "length", "genome_id", "GC_content", "Hit", "Shotgun_coverage", "Restriction_site",
-               *mtmc.MARKER_COLUMNS]  # fmt: skip
+    columns = ["name", "length", "genome_id", *mtmc.CONTIG_COLUMNS]
     for table in [chroms, ref_chroms]:
         assert [column for column in table.columns if not column.startswith("qc_")] == columns
     pd.testing.assert_frame_equal(chroms[ref_chroms.columns], ref_chroms)
@@ -951,20 +967,23 @@ def test_pipeline_from_a_metacool(metagenome, metagenome_inputs, tmp_path, monke
     # overlapping clusters of the partition, each recursive step, and the
     # final clusters, the map's genomes.
     mc, ref_mc = metacooler.MetaCooler(str(written)), metacooler.MetaCooler(str(expected))
+    # The marker genes of the contigs, which the second run finds again in
+    # the same clusters.
+    for table in ["hits", "contigs"]:
+        pd.testing.assert_frame_equal(getattr(mc.markers, table), getattr(ref_mc.markers, table))
     assert mc.cluster_rounds == ref_mc.cluster_rounds
     names = [entry["name"] for entry in mc.cluster_rounds]
     assert names[:2] == ["core", "overlapping"] and names[-1] == "final"
     assert all(name == f"recursive_{step}" for step, name in enumerate(names[2:-1], start=1))
     pd.testing.assert_frame_equal(mc.clusters, ref_mc.clusters)
     pd.testing.assert_frame_equal(_members(mc), _members(ref_mc))
-    # Every overlapping cluster, those that reach --size with the columns of
-    # miComplete, which checked them; no FASTA file of them in the output
-    # directory.
+    # Every overlapping cluster, without miComplete's numbers, which the map
+    # computes from the marker genes of their contigs; no FASTA file of them
+    # in the output directory.
     final = pd.read_csv(_kept(mcool) / "contig_data_final.txt", sep="\t", dtype=str)
     overlapping = mc.clusters[mc.clusters["round"] == "overlapping"]
     assert set(overlapping.name) == {f"metator_{number}_00000" for number in set(final.Overlapping_cluster_ID) - {"-"}}
-    checked = overlapping["Weighted completeness"].notna()
-    assert checked.any() and (checked == (overlapping["length"] >= 50000)).all()
+    assert "Weighted completeness" not in mc.clusters.columns
     assert not (mcool / "overlapping_clusters").exists()
     genome_of = dict(zip(mc.contigs.name, mc.contigs.genome_id.map(mc.genomes.name), strict=True))
     final_members = mc.cluster_members("final")
@@ -980,8 +999,7 @@ def test_pipeline_from_a_metacool(metagenome, metagenome_inputs, tmp_path, monke
     )
     final = table["Final_cluster"].str.strip()
     binned = ~final.isin(mtmc.UNBINNED)
-    summary = str(_kept(mcool) / "cluster_summary.txt")
-    clusters = mtmc.FinalClusters(dict(zip(table["Name"][binned], final[binned], strict=True)), summary, None, {})
+    clusters = mtmc.FinalClusters(dict(zip(table["Name"][binned], final[binned], strict=True)), None, {})
     mtmc.write_map(str(expected), str(command), network=mtmc.Network(table, "None"), clusters=clusters)
     metacooler.validate(str(command), full=True)
     clr = cooler.Cooler(str(command))
@@ -992,11 +1010,11 @@ def test_pipeline_from_a_metacool(metagenome, metagenome_inputs, tmp_path, monke
     )
     pd.testing.assert_frame_equal(_whole(clr.pixels()), _whole(run_map.pixels()))
     # The marker genes of the contigs, which the map of the first run holds:
-    # kept where metacooler reassign carries them, the run stores them again,
-    # last, the same, found in the same clusters.
-    chroms, run_chroms = _whole(clr.chroms()), _whole(run_map.chroms())
-    assert list(run_chroms.columns[-2:]) == list(mtmc.MARKER_COLUMNS)
-    pd.testing.assert_frame_equal(chroms, run_chroms[chroms.columns])
+    # metacooler reassign carries them, as the run stores them again, the
+    # same, found in the same clusters.
+    pd.testing.assert_frame_equal(_whole(clr.chroms()), _whole(run_map.chroms()))
+    for table in ["hits", "contigs"]:
+        pd.testing.assert_frame_equal(getattr(metacooler.MetaCooler(str(command)).markers, table), getattr(mc.markers, table))
     pd.testing.assert_frame_equal(metacooler.MetaCooler(str(command)).genomes, genomes)
     assert clr.info["metadata"]["qc"] == metadata["qc"]
 
@@ -1005,15 +1023,15 @@ def test_pipeline_from_the_columns_of_a_metacool(metagenome, metagenome_inputs, 
     """From a map of the contigs whose contigs table holds what metaTOR measures
     with a depth file and an enzyme (see tests.maps.contig_map), a run without
     --depth and --enzyme reads the restriction sites and the coverage of the
-    contigs from its Restriction_site and Shotgun_coverage columns
-    (theoritical_hit needs both): the same network, tables and clusters as with
+    contigs from its n_restriction_sites and depth columns (theoritical_hit
+    needs both): the same network, tables and clusters as with
     them, byte for byte, and the map of its clusters stores them back."""
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
     common = ["-a", str(metagenome_inputs["assembly"]), "-m", "theoritical_hit", "-s", "50000", "-i", "10", "-j", "5",
               "-T", str(tmp_path / "tmp")]  # fmt: skip
     options = ["-d", str(metagenome_inputs["depth"]), "-e", "DpnII"]
     metacool = _contig_map(metagenome_inputs, tmp_path / "contigs.metacool")
-    columns = metacooler.MetaCooler(str(metacool)).contigs[["name", "Restriction_site", "Shotgun_coverage"]]
+    columns = metacooler.MetaCooler(str(metacool)).contigs[["name", "n_restriction_sites", "depth"]]
     runs = {"options": options, "map": []}
     for name, given in runs.items():
         random.seed(0)
@@ -1029,7 +1047,7 @@ def test_pipeline_from_the_columns_of_a_metacool(metagenome, metagenome_inputs, 
     pd.testing.assert_frame_equal(networks[0], networks[1])
     assert "SG_abundance" in pd.read_csv(_kept(by_map) / "cluster_summary.txt", sep="\t").columns
     (log,) = logs(by_map, "pipeline")
-    assert f"INFO :: The shotgun coverage of the contigs: the Shotgun_coverage column of {metacool}." in log.read_text()
+    assert f"INFO :: The shotgun coverage of the contigs: the depth column of {metacool}." in log.read_text()
     # Stored back: the map of the bins holds the values that the run read.
     for written in [by_map / metacool.name, by_options / metacool.name]:
         metacooler.validate(str(written), full=True)
@@ -1098,16 +1116,16 @@ def test_pipeline_from_a_filtered_metacool(metagenome, metagenome_inputs, tmp_pa
     assert cooler.Cooler(str(written)).pixels()[:]["count"].sum() == contacts
     # What metaTOR measured on the contigs of the map, which
     # contig_data_final.txt lists: metacooler annotate read the network's
-    # table, as the history of the map says, then the marker genes.
-    columns = ["GC_content", "Hit", "Shotgun_coverage", "Restriction_site"]
+    # table, as the history of the map says; their marker genes, in the
+    # map's markers.
+    columns = mtmc.CONTIG_COLUMNS
     stored = [column for column in mc.contigs.columns if not column.startswith("qc_")]
-    assert stored == ["name", "length", "genome_id", *columns, *mtmc.MARKER_COLUMNS]
-    measured = final.set_index("Name").loc[mc.contigs.name, columns]
+    assert stored == ["name", "length", "genome_id", *columns] and mc.markers is not None
+    measured = final.set_index("Name").loc[mc.contigs.name]
     for column in columns:
-        assert mc.contigs[column].tolist() == measured[column].tolist(), column
+        assert mc.contigs[column].tolist() == mtmc.map_values(column, measured[mtmc.TABLE_COLUMNS[column]]).tolist(), column
     assert "Contigs table" not in log.read_text()
-    assert mc.metadata["annotate"][-2]["contigs_table"].endswith("contig_data_network.txt")
-    assert mc.metadata["annotate"][-1]["contigs_table"].endswith(mtmc.MARKERS_FILE)
+    assert mc.metadata["annotate"][-1]["contigs_table"].endswith("contig_data_network.txt")
     assert not [path.name for path in mcool.iterdir() if path.name.startswith(".")]
 
 
@@ -1118,9 +1136,9 @@ def test_pipeline_from_pairs_or_bam_files(metagenome, metagenome_inputs, tmp_pat
     gives the clusters, the tables and the map of the clusters of a run from
     the map of those pairs, as metacooler create pairs makes it: the same bins,
     contacts, contigs, clusters and contact statistics. And, by default, the
-    step scaffold, before export, from those pairs, with instaGRAAL's refine:
-    its scaffolds/, and the columns of the scaffolds of the MAGs in the map,
-    which the run from the map of one bin per contig cannot give. The map
+    step scaffolds, before export, from those pairs, with instaGRAAL's refine:
+    its scaffolds/, and the scaffolds of the MAGs in the map, which the run
+    from the map of one bin per contig cannot give. The map
     that the run makes records the enzymes of --enzyme, as hicstuff records
     them, and so does the map of its clusters."""
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
@@ -1162,9 +1180,10 @@ def test_pipeline_from_pairs_or_bam_files(metagenome, metagenome_inputs, tmp_pat
         for table in ["bins", "pixels", "chroms"]:
             pd.testing.assert_frame_equal(getattr(clr, table)()[:], getattr(ref, table)()[:])
         mc, ref_mc = metacooler.MetaCooler(str(written)), metacooler.MetaCooler(str(expected))
-        scaffolded = list(mtmc.SCAFFOLD_GENOME_COLUMNS)
-        assert not set(scaffolded) & set(ref_mc.genomes.columns) and mc.genomes.scaffold_status.notna().any()
-        pd.testing.assert_frame_equal(mc.genomes.drop(columns=scaffolded), ref_mc.genomes)
+        # The scaffolds of its step scaffolds, which the run from the map has
+        # not: in their group, not the genomes table.
+        assert mc.scaffolds is not None and len(mc.scaffolds.genomes) and ref_mc.scaffolds is None
+        pd.testing.assert_frame_equal(mc.genomes, ref_mc.genomes)
         assert mc.cluster_rounds == ref_mc.cluster_rounds
         pd.testing.assert_frame_equal(mc.clusters, ref_mc.clusters)
         assert clr.info["metadata"]["qc"] == ref.info["metadata"]["qc"]
@@ -1187,14 +1206,14 @@ def test_pipeline_from_pairs_or_bam_files(metagenome, metagenome_inputs, tmp_pat
         assert sorted(path.name for path in out.iterdir()) == sorted(outputs)
         steps = [line.split(" :: ", 2)[2] for line in log.read_text().splitlines() if " :: INFO :: [" in line]
         assert steps == [
-            f"[1/8] map: the contact map of the contigs, from {what}",
-            f"[2/8] network: the contigs of {written} and their contacts",
-            "[3/8] partition: the clusters of the network",
-            "[4/8] validation: miComplete checks the clusters, and the contaminated ones are partitioned again",
-            "[5/8] markers: the marker genes of the contigs, as miComplete finds them in their clusters",
-            "[6/8] dendrogram: the genomes and the contigs of each genome, clustered hierarchically",
-            "[7/8] scaffold: the contigs of each MAG ordered and oriented into scaffolds by instaGRAAL",
-            "[8/8] export: the outputs of the run, from its map",
+            f"[1/7] map: the contact map of the contigs, from {what}",
+            f"[2/7] network: the contigs of {written} and their contacts",
+            "[3/7] partition: the clusters of the network",
+            "[4/7] validation: miComplete checks the clusters, the contaminated ones are partitioned again, and the "
+            "marker genes of the contigs are found in the final clusters",
+            "[5/7] dendrogram: the genomes and the contigs of each genome, clustered hierarchically",
+            "[6/7] scaffolds: the contigs of each MAG ordered and oriented into scaffolds by instaGRAAL",
+            "[7/7] export: the outputs of the run, from its map",
         ]
         # Without --mges, the run has no steps mge and host, and says so.
         assert "INFO :: No list of MGE contigs (--mges): the run has no steps mge and host, " in log.read_text()
@@ -1268,8 +1287,6 @@ def _annotated(objects):
     for entry in entries:
         if str(entry.get("contigs_table")).endswith("/contig_data_network.txt"):
             entry["contigs_table"] = "<the temporary contig data of the network>"
-        if str(entry.get("contigs_table")).endswith(f"/{mtmc.MARKERS_FILE}"):
-            entry["contigs_table"] = "<the temporary table of the markers>"
     return entries
 
 
@@ -1278,13 +1295,15 @@ def _without_run(objects):
     runs of the same clusters: the date the map was written (creation-date, an
     attribute of the file), the command line and the parameters of the run that
     wrote it and of the runs that stored its network, its partition and its
-    MGE clusters, and found their hosts (the command and parameters of the
-    entries of the metator key of its metadata, a JSON text: network,
-    partition, validation, and mge and host after them; and of the entry of the
-    round mge, which records the run that made it, in the attribute rounds of
-    the /clusters group, a JSON text), and the history of its metacooler
-    annotate edits, which records each store of the network (see _annotated):
-    the steps store it twice, with network and validation, pipeline once."""
+    MGE clusters, found the marker genes of its contigs and the hosts of its
+    MGE clusters (the command and parameters of the entries of the metator key
+    of its metadata, a JSON text: network, partition, validation, and mge and
+    host after them; of the entry of the round mge, which records the run that
+    made it, in the attribute rounds of the /clusters group, a JSON text; and
+    of the attribute parameters of the /markers group, a JSON text), and the
+    history of its metacooler annotate edits, which records each store of the
+    network (see _annotated): the steps store it twice, with network and
+    validation, pipeline once."""
     kind, members, attributes = objects["/"]
     kept = []
     for key, dtype, value in attributes:
@@ -1305,6 +1324,15 @@ def _without_run(objects):
                 for run in ["command", "parameters"]:
                     entry.pop(run, None)
         objects["/clusters"] = (kind, members, rounds)
+    if "/markers" in objects:
+        kind, members, attributes = objects["/markers"]
+        markers = []
+        for key, dtype, value in attributes:
+            if key == "parameters":
+                value = json.loads(value)
+                del value["command"], value["parameters"]
+            markers.append((key, dtype, value))
+        objects["/markers"] = (kind, members, markers)
     return objects
 
 
@@ -1344,7 +1372,7 @@ def test_a_cluster_partitioned_again_but_kept_whole(metagenome, metagenome_input
 
 def test_steps_on_a_map_give_the_map_of_pipeline(metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli):
     """The steps run one by one on a map (network MAP, partition MAP, validation
-    MAP, markers MAP) give the map that pipeline MAP gives, from copies of the same map of
+    MAP) give the map that pipeline MAP gives, from copies of the same map of
     the contigs, and the same tables: every group, soft link, dataset (its
     dtype, shape, chunks, compression and values) and attribute of the HDF5
     file, the network that both store included (the columns of the contigs
@@ -1355,7 +1383,8 @@ def test_steps_on_a_map_give_the_map_of_pipeline(metagenome, metagenome_inputs, 
     validation's), and the history of its metacooler annotate edits (see
     _without_run), in which the steps store the network twice, network MAP then
     validation MAP, which stores it again after its regroup, and pipeline once;
-    both store the markers of the contigs last."""
+    the validation stores the marker genes of the contigs in both (the
+    /markers group)."""
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.first_cluster_contaminated(metagenome))
     assembly = str(metagenome_inputs["assembly"])
     contig_map = _contig_map(metagenome_inputs, tmp_path / "contigs.metacool")
@@ -1382,8 +1411,8 @@ def test_steps_on_a_map_give_the_map_of_pipeline(metagenome, metagenome_inputs, 
     # The network, and nothing else.
     before, after = walk(contig_map), walk(metacool)
     changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
-    columns = {f"/contigs/{column}" for column in ["GC_content", "Hit", "Shotgun_coverage", "Restriction_site"]}
-    assert {"/", "/bins", "/bins/metator_empirical_hit", "/contigs", "/contigs/Hit"} <= changed
+    columns = {f"/contigs/{column}" for column in mtmc.CONTIG_COLUMNS}
+    assert {"/", "/bins", "/bins/metator_empirical_hit"} <= changed
     assert changed <= {"/", "/bins", "/bins/metator_empirical_hit", "/contigs", *columns}
     mc = metacooler.MetaCooler(str(metacool))
     assert mc.metadata["metator"]["network"]["parameters"]["normalization"] == "empirical_hit"
@@ -1422,7 +1451,6 @@ def test_steps_on_a_map_give_the_map_of_pipeline(metagenome, metagenome_inputs, 
     assert metadata == before_metadata
     assert {name: value for name, value in after.items() if not name.startswith("/clusters")} == before
     run_cli("validation", "input.metacool", *common, "-i", "5")
-    run_cli("markers", "input.metacool", "-a", assembly, "-o", "out", "-T", "tmp", "--inplace")
     # The step dendrogram of the pipeline, metacooler dendrogram's.
     metacooler.compute_dendrograms("input.metacool")
 
@@ -1439,28 +1467,26 @@ def test_steps_on_a_map_give_the_map_of_pipeline(metagenome, metagenome_inputs, 
     # network MAP stored, once it regrouped the map, which put the network
     # before the QC columns (see metator.metacool.write_map); pipeline
     # stores it once, after its regroup. The network comes last in both.
-    network = [f"contigs.{column}" for column in ["GC_content", "Hit", "Shotgun_coverage", "Restriction_site"]]
+    network = [f"contigs.{column}" for column in mtmc.CONTIG_COLUMNS]
     annotated = {name: _annotated(objects) for name, objects in found.items()}
-    markers = [f"contigs.{column}" for column in mtmc.MARKER_COLUMNS]
-    assert annotated["steps"][:-3] == annotated["pipeline"][:-1] and annotated["steps"][-1] == annotated["pipeline"][-1]
-    assert [(entry["dropped"], entry["added"]) for entry in annotated["steps"][-3:]] == [
-        (network, []),
-        ([], network),
-        ([], markers),
-    ]
-    assert annotated["pipeline"][-2]["added"] == network and annotated["pipeline"][-1]["added"] == markers
+    assert annotated["steps"][:-2] == annotated["pipeline"]
+    assert [(entry["dropped"], entry["added"]) for entry in annotated["steps"][-2:]] == [(network, []), ([], network)]
+    assert annotated["pipeline"][-1]["added"] == network
     columns = list(metacooler.MetaCooler(str(written["steps"])).contigs.columns)
-    assert columns[-6:] == [name[8:] for name in network + markers]
+    assert columns[-len(network) :] == [name[8:] for name in network]
     # What differs: the command lines and their parameters, those of
     # pipeline, and of network and validation.
     metator = {name: _metator_metadata(objects) for name, objects in found.items()}
-    for step in ["network", "partition", "validation", "markers"]:
+    for step in ["network", "partition", "validation"]:
         assert metator["pipeline"][step]["command"].startswith("metator pipeline input.metacool")
         assert metator["steps"][step]["command"].startswith(f"metator {step} input.metacool")
     validation = {name: entries["validation"] for name, entries in metator.items()}
     assert validation["steps"]["parameters"]["map"] == validation["pipeline"]["parameters"]["map"] == "input.metacool"
     assert "start" not in validation["steps"]["parameters"]
-    assert validation["steps"]["summary_columns"] == validation["pipeline"]["summary_columns"]
+    # The marker genes of the contigs, found by the validation of each.
+    markers = {name: metacooler.MetaCooler(str(path)).markers.parameters for name, path in written.items()}
+    assert markers["steps"]["command"].startswith("metator validation input.metacool")
+    assert markers["pipeline"]["command"].startswith("metator pipeline input.metacool")
     # Both partitioned the network that both maps store, which the
     # reassignment of the map of the clusters left as it was: a validation
     # reads it.
@@ -1554,7 +1580,7 @@ RECURSIVE_LOGS = {
 
 @pytest.mark.parametrize("case", list(RECURSIVE_LOGS))
 def test_the_log_follows_the_steps_of_the_run(case, metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli, logged):
-    """The log of a pipeline run marks its six steps ([1/6] network... [6/6]
+    """The log of a pipeline run marks its five steps ([1/5] network... [5/5]
     export), says
     how many clusters miComplete found contaminated, then follows each
     recursive step of the validation (Recursive step 1/9...), what it
@@ -1587,7 +1613,7 @@ def test_the_log_follows_the_steps_of_the_run(case, metagenome, metagenome_input
             "-i", "10", "-j", "5")  # fmt: skip
     messages = [message for level, message in logged() if level == "INFO"]
     stages = [message for message in messages if message.startswith("[")]
-    assert [stage[:5] for stage in stages] == ["[1/6]", "[2/6]", "[3/6]", "[4/6]", "[5/6]", "[6/6]"]
+    assert [stage[:5] for stage in stages] == ["[1/5]", "[2/5]", "[3/5]", "[4/5]", "[5/5]"]
     assert messages.index(stages[0]) < messages.index(stages[1]) < messages.index(stages[2])
     _, contaminated, expected = RECURSIVE_LOGS[case]
     checked = [message for message in messages if message.startswith("miComplete checked")]
@@ -1615,15 +1641,15 @@ def _mge_list(metagenome, path):
 
 def test_pipeline_with_mges_is_the_steps_one_by_one(metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli):
     """pipeline MAP --mges gives the map that the steps give one by one, network
-    MAP, partition MAP, validation MAP, markers MAP, then mge MAP --reassign and host MAP,
+    MAP, partition MAP, validation MAP, then mge MAP --reassign and host MAP,
     from copies of the same map of the contigs (see
     test_steps_on_a_map_give_the_map_of_pipeline: but the command lines of the
     runs), and, with export MAP -a ASSEMBLY last, the same outputs (see
-    _assert_same_outputs): its steps markers, mge and host, 4 to 6 here, are
-    markers, mge --reassign and host, on the map of its clusters, its step
-    dendrogram, 7, is metacooler dendrogram, and its step export, 8, is
-    export. Its log marks its eight steps. Each MGE cluster is a genome of
-    the map, and its host is the final cluster of the genome that hosts it.
+    _assert_same_outputs): its steps mge and host, 4 and 5 here, are mge
+    --reassign and host, on the map of its clusters, its step dendrogram, 6,
+    is metacooler dendrogram, and its step export, 7, is export. Its log marks
+    its seven steps. Each MGE cluster is a genome of the map, and its host is
+    the final cluster of the genome that hosts it.
     The outputs: fasta/mags, the MAGs without their MGE contigs, which
     fasta/mags_with-mges keeps; cool, a cool file per MAG with the MGE
     clusters that it hosts, balanced; and tables."""
@@ -1646,7 +1672,6 @@ def test_pipeline_with_mges_is_the_steps_one_by_one(metagenome, metagenome_input
     run_cli("network", "input.metacool", "-a", assembly, "-o", "out", "-T", "tmp", "--inplace")
     run_cli("partition", "input.metacool", "-o", "out", "-T", "tmp", "--inplace", "-i", "10")
     run_cli("validation", "input.metacool", *common, "-i", "5")
-    run_cli("markers", "input.metacool", "-a", assembly, "-o", "out", "-T", "tmp", "--inplace")
     run_cli("mge", "input.metacool", "-a", assembly, "-m", mges, "--reassign", "-o", "out", "-T", "tmp", "--inplace")
     run_cli("host", "input.metacool", "-o", "out", "--inplace")
     metacooler.compute_dendrograms("input.metacool")
@@ -1666,16 +1691,16 @@ def test_pipeline_with_mges_is_the_steps_one_by_one(metagenome, metagenome_input
     assert _without_run(found["steps"]) == _without_run(found["pipeline"])
     # What differs: the command lines of the runs, and their parameters.
     metator = {name: _metator_metadata(objects) for name, objects in found.items()}
-    assert set(metator["pipeline"]) == set(metator["steps"]) == {"network", "partition", "validation", "markers", "mge", "host"}
-    for step in ["markers", "mge", "host"]:
+    assert set(metator["pipeline"]) == set(metator["steps"]) == {"network", "partition", "validation", "mge", "host"}
+    for step in ["mge", "host"]:
         assert metator["pipeline"][step]["command"].startswith("metator pipeline input.metacool")
         assert metator["steps"][step]["command"].startswith(f"metator {step} input.metacool")
-    # The eight steps of the run, in its log, and no word of a stop.
+    # The seven steps of the run, in its log, and no word of a stop.
     (log,) = logs(pipeline, "pipeline")
     logged = log.read_text()
-    names = ["network", "partition", "validation", "markers", "mge", "host", "dendrogram", "export"]
+    names = ["network", "partition", "validation", "mge", "host", "dendrogram", "export"]
     assert re.findall(r" :: INFO :: \[([0-9])/([0-9])\] ([a-z]+): ", logged) == [
-        (str(number), "8", name) for number, name in enumerate(names, start=1)
+        (str(number), "7", name) for number, name in enumerate(names, start=1)
     ]
     assert "No list of MGE contigs" not in logged and "The run stopped" not in logged
     # Each MGE cluster, a genome of the map, and its host, the final cluster
@@ -1684,14 +1709,15 @@ def test_pipeline_with_mges_is_the_steps_one_by_one(metagenome, metagenome_input
     members = mc.cluster_members(mtcl.MGE)
     mge_of = dict(zip(members["contig"], members["cluster"], strict=True))
     genomes = mc.genomes
-    assert sorted(genomes.name[genomes.mge == "True"]) == sorted(set(mge_of.values()))
+    assert sorted(mtmc.mge_genomes(mc)) == sorted(set(mge_of.values()))
     final = mc.cluster_members(mtcl.FINAL)
     final_of = dict(zip(final["contig"], final["cluster"], strict=True))
-    clusters = mc.clusters[(mc.clusters["round"] == mtcl.MGE).to_numpy()].set_index("name")
+    hosts = mth.stored_hosts(str(written["pipeline"]), mc)
+    hosts_of = hosts.hosts_of()
     for mge in metagenome.mges:
         (cluster,) = {mge_of[contig.name] for contig in mge.contigs}
         (host,) = {final_of[contig.name] for contig in metagenome.molecule(mge.host).contigs}
-        assert (clusters.loc[cluster, "n_hosts"], clusters.loc[cluster, "hosts"]) == (1, host)
+        assert [mag for mag, _ in hosts_of[cluster]] == [host]
         # The MGE contigs: in the FASTA file of their host's final cluster
         # (the validation clusters them with it), not in that of its MAG.
         contigs = {contig.name for contig in mge.contigs}
@@ -1701,15 +1727,13 @@ def test_pipeline_with_mges_is_the_steps_one_by_one(metagenome, metagenome_input
     # contigs and stitched; cool: a cool file per MAG, its contigs and those of
     # the MGE clusters that it hosts, balanced (weights in its bins).
     genome_of = dict(zip(mc.contigs["name"], genomes["name"].to_numpy()[mc.contigs["genome_id"].to_numpy()], strict=True))
-    mags = list(genomes.name[genomes.mge == "False"])
+    mags = [name for name in genomes.name if name not in {*mtmc.mge_genomes(mc), "__unbinned__"}]
     assert sorted(path.name for path in (pipeline / "fasta" / "mags").iterdir()) == sorted(
         f"{mag}{suffix}" for mag in mags for suffix in (".fa", ".stitched.fa")
     )
     assert sorted(path.name for path in (pipeline / "cool").iterdir()) == sorted(f"{mag}.cool" for mag in mags)
-    hosted = {
-        name: mges.split(",") for name, mges in zip(genomes.name, genomes.mges, strict=True) if isinstance(mges, str) and mges
-    }
-    assert sorted(hosted) == sorted(clusters.hosts[clusters.n_hosts > 0])
+    hosted = {name: mges for name, mges in hosts.mges_of().items() if mges}
+    assert sorted(hosted) == sorted(mag for found in hosts_of.values() for mag, _ in found)
     for mag in mags:
         contigs = sorted(name for name, genome in genome_of.items() if genome == mag)
         assert sorted(synthetic.read_fasta(pipeline / "fasta" / "mags" / f"{mag}.fa")) == contigs
@@ -1725,7 +1749,7 @@ def test_pipeline_with_mges_again_on_the_map_it_wrote(metagenome, metagenome_inp
     them, and the hosts of the MGE clusters that the map holds; but not, once
     it has written the map of its clusters, that the map no longer holds the
     round mge and the hosts, which its steps mge and host store again (nor the
-    marker genes of its contigs, which its step markers stores again, nor the
+    marker genes of its contigs, which its validation finds again, nor the
     dendrograms, which its step dendrogram computes again)."""
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
     metacool = _contig_map(metagenome_inputs, tmp_path / "contigs.metacool")
@@ -1750,14 +1774,14 @@ def test_pipeline_with_mges_again_on_the_map_it_wrote(metagenome, metagenome_inp
     assert len(warnings) == 1 and re.fullmatch(replaced, warnings[0]), warnings
     mc = metacooler.MetaCooler(str(metacool))
     assert [entry["name"] for entry in mc.cluster_rounds][-1] == mtcl.MGE
-    assert set(mc.metadata["metator"]) == {"network", "partition", "validation", "markers", "mge", "host"}
-    assert (mc.genomes.mge == "True").any() and mc.genomes.n_mges.notna().any()
+    assert set(mc.metadata["metator"]) == {"network", "partition", "validation", "mge", "host"}
+    assert mtmc.mge_genomes(mc) and mtmc.holds_hosts(mc) and mtmc.holds_markers(mc)
     assert mc.dendrogram() is not None
 
 
 def test_pipeline_with_mges_without_host(metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli):
     """pipeline MAP --mges --no-host has the step mge, and not the step host: its
-    log marks seven steps, and says, where the step host would be, what
+    log marks six steps, and says, where the step host would be, what
     finds the hosts later. The map of its clusters holds the MGE clusters of
     the step mge, each a genome of the map, without hosts (no host entry in
     its metator metadata, no host column in its round mge or its genomes
@@ -1774,26 +1798,26 @@ def test_pipeline_with_mges_without_host(metagenome, metagenome_inputs, tmp_path
             "-i", "10", "-j", "5", "--mges", mges, "--no-host")  # fmt: skip
     (log,) = logs(out, "pipeline")
     logged = log.read_text()
-    names = ["network", "partition", "validation", "markers", "mge", "dendrogram", "export"]
+    names = ["network", "partition", "validation", "mge", "dendrogram", "export"]
     assert re.findall(r" :: INFO :: \[([0-9])/([0-9])\] ([a-z]+): ", logged) == [
-        (str(number), "7", name) for number, name in enumerate(names, start=1)
+        (str(number), "6", name) for number, name in enumerate(names, start=1)
     ]
     written = out / metacool.name
     said = (
         "INFO :: --no-host: the run has no step host, which finds the MAGs that host the MGE clusters: metator host "
         f"{written} stores them in the map of the clusters.\n"
     )
-    assert logged.index("[5/7] mge") < logged.index(said) < logged.index("[6/7] dendrogram")
+    assert logged.index("[4/6] mge") < logged.index(said) < logged.index("[5/6] dendrogram")
     assert "The run stopped" not in logged and "WARNING :: " not in logged.replace("WARNING :: Every bin of ", "")
     # The map: the MGE clusters, each a genome, without hosts.
     mc = metacooler.MetaCooler(str(written))
     assert [entry["name"] for entry in mc.cluster_rounds][-1] == mtcl.MGE
-    assert set(mc.metadata["metator"]) == {"network", "partition", "validation", "markers", "mge"}
+    assert set(mc.metadata["metator"]) == {"network", "partition", "validation", "mge"}
     assert not mtmc.holds_hosts(mc)
-    assert not {*mtmc.HOST_CLUSTER_COLUMNS, *mtmc.HOST_GENOME_COLUMNS} & {*mc.clusters.columns, *mc.genomes.columns}
+    assert mtmc.HOST_LINKS not in mc.link_sets
     clusters = sorted(set(mc.cluster_members(mtcl.MGE)["cluster"]))
     genomes = mc.genomes
-    assert clusters and sorted(genomes.name[genomes.mge == "True"]) == clusters
+    assert clusters and sorted(mtmc.mge_genomes(mc)) == clusters
     # The outputs: fasta/mges, no table or plot of the hosts, and the cool
     # file of each MAG, its contigs only.
     assert sorted(path.name for path in (out / "fasta" / "mges").iterdir()) == sorted(
@@ -1802,34 +1826,33 @@ def test_pipeline_with_mges_without_host(metagenome, metagenome_inputs, tmp_path
     assert sorted(path.name for path in (out / "tables").iterdir()) == sorted(mtd.TABLES)
     assert not (out / "plots" / "mge_hosts.pdf").exists()
     genome_of = dict(zip(mc.contigs["name"], genomes["name"].to_numpy()[mc.contigs["genome_id"].to_numpy()], strict=True))
-    mags = list(genomes.name[genomes.mge == "False"])
+    mags = [name for name in genomes.name if name not in {*clusters, "__unbinned__"}]
     assert sorted(path.name for path in (out / "cool").iterdir()) == sorted(f"{mag}.cool" for mag in mags)
     for mag in mags:
         contigs = sorted(name for name, genome in genome_of.items() if genome == mag)
         assert sorted(cooler.Cooler(str(out / "cool" / f"{mag}.cool")).chromnames) == contigs
     # The report: the MGE clusters, without hosts; the steps of the run, without
-    # host.
+    # host (markers, as the validation found the marker genes of the contigs).
     sections, tables = mtr.read_txt(out / "contigs.report.txt")
     assert sections["run"]["steps"] == "network,partition,validation,markers,mge,dendrogram"
     assert sections["mges"]["mge_clusters"] == str(len(clusters)) and "hosts" not in sections and "hosts" not in tables
     assert list(tables["mge_clusters"]["name"]) == clusters and tables["mge_clusters"]["n_hosts"].isna().all()
 
 
-@pytest.mark.parametrize("step", [4, 5, 6], ids=["markers", "mge", "host"])
+@pytest.mark.parametrize("step", [4, 5], ids=["mge", "host"])
 def test_pipeline_stopped_in_an_mge_step_keeps_its_clusters(step, metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli):
-    """A pipeline run with --mges that stops in its step 4, markers, leaves the
-    map of its clusters that step 3, the validation, wrote; one that stops in
-    its step 5, mge, the map with the marker genes of its contigs too, which
-    markers wrote; and one that stops in its step 6, host, the map with its MGE
-    clusters too, which mge wrote; the log says so, and what to run on the map
-    to complete the run: then metacooler dendrogram, the step dendrogram that
-    the run did not reach."""
+    """A pipeline run with --mges that stops in its step 4, mge, leaves the map of
+    its clusters that step 3, the validation, wrote, with the marker genes of
+    its contigs, which it found in them; and one that stops in its step 5,
+    host, the map with its MGE clusters too, which mge wrote; the log says so,
+    and what to run on the map to complete the run: then metacooler
+    dendrogram, the step dendrogram that the run did not reach."""
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
 
     def fails(*args, **kwargs):
         raise mtmc.MetacoolError("cannot")
 
-    failing = {4: "metator.markers.contig_markers", 5: "metator.mge.mge_binning", 6: "metator.host.find_hosts"}[step]
+    failing = {4: "metator.mge.mge_binning", 5: "metator.host.find_hosts"}[step]
     monkeypatch.setattr(failing, fails)
     metacool = _contig_map(metagenome_inputs, tmp_path / "contigs.metacool")
     mges = _mge_list(metagenome, tmp_path / "mges.txt")
@@ -1841,28 +1864,23 @@ def test_pipeline_stopped_in_an_mge_step_keeps_its_clusters(step, metagenome, me
     written = out / metacool.name
     metacooler.validate(str(written), full=True)
     mc = metacooler.MetaCooler(str(written))
-    held = ["network", "partition", "validation", *(["markers"] if step > 4 else []), *(["mge"] if step == 6 else [])]
+    held = ["network", "partition", "validation", *(["mge"] if step == 5 else [])]
     assert set(mc.metadata["metator"]) == set(held)
-    assert (mtcl.MGE in [entry["name"] for entry in mc.cluster_rounds]) == (step == 6)
-    assert all(column in mc.contigs.columns for column in mtmc.MARKER_COLUMNS) == (step > 4)
+    assert (mtcl.MGE in [entry["name"] for entry in mc.cluster_rounds]) == (step == 5)
+    assert mtmc.holds_markers(mc)
     # fasta/mges, made anew, holds the MGE clusters of mge; the hosts and
     # the outputs of the run (fasta/mags, cool, tables) are not written.
-    assert bool(list((out / "fasta" / "mges").iterdir())) == (step == 6)
+    assert bool(list((out / "fasta" / "mges").iterdir())) == (step == 5)
     assert not (out / "tables").exists() and not list((out / "fasta" / "mags").iterdir())
     assert not list((out / "cool").iterdir())
     (log,) = logs(out, "pipeline")
     name, what, finish = {
         4: (
-            "markers",
-            "the clusters of the run",
-            "metator markers, metator mge --reassign, metator host then metacooler dendrogram",
-        ),
-        5: (
             "mge",
             "the clusters of the run and the marker genes of its contigs",
             "metator mge --reassign, metator host then metacooler dendrogram",
         ),
-        6: (
+        5: (
             "host",
             "the clusters of the run, the marker genes of its contigs and their MGE clusters",
             "metator host then metacooler dendrogram",
@@ -1882,9 +1900,9 @@ def test_pipeline_with_mges_from_pairs_files(metagenome, metagenome_inputs, tmp_
     first, in a step more, then gives what it gives from that map, as
     metacooler create pairs makes it: the same clusters, MGE clusters and
     hosts, and the same files (the FASTA files of the clusters, of the MAGs and
-    of the MGE clusters, and the hosts). Its log marks its nine steps: map, the
-    three of the binning, markers, then mge and host, 6 and 7 here,
-    dendrogram, and export."""
+    of the MGE clusters, and the hosts). Its log marks its eight steps: map, the
+    three of the binning, then mge and host, 5 and 6 here, dendrogram, and
+    export."""
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
     assembly, depth = str(metagenome_inputs["assembly"]), str(metagenome_inputs["depth"])
     mges = _mge_list(metagenome, tmp_path / "mges.txt")
@@ -1910,17 +1928,17 @@ def test_pipeline_with_mges_from_pairs_files(metagenome, metagenome_inputs, tmp_
         ]
 
     assert rounds(maps["pairs"]) == rounds(maps["map"]) and rounds(maps["map"])[-1]["name"] == mtcl.MGE
-    genomes = maps["map"].genomes
-    assert (genomes.mge == "True").any() and genomes.n_mges.notna().any()
+    assert mtmc.mge_genomes(maps["map"]) and mtmc.holds_hosts(maps["map"])
+    pd.testing.assert_frame_equal(maps["pairs"].links(mtmc.HOST_LINKS), maps["map"].links(mtmc.HOST_LINKS))
     for directory in [MAGS_WITH_MGES, os.path.join("fasta", "mags"), os.path.join("fasta", "mges")]:
         files = [{path.name: path.read_bytes() for path in (tmp_path / name / directory).iterdir()} for name in runs]
         assert files[0] == files[1] and files[0], directory
     hosts = os.path.join("tables", "mge_hosts.txt")
     assert (tmp_path / "pairs" / hosts).read_bytes() == (tmp_path / "map" / hosts).read_bytes()
     (log,) = logs(tmp_path / "pairs", "pipeline")
-    names = ["map", "network", "partition", "validation", "markers", "mge", "host", "dendrogram", "export"]
+    names = ["map", "network", "partition", "validation", "mge", "host", "dendrogram", "export"]
     assert re.findall(r" :: INFO :: \[([0-9])/([0-9])\] ([a-z]+): ", log.read_text()) == [
-        (str(number), "9", name) for number, name in enumerate(names, start=1)
+        (str(number), "8", name) for number, name in enumerate(names, start=1)
     ]
 
 
@@ -2003,8 +2021,8 @@ def _assert_same_report(name, path, ref, without=None):
 def test_export_writes_the_outputs_of_a_run_again(metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli, logged):
     """metator export MAP -a ASSEMBLY writes the outputs of a run again from the
     map that pipeline --mges wrote, which it leaves as it was: the same files
-    (see _assert_same_outputs), the hosts found again with the thresholds of
-    the run. Without --assembly, the same but the FASTA files, which the log
+    (see _assert_same_outputs), the hosts as the run stored them in the map,
+    with its thresholds. Without --assembly, the same but the FASTA files, which the log
     says how to write. In an output directory that holds them, refused without
     -F, before anything is written, and replaced with it. A map written while
     export reads it is refused, at its end."""
@@ -2024,9 +2042,8 @@ def test_export_writes_the_outputs_of_a_run_again(metagenome, metagenome_inputs,
     assert _output_files(exported) and written.read_bytes() == before
     (log,) = logs(exported, "export")
     assert (
-        "INFO :: The hosts of the MGE clusters, found again from the network of the map with --min-share 10 and "
-        f"--min-contigs 5, as the host run recorded them: {exported / 'tables' / 'mge_hosts.txt'}, "
-        f"{exported / 'plots' / 'mge_hosts.pdf'}\n"
+        "INFO :: The hosts of the MGE clusters, as the host run stored them in the map (--min-share 10, "
+        f"--min-contigs 5): {exported / 'tables' / 'mge_hosts.txt'}, {exported / 'plots' / 'mge_hosts.pdf'}\n"
     ) in log.read_text()
 
     partial = tmp_path / "partial"
@@ -2229,13 +2246,16 @@ def test_pipeline_refuses_the_mge_files_of_an_earlier_version_before_any_work(
     assert (out / "mges_binned.fa").read_text() == ">MetaTOR_MGE_00001\nACGT\n"
 
 
-def test_the_map_holds_the_values_of_micomplete(metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli, logged):
-    """The map of the clusters holds the summary of the validation at full
-    precision (cluster_summary_full.txt, beside cluster_summary.txt, whose
-    floats have 2 decimals): a cluster of a weighted completeness of 0.8951
-    is an MQ MAG in the log of the run and in what export reads from the map
-    for its plots, not an HQ MAG of 0.90; metator dump writes
-    cluster_summary.txt as the run wrote it, its floats rounded."""
+def test_the_tables_of_the_run_hold_the_values_of_micomplete(
+    metagenome, metagenome_inputs, tmp_path, monkeypatch, run_cli, logged
+):
+    """The tables of the validation hold miComplete's numbers, at full precision
+    in cluster_summary_full.txt, beside cluster_summary.txt, whose floats have
+    2 decimals: a cluster of a weighted completeness of 0.8951 is an MQ MAG in
+    the log of the run, not an HQ MAG of 0.90. The map of the clusters holds
+    none of them: what export reads from the map for its tables and its plots
+    is the quality that metacooler computes from the marker genes of the
+    contigs of each genome (see metacooler.MetaCooler.genome_stats)."""
 
     def just_below(fasta_dir, outfile, threads):
         synthetic.write_micomplete_summary(fasta_dir, outfile, metagenome)
@@ -2255,16 +2275,20 @@ def test_the_map_holds_the_values_of_micomplete(metagenome, metagenome_inputs, t
     messages = [message for level, message in logged() if level == "INFO"]
     assert any(message.startswith("HQ MAGs: 4\t") for message in messages)
     assert any(message.startswith("MQ MAGs: 1\t") for message in messages)
-    mc = metacooler.MetaCooler(str(out / metacool.name))
-    genomes = mc.genomes.set_index("name")
-    (name,) = genomes.index[genomes["Weighted completeness"] == 0.8951]
-    assert mtv.bin_quality(0.8951, genomes.at[name, "Weighted redundancy"]) == "MQ"
-    rows = mc.metadata["metator"]["validation"]["summary_rows"]
-    assert mto.final_summary(mc, rows)[name]["Weighted completeness"] == 0.8951
-    # cluster_summary.txt, as the run wrote it and as dump writes it: 0.90.
+    # cluster_summary.txt, as the run wrote it: 0.90; cluster_summary_full.txt,
+    # 0.8951.
     tables = _kept(out)
+    full = pd.read_csv(tables / "cluster_summary_full.txt", sep="\t", index_col=0)
+    (name,) = full.index[full["Weighted completeness"] == 0.8951]
+    assert mtv.bin_quality(0.8951, full.at[name, "Weighted redundancy"]) == "MQ"
     summary = pd.read_csv(tables / "cluster_summary.txt", sep="\t", index_col=0, dtype=str)
     assert summary.at[name, "Weighted completeness"] == "0.90"
-    assert (out / "tables" / "cluster_summary.txt").read_bytes() == (tables / "cluster_summary.txt").read_bytes()
-    full = pd.read_csv(tables / "cluster_summary_full.txt", sep="\t", index_col=0)
-    assert full.at[name, "Weighted completeness"] == 0.8951
+    # The map: no value of miComplete; its summary, which the step export
+    # writes, and its plots, what metacooler computes from the marker genes.
+    mc, stored = mtd.read_run(str(out / metacool.name))
+    assert not {"Completeness", "Weighted completeness"} & {*mc.genomes.columns, *mc.clusters.columns}
+    stats = mc.genome_stats().set_index("genome")
+    dumped = pd.read_csv(out / "tables" / "cluster_summary.txt", sep="\t", index_col=0, dtype=str, keep_default_na=False)
+    assert dumped.at[name, "Weighted completeness"] == f"{stats.at[name, 'weighted_completeness']:.2f}"
+    plotted = mto.final_summary(mc, stored.table)
+    assert plotted[name]["Weighted completeness"] == stats.at[name, "weighted_completeness"]

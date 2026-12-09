@@ -11,15 +11,15 @@ metator --version
 
 As in `metator --help`, the commands are grouped in
 [Pipeline](#pipeline-commands) (`pipeline`), [Steps](#steps) (`network`,
-`partition`, `validation`, `markers`, `mge`, `host`, `scaffold`) and
+`partition`, `validation`, `markers`, `mge`, `host`, `scaffolds`) and
 [Outputs](#outputs) (`dump`, `export`, `report`).
 
 New to metaTOR? Start with the [Quickstart](quickstart.md) or
 [The end-to-end pipeline](end-to-end.md); for the clusters, see
 [Concepts](concepts.md). [Other tools](other-tools.md) replaces the commands
 that 2.0 removed (`qc`, `contactmap`, `metacool`, `pairs`) and the heatmap, GC
-and coverage plots; 1.x's `scaffold` gave way to a new [`scaffold`](#scaffold),
-with instaGRAAL.
+and coverage plots; 1.x's `scaffold` gave way to [`scaffolds`](#scaffolds), with
+instaGRAAL, which `scaffold` still runs.
 
 ## Conventions
 
@@ -32,7 +32,7 @@ with instaGRAAL.
 | Several enzymes | Comma-separated: `DpnII,HinfI`. A map that hicstuff made, or that a run made from pairs or BAM files with `--enzyme`, records the enzymes of its library, which a run from it takes without `--enzyme` (see [The enzymes of the library](formats.md#the-enzymes-of-the-library)). |
 | `-F, --force` | Replace what an earlier run of the command wrote in the output directory (map, folders, cluster plots, tables, report); without it, the command refuses. A `pipeline` or `export` run that writes no hosts (`pipeline` without `--mges` or with `--no-host`, `export` of a map without hosts) removes those of an earlier run, `tables/mge_hosts.txt` and `plots/mge_hosts.pdf`, which it refuses without `-F`: its report links only the hosts that its map holds. Outputs of earlier versions (1.x, development builds of 2.0: `final_clusters/`, `plot/`, `mges_binned.fa`…) are always refused and never removed. A run that updates its map in place first warns of the clusters it replaces. |
 | `-T, --tmpdir`, `-N, --no-clean-up` | Each run works in its own directory inside `-T`, removed at the end unless `-N` is given or the run fails; the log names it. |
-| Log files | `<name>.metator_<date>.log`, the date as `%Y%m%d%H%M%S` (`sample.metator_20261123225838.log`), in the output directory (`mge`: in the current directory; `scaffold` writes none, and logs to the terminal). It opens with the version, command line and options, and ends with the files written and the run time. `pipeline` numbers its steps: `[1/6] network` … `[4/6] markers`, `[5/6] dendrogram`, `[6/6] export`, plus `map` first from pairs or BAM files, `mge` and `host` before `dendrogram` with `--mges`, and `scaffold` before `export` whenever the run can scaffold (see [`pipeline`](#pipeline)); no `markers` with `--no-markers`, no `host` with `--no-host`, no `dendrogram` with `--no-dendrograms`, no `scaffold` with `--no-scaffold`. |
+| Log files | `<name>.metator_<date>.log`, the date as `%Y%m%d%H%M%S` (`sample.metator_20261123225838.log`), in the output directory (`mge`: in the current directory; `scaffolds` writes none, and logs to the terminal). It opens with the version, command line and options, and ends with the files written and the run time. `pipeline` numbers its steps: `[1/5] network` … `[3/5] validation`, `[4/5] dendrogram`, `[5/5] export`, plus `map` first from pairs or BAM files, `mge` and `host` before `dendrogram` with `--mges`, and `scaffolds` before `export` whenever the run can scaffold (see [`pipeline`](#pipeline)); no `host` with `--no-host`, no `dendrogram` with `--no-dendrograms`, no `scaffolds` with `--no-scaffold`. |
 | Random numbers | Louvain and Leiden (`partition`, `pipeline`, the recursive partition of `validation`) and `mge --random` draw new random numbers at each run, so two runs give close but not identical clusters. `--seed S` makes a run reproducible for the same map, options, igraph and metaTOR; `pipeline --seed S` gives the clusters of `partition --seed S` then `validation --seed S`. The map records the seed. |
 
 ### Files of a run { #files }
@@ -48,10 +48,10 @@ Besides its map and its log, a run writes:
 | `tables/` | `pipeline`; `host` | The tables of [`dump`](#dump), and `mge_hosts.txt` (`host`, `pipeline --mges` but with `--no-host`). |
 | `plots/` | `validation`, `host`, `pipeline` | PDF plots of the clusters and of the hosts. |
 | `<name>.report.txt`, `<name>.report.html`, `<name>.report_mqc.yaml` | `pipeline` | The report of the run. |
-| `scaffolds/` | `scaffold`, `pipeline` | The scaffolds of each MAG, their table, `scaffolds.txt`, and the map of the scaffolds, `<name>.scaffolds.metacool` (see [`scaffold`](#scaffold)). |
+| `scaffolds/` | `scaffolds`, `pipeline` | The scaffolds of each MAG, their table, `scaffolds.txt`, and the map of the scaffolds, `<name>.scaffolds.metacool` (see [`scaffolds`](#scaffolds)). |
 
 [`export`](#export) writes them all again from the map of a run, but
-`scaffolds/`, which [`scaffold`](#scaffold) writes; [`report`](#report) writes
+`scaffolds/`, which [`scaffolds`](#scaffolds) writes; [`report`](#report) writes
 the report alone.
 
 ## The inputs of a run { #inputs }
@@ -89,7 +89,7 @@ pairs or BAM files to make it from.
   replaced only with `-F`; `--inplace` is refused. If the run stops later, a
   new run can start from that map without reading the pairs again. Its
   metadata records the enzymes of `--enzyme`, as hicstuff's maps do: a run
-  from it, or `metator scaffold --pairs`, takes them without `--enzyme` (see
+  from it, or `metator scaffolds --pairs`, takes them without `--enzyme` (see
   [The enzymes of the library](formats.md#the-enzymes-of-the-library)).
 - **The pairs of BAM files** go to the temporary directory, one file per
   library (about 25 bytes per pair, plus the contig names; `-N` keeps them).
@@ -99,9 +99,9 @@ pairs or BAM files to make it from.
 
 ### `pipeline` { #pipeline }
 
-Run `network`, `partition`, `validation` and `markers` in one command; with
-`--mges`, then `mge` and `host` (`mge` only with `--no-host`); then
-`dendrogram` and `scaffold`; last, `export`. **Guide:**
+Run `network`, `partition` and `validation` in one command; with `--mges`,
+then `mge` and `host` (`mge` only with `--no-host`); then `dendrogram` and
+`scaffolds`; last, `export`. **Guide:**
 [Running the pipeline](guides/pipeline.md).
 
 ```console
@@ -115,13 +115,12 @@ metator pipeline [OPTIONS] INPUT...
   [The inputs of a run](#inputs)).
 - **Validation**: writes the map of the clusters, `fasta/mags_with-mges/` and
   `plots/`. It is the step that needs the most memory: miComplete runs
-  Prodigal and HMMER (pyrodigal, pyhmmer) on every cluster.
-- **Markers**: as [`markers`](#markers), finds miComplete's marker genes on
-  each contig, in its final cluster, and stores them in the map of the
-  clusters, with miComplete's default thresholds; with `--mges`, before the
-  step `mge` regroups the contigs, as its log and the report say. A map with
-  the markers costs more to read (see [`markers`](#markers)): `--no-markers`
-  leaves the step out, and `markers` stores them later.
+  Prodigal and HMMER (pyrodigal, pyhmmer) on every cluster. As
+  [`validation`](#validation) does, it finds miComplete's marker genes on
+  each contig, in its final cluster, as [`markers`](#markers) finds them, and
+  stores them in the map of the clusters, which computes the quality of its
+  genomes and clusters from them; with `--mges`, before the step `mge`
+  regroups the contigs, as its log and the report say.
 - **With `--mges`**: the step `mge` (as [`mge --reassign`](#mge)) clusters the
   MGE contigs, makes each MGE cluster a genome of the map and writes
   `fasta/mges/`; the step `host` (as [`host`](#host)) finds their host MAGs
@@ -138,7 +137,7 @@ metator pipeline [OPTIONS] INPUT...
   contigs of each genome, from the contacts within it, and stores the trees in
   the map (see [Dendrograms](formats.md#dendrograms)); `--no-dendrograms`
   leaves the step out, and `metacooler dendrogram MAP` stores them later.
-- **Scaffold**: the step `scaffold` (as [`scaffold`](#scaffold))
+- **Scaffolds**: the step `scaffolds` (as [`scaffolds`](#scaffolds))
   orders and orients the contigs of each MAG into scaffolds with instaGRAAL,
   stores them in the map of the clusters (each contig's scaffold, rank and
   orientation) and writes `scaffolds/`, with the map of the scaffolds,
@@ -148,8 +147,8 @@ metator pipeline [OPTIONS] INPUT...
   of 5 kb; or from its map, whose bins must then be within the contigs. A run
   that cannot scaffold, from a map of one bin per contig, or without
   instaGRAAL's refine (a warning: metaTOR depends on it), has no step
-  `scaffold`, and its log says why; `--scaffold` refuses such a run before any
-  work instead. `--no-scaffold` leaves the step out, and `scaffold` stores the
+  `scaffolds`, and its log says why; `--scaffold` refuses such a run before any
+  work instead. `--no-scaffold` leaves the step out, and `scaffolds` stores the
   scaffolds later. An enzyme that Biopython does not know is refused before
   any work, but with `--no-scaffold`.
 - **Export**: as [`export`](#export), writes all the outputs from the map,
@@ -167,8 +166,8 @@ metator pipeline [OPTIONS] INPUT...
 |---|---|---|
 | `INPUT...` | *required* | A map, an entry of a collection, or pairs or BAM files (see [The inputs of a run](#inputs) and [Starting from a contact map](guides/metacool.md#starting-from-a-contact-map)). |
 | `-a, --assembly` | *required* | The assembly FASTA file, plain or gzip-compressed. |
-| `-d, --depth` | none | Contig coverage from MetaBAT2's `jgi_summarize_bam_contig_depths`; replaces the map's `Shotgun_coverage` column. |
-| `-e, --enzyme` | none | The restriction enzymes; replaces the map's `Restriction_site` column. Without it, a run from a map takes the enzymes that the metadata of the map gives (hicstuff stores them, and so does a run from pairs or BAM files, those of `--enzyme`: see [The enzymes of the library](formats.md#the-enzymes-of-the-library)), as if given with it, else reads that column. The step `scaffold` counts the pairs of the run in their restriction fragments (see [`scaffold`](#scaffold)). |
+| `-d, --depth` | none | Contig coverage from MetaBAT2's `jgi_summarize_bam_contig_depths`; replaces the map's `depth` column. |
+| `-e, --enzyme` | none | The restriction enzymes; replaces the map's `n_restriction_sites` column. Without it, a run from a map takes the enzymes that the metadata of the map gives (hicstuff stores them, and so does a run from pairs or BAM files, those of `--enzyme`: see [The enzymes of the library](formats.md#the-enzymes-of-the-library)), as if given with it, else reads that column. The step `scaffolds` counts the pairs of the run in their restriction fragments (see [`scaffolds`](#scaffolds)). |
 | `-m, --normalization` | `empirical_hit` | `None`, `abundance`, `length`, `RS`, `empirical_hit` or `theoritical_hit` (see [Normalising the network](guides/network.md#normalising-the-network)); `RS` and `theoritical_hit` need restriction sites, `abundance` and `theoritical_hit` coverage. |
 | `-q, --min-quality` | `30` | BAM files only: the mapping quality both mates must reach. |
 | `-A, --algorithm` | `louvain` | `louvain` or `leiden`. |
@@ -179,21 +178,21 @@ metator pipeline [OPTIONS] INPUT...
 | `-j, --rec-iter` | `10` | Iterations of the recursive partition. |
 | `-P, --rec-overlap` | `90` | Overlap threshold (%) of the recursive partition. |
 | `--seed` | none | Seed of the partition and the recursive partition (see [Conventions](#conventions)). |
-| `--no-markers` | off | Leave out the step `markers`: the map of the clusters gets no marker genes of its contigs, and costs less to read; a map that held those of an earlier run keeps them. |
+| `--no-markers` | off | Taken for earlier command lines, and changes nothing, with a warning: the run has no step `markers`, as its validation finds the marker genes of the contigs in the final clusters. |
 | `--mges` | none | The MGE contigs, one name per line: adds the steps `mge` and `host` (`mge` only with `--no-host`). |
 | `--mge-threshold-bin` | `0.8` | `--threshold-bin` of the step `mge`. |
 | `--mge-min-share` | `10` | `--min-share` of the step `host`. |
 | `--mge-min-contigs` | `5` | `--min-contigs` of the step `host`. |
 | `--no-host` | off | Leave out the step `host` of a run with `--mges`: the map of the clusters gets no hosts of its MGE clusters, and the run writes neither `tables/mge_hosts.txt` nor `plots/mge_hosts.pdf` (those of an earlier run are refused without `-F`, and removed with it). `--mge-min-share` and `--mge-min-contigs`, the thresholds of the step, are refused with it. Without `--mges`, the run has no step `host` anyway. |
 | `--no-dendrograms` | off | Leave out the step `dendrogram`: the map of the clusters gets no dendrograms of its genomes and contigs. |
-| `--no-scaffold` | off | Leave out the step `scaffold`: the map of the clusters gets no scaffolds of its MAGs, and the run writes no `scaffolds/`. |
-| `--scaffold` | off | Require the step `scaffold`: a run that cannot scaffold (from a map of one bin per contig, or without instaGRAAL's refine) is refused before any work, rather than left without it. |
+| `--no-scaffold` | off | Leave out the step `scaffolds`: the map of the clusters gets no scaffolds of its MAGs, and the run writes no `scaffolds/`. |
+| `--scaffold` | off | Require the step `scaffolds`: a run that cannot scaffold (from a map of one bin per contig, or without instaGRAAL's refine) is refused before any work, rather than left without it. |
 | `-o, --outdir` | the current directory | The output directory. |
 | `-p, --prefix` | none | Name the clusters `<prefix>_metator_…`, and a map made from pairs or BAM files `<prefix>.metacool`; letters, digits, `_` and `-` only. |
 | `-F, --force` | off | Replace the map, outputs and report of an earlier run. With `--mges`, but `--no-host`, `tables/mge_hosts.txt` and `plots/mge_hosts.pdf` are replaced without it; without `--mges`, or with `--no-host`, the run writes neither, and those of an earlier run are refused without it and removed with it. |
-| `-T, --tmpdir` | `./tmp` | Temporary directory: the clusters that miComplete checks (up to the size of the assembly), its results, the validation tables, the table of the markers, a decompressed assembly and the pairs of BAM files; with the step `scaffold`, what refine reads and what the map of the scaffolds is made from (see [`scaffold`](#scaffold)). |
-| `-t, --threads` | `1` | Threads for the partition, miComplete, the markers and reading BAM files. |
-| `-N, --no-clean-up` | off | Keep the temporary directory: miComplete's results, the validation tables and the table of the markers. |
+| `-T, --tmpdir` | `./tmp` | Temporary directory: the clusters that miComplete checks (up to the size of the assembly), its results, the validation tables, a decompressed assembly and the pairs of BAM files; with the step `scaffolds`, what refine reads and what the map of the scaffolds is made from (see [`scaffolds`](#scaffolds)). |
+| `-t, --threads` | `1` | Threads for the partition, miComplete, the marker genes and reading BAM files. |
+| `-N, --no-clean-up` | off | Keep the temporary directory: miComplete's results and the validation tables (`cluster_summary.txt` holds miComplete's values, `cluster_summary_full.txt` at full precision). |
 | `--inplace` | off | Update `MAP` in place; refused for a collection entry and for pairs or BAM files. |
 
 ```bash
@@ -237,8 +236,9 @@ metator network [OPTIONS] INPUT...
 
 The run stores in the map:
 
-- the contig data, in the contigs table: `GC_content`, `Hit`, and
-  `Shotgun_coverage` and `Restriction_site` when known;
+- the contig data, in the contigs table: `gc`, and `depth` and
+  `n_restriction_sites` when known (the hits of the contigs are not stored:
+  each step counts them on the contacts of the map);
 - the network, as the bin weights `metator_<normalization>` (none for
   `None`), replacing an earlier network;
 - its command line, under `metator` → `network` in the metadata.
@@ -336,12 +336,16 @@ metator validation [OPTIONS] MAP
   `bins_size_distribution.pdf`, the size of the clusters by quality class (see
   [Cluster quality](concepts.md#cluster-quality)). A plot that fails is a
   warning.
-- **Stores** in the map the final clusters, their summary, every clustering
-  round and the normalization of the network, as `pipeline` does.
-- **Keeps** the validation tables (`cluster_summary.txt`,
-  `contig_data_final.txt`, `binning.txt`, `clusters.txt`,
-  `cluster_members.txt`) and `recursive_clusters/` in its temporary directory
-  only; [`dump`](#dump) writes the tables from the map.
+- **Stores** in the map the final clusters, every clustering round, the
+  normalization of the network and the marker genes of the contigs, found in
+  the final clusters as [`markers`](#markers) finds them, as `pipeline`
+  does. The map computes the summary of the clusters from them (see
+  [`dump`](#dump)).
+- **Keeps** the validation tables (`cluster_summary.txt` and
+  `cluster_summary_full.txt`, with miComplete's numbers, `contig_data_final.txt`,
+  `binning.txt`, `clusters.txt`, `cluster_members.txt`) and
+  `recursive_clusters/` in its temporary directory only; [`dump`](#dump)
+  writes the tables from the map.
 - **Refuses** a map without the network or the partition, or whose partition
   was made on another network (run `partition` again).
 
@@ -361,7 +365,7 @@ See [Step by step](guides/metacool.md#step-by-step).
 | `-p, --prefix` | none | Name the recursive clusters `<prefix>_metator_…`. |
 | `-F, --force` | off | Replace the map, `fasta/mags_with-mges/` and the cluster plots of an earlier run. |
 | `-T, --tmpdir` | `./tmp` | Temporary directory: the clusters that miComplete checks (up to the size of the assembly), its results, the validation tables and a decompressed assembly. |
-| `-t, --threads` | `1` | Threads for the partition and miComplete. |
+| `-t, --threads` | `1` | Threads for the partition, miComplete and the marker genes of the contigs. |
 | `-N, --no-clean-up` | off | Keep the temporary directory: miComplete's results and the validation tables. |
 | `--inplace` | off | Write the map of the clusters over `MAP`; refused for a collection entry. |
 
@@ -373,13 +377,16 @@ metator validation binning/sample.metacool -a assembly.fa -t 16 -o binning
 ### `markers` { #markers }
 
 Find miComplete's marker genes on each contig of the map, as miComplete finds
-them in a bin, and store them in the map: summed over a genome of the map,
-they give the completeness, redundancy, weighted completeness and weighted
-redundancy that miComplete gives it, with no gene to find again; summed over
-any other group of contigs, an estimate of those of a bin of them (see
-below). [`pipeline`](#pipeline) runs it after the validation. **API:**
-`metator.markers.contig_markers`, `metator.markers.marker_quality`,
-`metator.markers.stored_quality`, `metator.metacool.write_map`.
+them in a bin, and store them in the map's `/markers` group, with metacooler:
+metacooler computes the completeness, redundancy, weighted completeness and
+weighted redundancy of any group of contigs from them as it reads the map,
+those that miComplete gives a genome of the map, with no gene to find again,
+and an estimate of those of a bin of any other group (see below).
+[`validation`](#validation) and [`pipeline`](#pipeline) find them in their
+final clusters: run `markers` on a map whose genomes changed since, or whose
+genomes another binner made. **API:** `metator.markers.contig_markers`,
+`metator.metacool.write_map`; metacooler's `MetaCooler.genome_stats`,
+`MetaCooler.cluster_stats` and `MetaCooler.group_stats`.
 
 ```console
 metator markers [OPTIONS] MAP
@@ -393,7 +400,8 @@ metator markers [OPTIONS] MAP
   archaeal ones) in their proteins, E-values counted over the proteins of the
   genome. The hits are read as miComplete reads them, with its thresholds.
   Summed over a genome, the markers give exactly what miComplete gives its
-  FASTA file in map order (`fasta/mags/`, `metacooler fasta`).
+  FASTA file in map order (`fasta/mags/`, `metacooler fasta`), which
+  metacooler says (`markers_exact`).
 - **Other contigs.** miComplete finds no gene in a bin under 20 kb (with the
   12-bp linkers between its contigs), too little to train on. The contigs of
   such a genome, and those of `__unbinned__`, get their genes in metagenome
@@ -411,31 +419,27 @@ metator markers [OPTIONS] MAP
   came out exact; the merge of the MAGs of two organisms has a redundancy of
   1.6667 from the markers, 1.1827 from miComplete (see
   [Marker genes of the contigs](formats.md#marker-genes-of-the-contigs)).
-- **Stores** the markers of each contig in the contigs table, one column per
-  set (`markers_Bact105`, `markers_Arch131`: text, `Ribosomal_L22,SecY*2`;
-  `*0` for a marker that miComplete sees on the contig but drops, which counts
-  in the weighted completeness only; empty for none), and the run under
-  `metator` → `markers` in the metadata, with how the genes were found and
-  the markers and weights of both sets (see
+- **Stores** the markers in the `/markers` group of the map: the markers and
+  weights of both sets, the markers found on each contig (the copies that
+  miComplete keeps; `0` for a marker that miComplete sees on the contig but
+  drops, which counts in the weighted completeness only), the genes of each
+  contig and the genome that they were found in, and the run (its command
+  line, thresholds, and how the genes were found; see
   [Marker genes of the contigs](formats.md#marker-genes-of-the-contigs)).
-  They replace those of an earlier run, and so does `pipeline`, whose step
-  `markers` finds them again in its clusters.
+  They replace those of an earlier run, and so does a validation, which finds
+  them again in its final clusters. The columns `markers_Bact105` and
+  `markers_Arch131` and the `markers` metadata entry of a development build
+  of 2.0 go.
 - **Every other run keeps them**, those that regroup the contigs too
-  (`validation`, `mge --reassign`, `metacooler reassign`): they are facts
-  about the contigs. Their genes were found in the genomes as the run read
-  them, which the map records (`assignment_digest`, and the genomes trained
-  on, `trained_genomes`): a run that regroups the contigs into other genomes
-  says once, in its log, that the markers predate them, and
-  [`report`](#report) says so too (`markers_predate_genomes`). Run `markers`
-  again for the numbers that miComplete gives the genomes as they are now.
+  (`mge --reassign`, `metacooler reassign`): they are facts about the
+  contigs. Their genes were found in the genomes as the run read them, which
+  the group records (`assignment_digest`, and the genomes trained on,
+  `trained_genomes`): a run that regroups the contigs into other genomes says
+  once, in its log, that the markers predate them, and [`report`](#report)
+  says so too (`markers_predate_genomes`). Run `markers` again for the
+  numbers that miComplete gives the genomes as they are now.
 - **Refuses** an assembly that lacks a contig of the map, gives one another
   length, or names a contig by several records, before any work.
-- **On a map of many contigs**, the two columns cost time and memory each
-  time cooler opens the map, or metacooler reads its contigs table: about
-  0.3 s and 150 MB on a map of 20,566 contigs, in proportion to their number,
-  and `export` reads the map once per MAG; `pipeline --no-markers` leaves
-  them out (see
-  [Marker genes of the contigs](formats.md#marker-genes-of-the-contigs)).
 
 | Option | Default | Description |
 |---|---|---|
@@ -446,9 +450,9 @@ metator markers [OPTIONS] MAP
 | `--domain-cutoff` | `1e-05` | A hit whose best domain's E-value exceeds the protein's by more than this is dropped: miComplete's `--domain-cutoff`. |
 | `-o, --outdir` | the current directory | Output directory of the map and the log. |
 | `-F, --force` | off | Replace the map of an earlier run. |
-| `-T, --tmpdir` | `./tmp` | Temporary directory: the table of the markers (`contig_markers.txt`). |
+| `-T, --tmpdir` | `./tmp` | Taken for earlier command lines, and unused: the run writes no temporary file. |
 | `-t, --threads` | `1` | Threads: genomes, and groups of the other contigs, searched side by side. |
-| `-N, --no-clean-up` | off | Keep the temporary directory, and `contig_markers.txt`. |
+| `-N, --no-clean-up` | off | Taken for earlier command lines, and unused. |
 | `--inplace` | off | Store the markers in `MAP` itself; refused for a collection entry. |
 
 ```bash
@@ -478,14 +482,17 @@ metator mge [OPTIONS] MAP
 - **Writes** `fasta/mges/`, two files per MGE cluster:
   `MetaTOR_MGE_<ID>.fa`, its contigs, and `MetaTOR_MGE_<ID>.stitched.fa`, one
   record, its contigs joined by 200 `N`.
-- **Stores** the round `mge` (contigs, length, GC content, hits and
-  clustering score of each cluster), replacing an earlier one, and the run
-  under `metator` → `mge` in the metadata.
+- **Stores** the round `mge` (the contigs of each cluster and its clustering
+  score, `binning_score`; the map computes its length, GC content and hits
+  from its contigs, which [`dump`](#dump) writes), replacing an earlier one,
+  and the run under `metator` → `mge` in the metadata.
 - **`--reassign`** makes each MGE cluster a genome of the map
-  (`MetaTOR_MGE_<ID>`, with `GC`, `Hit` and `BinningScore`). Its contigs leave
-  the final clusters that held them, which keep their validation values (the
-  log names them); a final cluster left without contigs is no longer a genome.
-  The column `mge` of the genomes table is `True` for the MGE genomes.
+  (`MetaTOR_MGE_<ID>`): the genomes named after a cluster of the round `mge`
+  are the MGE genomes. Its contigs leave the final clusters that held them
+  (the log names them); a final cluster left without contigs is no longer a
+  genome. The map computes the values of each genome from its contigs, which
+  follow; metacooler blanks the results stored on a genome whose contigs
+  change (a column of `metacooler annotate`).
 - **Replacing the round `mge`** first undoes the earlier MGE genomes (their
   contigs go back to their final cluster) and drops the hosts that `host`
   stored, with a warning.
@@ -525,7 +532,8 @@ metator dump binning/sample.metacool -o tables
 Find the MAGs that host the MGE clusters of the map from their contacts, and
 store them in the map. [`pipeline --mges`](#pipeline) runs it after
 `mge --reassign`, but with `--no-host`. **API:** `metator.host.find_hosts`,
-`metator.host.write_hosts`, `metator.metacool.write_map`. **Guide:**
+`metator.host.stored_hosts`, `metator.host.write_hosts`,
+`metator.metacool.write_map`. **Guide:**
 [Clustering mobile genetic elements](guides/mge.md#the-hosts).
 
 ```console
@@ -547,14 +555,23 @@ metator host [OPTIONS] MAP
 - **Writes** `tables/mge_hosts.txt` and `plots/mge_hosts.pdf` (see
   [Hosts of the MGE clusters](formats.md#hosts-of-the-mge-clusters)),
   replacing earlier ones.
-- **Stores** the hosts as columns of the round `mge` (`n_hosts`, `hosts`,
-  `host_shares`) and of the genomes table (`n_mges`, `mges`), and the run
-  under `metator` → `host` in the metadata, with the digest of the network
-  (`network_digest`).
+- **Stores** the rows of `mge_hosts.txt` in the map, as its link set
+  `mge_hosts` (see [Hosts of the MGE clusters](formats.md#hosts-of-the-mge-clusters)):
+  one link per MGE cluster and MAG in contact, from the cluster of the round
+  `mge` to the genome, with the thresholds of the run. `export`, `report` and
+  `dump` read the hosts from there, and `metacooler dump -t links MAP` prints
+  them. The run is recorded under `metator` → `host` in the metadata, with
+  the digest of the network (`network_digest`).
 
 A run that later replaces the round `mge` (`mge`, but not `--random`), the
 genomes (`partition`, `validation`, `pipeline` without `--mges`) or the
-network (`network`) drops the hosts, with a warning: run `host` again.
+network (`network`) drops the hosts, with a warning: run `host` again. So
+does an edit of metacooler that changes the contacts or the MGE clusters; one
+that only moves them to other rows, or renames a MAG, keeps them. A
+`metacooler reassign` that moves a contig keeps the hosts of each MGE cluster
+in contact with neither the genomes it changes nor their contigs, and the
+set then says nothing of the other MGE clusters (its `unresolved` units,
+which metacooler names): run `host` again for theirs.
 
 | Option | Default | Description |
 |---|---|---|
@@ -570,7 +587,7 @@ network (`network`) drops the hosts, with a warning: run `host` again.
 metator host binning/sample.metacool -o binning
 ```
 
-### `scaffold` { #scaffold }
+### `scaffolds` { #scaffolds }
 
 Order and orient the contigs of each MAG of the map into scaffolds, from their
 Hi-C contacts, with instaGRAAL's refine, as instaGRAAL's CPU mode runs it
@@ -578,9 +595,11 @@ Hi-C contacts, with instaGRAAL's refine, as instaGRAAL's CPU mode runs it
 before `export`, whenever it can scaffold. **API:**
 `metator.scaffold.scaffold`. **Guide:**
 [Scaffolding the MAGs](guides/pipeline.md#scaffolding-the-mags).
+`metator scaffold`, its name in metaTOR 1.x, is an alias: it runs
+`metator scaffolds`.
 
 ```console
-metator scaffold [OPTIONS] MAP
+metator scaffolds [OPTIONS] MAP
 ```
 
 - **The MAGs**: the genomes of the map but `__unbinned__` and the MGE
@@ -632,16 +651,22 @@ metator scaffold [OPTIONS] MAP
   columns and those of `scaffolds.txt`, and their dendrograms when the map has
   some (see [The map of the scaffolds](formats.md#the-map-of-the-scaffolds)).
   It records the command line. A run that scaffolds no MAG writes none.
-- **Stores** the scaffolds in the map of the clusters, which keeps its order
-  (see [In the map of the clusters](formats.md#in-the-map-of-the-clusters)):
-  for each contig of a MAG scaffolded, its scaffold, its rank among the
-  contigs of its MAG in the order of their scaffolds, and its orientation
-  there (`scaffold`, `scaffold_rank`, `scaffold_orientation`), which a viewer
-  can order the contigs of each genome by, as chromosomix does; for each MAG,
-  the columns of `scaffolds.txt`; and the run, under `metator` → `scaffold`
-  of its metadata. Those of an earlier run are replaced; a later run that
-  regroups the contigs into other genomes (`validation`, `mge`) drops them,
-  with a warning. The run writes its map as [the steps](#conventions) do:
+- **Stores** the scaffolds in the map of the clusters, in its `/scaffolds`
+  group, with metacooler (see
+  [In the map of the clusters](formats.md#in-the-map-of-the-clusters)): the
+  pieces of the contigs of each scaffold, in order and oriented, the
+  junctions, the circular scaffolds and the status of each MAG; and the run,
+  under `metator` → `scaffolds` of its metadata. The map keeps its order and
+  its tables. metacooler reads them back (`MetaCooler.scaffolds`): for each
+  contig of a MAG scaffolded, its scaffold, its rank among the contigs of its
+  MAG in the order of their scaffolds, which a viewer orders the contigs of
+  each genome by, and its orientation there; for each MAG, its scaffolds,
+  their N50, its status. Those of an earlier run are replaced. A later run
+  that regroups the contigs (`validation`, `mge`), as `metacooler reassign`,
+  keeps those of each MAG whose contigs stay together; metacooler drops the
+  others, with a warning that names them and `metator scaffolds`, and
+  `metacooler merge`, whose summed contacts are other contacts, drops them
+  all. The run writes its map as [the steps](#conventions) do:
   `<name>.metacool` in the output directory, or `MAP` itself with
   `--inplace`, or when the output directory holds it.
 - **instaGRAAL** 0.3.0 or later, the first with refine, is a dependency of
@@ -660,18 +685,18 @@ metator scaffold [OPTIONS] MAP
 | `-F, --force` | off | Replace the map and the `scaffolds/` of an earlier run. |
 | `-T, --tmpdir` | `./tmp` | Temporary directory: the FASTA file of the contigs of each MAG and its contact map, which refine reads, and, with `--pairs`, the map of the contigs they are taken from (in restriction fragments with the enzymes of the library, else at 5 kb); then the cool file and the tables that the map of the scaffolds is made from, and, with `--pairs`, the map of the contigs that its contacts are counted in. |
 | `-t, --threads` | `1` | Threads binning the pairs. |
-| `-N, --no-clean-up` | off | Keep the temporary directory: `mags/<MAG>.fa` and `contacts_<MAG>.cool`, to run `instagraal-refine` on them with other parameters, and the tables of the scaffolds that the map stores (`contig_scaffolds.txt`, `mag_scaffolds.txt`). |
+| `-N, --no-clean-up` | off | Keep the temporary directory: `mags/<MAG>.fa` and `contacts_<MAG>.cool`, to run `instagraal-refine` on them with other parameters. |
 | `--inplace` | off | Store the scaffolds in `MAP` itself; refused for a collection entry. |
 
 ```bash
 # From the map of a run made from pairs files: their pairs give the contacts,
 # counted in the restriction fragments of DpnII, as instaGRAAL counts them;
 # the scaffolds are stored in the map, in place (binning holds it)
-metator scaffold binning/sample.metacool -a assembly.fa --pairs 'hicstuff_*/*.valid_idx.pairs.gz' -e DpnII -o binning
+metator scaffolds binning/sample.metacool -a assembly.fa --pairs 'hicstuff_*/*.valid_idx.pairs.gz' -e DpnII -o binning
 
 # From a map of hicstuff pipeline -M metacool, whose bins are within the
 # contigs; the map with the scaffolds written to scaffolded/sample.metacool
-metator scaffold binning/sample.metacool -a assembly.fa -o scaffolded
+metator scaffolds binning/sample.metacool -a assembly.fa -o scaffolded
 ```
 
 ## Outputs
@@ -695,19 +720,22 @@ metator dump [OPTIONS] MAP
 | Table | Contents |
 |---|---|
 | `contig_data_final.txt` | One row per contig, in the order of the map: `Name`, `Size`, `GC_content`, `Hit`, `Shotgun_coverage`, `Restriction_site`, the ID, contigs and size of its core, overlapping and recursive clusters, then `Final_cluster`, its genome (`ND` for none). No `ID` column. See [The contig data tables](formats.md#the-contig-data-tables). |
-| `cluster_summary.txt` | One row per genome, the final clusters first, then the MGE genomes, with the columns and formats that the validation recorded. MGE genomes add `GC`, `Hit`, `BinningScore` and `mge` (`True` or `False`); after `host`, `n_mges` and `mges` come last. |
+| `cluster_summary.txt` | One row per genome, the final clusters first, in the order of the validation, then the other genomes (the MGE genomes, a curation's), with the columns of metaTOR 1.x, each value computed from the map as it is (see [The summary of the clusters](formats.md#cluster-summary)): `Length` and `Contigs`, `GC-content`, the quality of the marker genes of its contigs and their genes (`CDs`), `N50` to `L90`, the recursive history of a final cluster (`recursive`, `step`, `parent`: empty for the other genomes), `HiC_abundance` and `SG_abundance`. After `host`, `n_mges` and `mges` come last: the MGE clusters that each MAG hosts, from the hosts in the map (empty for the genomes that are no MAG). |
 | `binning.txt` | Each contig of a genome and its genome, without a header: the binning that anvi'o imports. |
-| `clusters.txt`, `cluster_members.txt` | Every clustering round (`core`, `overlapping`, `recursive_<k>`, `final`, `mge`, `mge_random`), each cluster with its parent, `n_contigs`, `length` and the columns of its round; and the contigs of each cluster. After `mge`, `GC`, `Hit` and `BinningScore` (`NA` for the other rounds); after `host`, `n_hosts`, `hosts` and `host_shares`. |
+| `clusters.txt`, `cluster_members.txt` | Every clustering round (`core`, `overlapping`, `recursive_<k>`, `final`, `mge`, `mge_random`), each cluster with its parent, `n_contigs`, `length` and the columns of its round (`recursion_step` of the round `final`, `binning_score` of the round `mge`), then what the map computes of it from its contigs: `gc`, `hits`, `n50` to `l90`, and, from their marker genes, `marker_set` to `weighted_redundancy`, `n_genes` and `markers_exact`; and the contigs of each cluster. The hosts of the MGE clusters are in `mge_hosts.txt`, which `host` and `export` write. |
 | `network.txt` | The network, without a header: `contig1`, `contig2` and the weight of their edge (the contact count for `None`), one row per pair of contigs in contact, without contacts within a contig. See [The network](formats.md#the-network). |
 
 - **Genomes**: the tables follow the genomes of the map, which need not be the
   final clusters: the MGE genomes of `mge --reassign`, or a curation by hand
-  with `metacooler reassign`. Until a later command changes the genomes or
-  the rounds, the tables match those that the run kept in its temporary
-  directory.
+  with `metacooler reassign`. Each value comes from the contigs of a genome
+  as they are, so none goes stale. Until a later command changes the genomes
+  or the rounds, the tables match those that the run kept in its temporary
+  directory, but for the quality of the marker genes, which the map computes
+  from the markers that the validation found in the final clusters (those
+  of miComplete for a cluster whose genes were found together: see
+  [`markers`](#markers)), and the GC content, within 0.01 of miComplete's.
 - **Refused**: a map without the clusters of a validation, or without the
-  network or the partition of its run (the error names the step to run); a
-  map validated by a development build of 2.0 (run `validation` again); a map
+  network or the partition of its run (the error names the step to run); a map
   whose network was replaced after the run (run `network -n <normalization>`
   with the run's normalization, or `partition` and `validation` again).
 - **Output directory**: give the dump a directory of its own; a `validation`
@@ -742,7 +770,7 @@ metator export [OPTIONS] MAP
 | `fasta/mags/` | Each MAG as its contigs and stitched, as `pipeline` writes it. | `--assembly` |
 | `fasta/mges/`, `fasta/mges_random/` | Each MGE cluster of the round `mge` (`mge_random`), as `mge` writes it. | `--assembly`, the round |
 | `cool/` | One balanced cool file per MAG, with the MGE clusters it hosts. | |
-| `tables/` | The tables of [`dump`](#dump), and `mge_hosts.txt`, found again with the thresholds that the host run recorded. | `mge_hosts.txt`: hosts in the map |
+| `tables/` | The tables of [`dump`](#dump), and `mge_hosts.txt`, as the host run stored it in the map. | `mge_hosts.txt`: hosts in the map |
 | `plots/` | The plots of the final clusters, from the miComplete values in the map, and `mge_hosts.pdf`. | `mge_hosts.pdf`: hosts in the map |
 | `<name>.report.txt`, `<name>.report.html`, `<name>.report_mqc.yaml` | The report, as [`report`](#report) writes it, last. | |
 

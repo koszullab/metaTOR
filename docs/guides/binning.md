@@ -61,10 +61,11 @@ of its own contigs:
 The parts larger than `--size`, the **recursive clusters**, are checked in
 turn. They replace the cluster when the most complete of them keeps enough
 of its completeness: more than 0.4 + (c − 0.4) / 1.6 for a cluster of
-completeness c. Otherwise the cluster is kept whole. This repeats on the
-recursive clusters that are still contaminated, for at most 9 steps. When a
-cluster is replaced, the contigs of its smaller parts are left out of the
-final clusters (`ND`).
+completeness c. Otherwise the cluster is kept whole, as is a contaminated
+cluster whose contigs share no contact (a single contig, say), which has no
+network to partition again. This repeats on the recursive clusters that are
+still contaminated, for at most 9 steps. When a cluster is replaced, the
+contigs of its smaller parts are left out of the final clusters (`ND`).
 
 ## Outputs
 

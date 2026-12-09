@@ -38,7 +38,9 @@ import numpy as np
 import pandas as pd
 
 import metator.clusters as mtcl
+import metator.dump as mtd
 import metator.figures as mtf
+import metator.host as mth
 import metator.metacool as mtmc
 from metator.log import logger
 
@@ -172,54 +174,51 @@ def mge_groups(mc, name=mtcl.MGE):
     return {cluster: sorted(contigs, key=lambda contig: (-lengths[contig], contig)) for cluster, contigs in groups.items()}
 
 
-def final_summary(mc, rows):
+def final_summary(mc, table):
     """The final clusters of a map (mc, opened) as the plots of the validation
-    read them (see metator.figures.plot_figures): by name, those of the summary
-    of the run (rows, see metator.dump.summary_layout) that are genomes of the
-    map, in its order, with their Length, Weighted completeness and Weighted
-    redundancy, as its genomes table holds them: the values of the summary,
-    which cluster_summary.txt rounds to 2 decimals, where the validation drew
-    the values of miComplete."""
-    genomes = mc.genomes.set_index(mc.genomes["name"].astype(str))
+    read them (see metator.figures.plot_figures): by name, those of the round
+    final that are genomes of the map, in its order, with their Length,
+    Weighted completeness and Weighted redundancy, as the summary of the run
+    computes them from the map (see metator.dump.genome_summary; table: the
+    contig data of its contigs), where the validation drew the values of
+    miComplete. A genome without them (a map without the marker genes of its
+    contigs) is left out."""
+    summary, _ = mtd.genome_summary(mc, table)
+    final = mtd.final_history(mc)
     return {
-        name: {column: float(genomes.at[name, column]) for column in mtf.PLOTTED_COLUMNS}
-        for name in rows
-        if name in genomes.index
+        name: {column: float(summary.at[name, column]) for column in mtf.PLOTTED_COLUMNS}
+        for name in summary.index
+        if name in final and summary.loc[name, mtf.PLOTTED_COLUMNS].notna().all()
     }
 
 
 def map_mags(mc):
     """The MAGs of a map (mc, opened), in the order of its genomes table: its
-    genomes but __unbinned__ and the MGE genomes, those that its column mge
-    says are and those named after a cluster of its round mge (see
+    genomes but __unbinned__ and the MGE genomes, those named after a cluster
+    of its round mge (see metator.metacool.mge_genomes and
     metator.host.map_bins)."""
-    names = [str(name) for name in mc.genomes["name"]]
     mges = set(mtmc.mge_genomes(mc))
-    if mtcl.MGE in [entry.get("name") for entry in mc.cluster_rounds]:
-        mges |= set(mc.cluster_members(mtcl.MGE)["cluster"].astype(str))
-    return [name for name in names if name != mtmc.UNBINNED_GENOME and name not in mges]
+    return [str(name) for name in mc.genomes["name"] if str(name) != mtmc.UNBINNED_GENOME and str(name) not in mges]
 
 
-def hosted_mges(mc):
-    """The MGE clusters that each MAG of a map hosts (mc, opened), by MAG, as
-    metator host stores them in its genomes table (its column mges, names
-    separated by commas): none for a map without hosts."""
-    genomes = mc.genomes
-    if "mges" not in genomes.columns:
+def hosted_mges(metacool, mc):
+    """The MGE clusters that each MAG of a map hosts (mc, opened; metacool, its
+    path or URI, for the messages), by MAG, in the order of its genomes table,
+    each list in the order of the round mge, as metator host stored them in
+    the map (see metator.host.stored_hosts): the MAGs that host at least one;
+    none for a map without hosts."""
+    hosts = mth.stored_hosts(metacool, mc)
+    if hosts is None:
         return {}
-    return {
-        str(name): [mge for mge in str(mges).split(",") if mge and mge != "nan"]
-        for name, mges in zip(genomes["name"], genomes["mges"], strict=True)
-        if isinstance(mges, str) and mges
-    }
+    return {name: mges for name, mges in hosts.mges_of().items() if mges}
 
 
-def plot_inputs(mc, rows):
+def plot_inputs(mc, table):
     """What the plots of the final clusters of a map (mc, opened) are drawn from,
     as the validation draws them (see metator.figures.plot_figures): the length
     of its contigs, as a Size column, and the summary of its final clusters
-    (rows: their names, see final_summary)."""
-    return pd.DataFrame({"Size": mc.contigs["length"].to_numpy()}), final_summary(mc, rows)
+    (see final_summary; table: the contig data of its contigs)."""
+    return pd.DataFrame({"Size": mc.contigs["length"].to_numpy()}), final_summary(mc, table)
 
 
 def write_cool_files(metacool, outdir, mags, hosted=None):

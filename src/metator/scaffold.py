@@ -2,7 +2,7 @@
 
 """The scaffolds of the MAGs of a map, by instaGRAAL.
 
-The step scaffold of a run (``metator scaffold``, and ``metator pipeline``
+The step scaffolds of a run (``metator scaffolds``, and ``metator pipeline``
 whenever it can scaffold) orders and orients the contigs of each MAG of the
 map of its clusters into scaffolds, from their Hi-C contacts, as instaGRAAL's
 CPU mode does (``instagraal-endtoend --mode cpu``:
@@ -32,10 +32,11 @@ contig, which tells nothing of where the contacts are on a contig.
 The step writes in ``scaffolds/`` (SCAFFOLDS_DIR) of the output directory,
 for each MAG, its scaffolds and what refine wrote of them, the scaffolds
 named after it (``<MAG>_scaffold_1``...), and a table of the MAGs
-(SUMMARY_FILE). The map of the clusters stores them, in its order: where each
-contig of a MAG is in its scaffolds (see contig_places), and the scaffolds of
-each MAG (see map_scaffolds), which metator.cli stores in it
-(metator.metacool.SCAFFOLD_ENTRY).
+(SUMMARY_FILE). The map of the clusters stores them, in its order, in its
+/scaffolds group (see map_scaffolds), which metator.cli stores in it
+(metator.metacool.SCAFFOLD_ENTRY): the parts of the contigs of each scaffold,
+in order, and the status of each MAG; metacooler reads back where each contig
+is in them.
 
 Then the map of the scaffolds (``<name>.scaffolds.metacool``, MAP_SUFFIX):
 the map of the clusters, its contigs replaced by the scaffolds of the MAGs,
@@ -129,17 +130,22 @@ MAP_SUFFIX = ".scaffolds.metacool"
 
 #: The columns of the contigs table of the map that each sequence of the map
 #: of the scaffolds has from those of its contigs: their mean, weighted by
-#: their length (MEAN_COLUMNS), or their sum (SUM_COLUMNS); a contig in parts
-#: shares its value between them by their length. The others are not carried.
-MEAN_COLUMNS = ("GC_content", "Shotgun_coverage")
-SUM_COLUMNS = ("Hit", "Restriction_site")
+#: their length (MEAN_COLUMNS), or their sum, rounded (SUM_COLUMNS); a contig
+#: in parts shares its value between them by their length. The others are
+#: not carried: the hits of each sequence are counted on the contacts of the
+#: map of the scaffolds (see metator.network.contig_hits).
+MEAN_COLUMNS = ("gc", "depth")
+SUM_COLUMNS = ("n_restriction_sites",)
 
 #: The columns of SUMMARY_FILE that the genomes table of the map of the
-#: scaffolds has, for each MAG, and their names there: those that the map of
-#: the clusters stores (metator.metacool.SCAFFOLD_GENOME_COLUMNS).
-GENOME_COLUMNS = dict(
-    zip(("scaffolds", "scaffold_N50", "largest_scaffold", "circular", "status"), mtmc.SCAFFOLD_GENOME_COLUMNS, strict=True)
-)
+#: scaffolds has, for each MAG, and their names there.
+GENOME_COLUMNS = {
+    "scaffolds": "scaffolds",
+    "scaffold_N50": "scaffold_N50",
+    "largest_scaffold": "largest_scaffold",
+    "circular": "circular_scaffolds",
+    "status": "scaffold_status",
+}
 
 #: The pixels of a map read at a time, when they are moved onto the scaffolds.
 CHUNKSIZE = 5_000_000
@@ -158,7 +164,7 @@ INSTALL = 'pip install "instagraal>=0.3.0"'
 
 
 class ScaffoldError(mtmc.MetacoolError):
-    """The step scaffold cannot run; the message says why."""
+    """The step scaffolds cannot run; the message says why."""
 
 
 def has_refine():
@@ -192,7 +198,7 @@ def check_refine():
     """Refuse a run without instaGRAAL's refine (see refine_missing): a
     ScaffoldError that says how to install it."""
     if (missing := refine_missing()) is not None:
-        raise ScaffoldError(f"The step scaffold needs instaGRAAL's refine, and {missing}: {INSTALL}.")
+        raise ScaffoldError(f"The step scaffolds needs instaGRAAL's refine, and {missing}: {INSTALL}.")
 
 
 def resolves_contigs(mc):
@@ -502,10 +508,9 @@ def sequence_pieces(contigs, layout, junction=JUNCTION):
         raise ScaffoldError(f"Scaffolds are named as contigs of the map: {mtmc._shown(clashes)}.")
     whole = pd.DataFrame({"sequence": others, "contig": others, "orientation": 1, "start": 0, "end": lengths[others].to_numpy()})
     pieces = pd.concat([layout, whole], ignore_index=True).astype({"orientation": np.int64, "start": np.int64, "end": np.int64})
-    names, contig = pieces["sequence"].to_numpy(), pieces["contig"].to_numpy()
+    names = pieces["sequence"].to_numpy()
     first = np.r_[True, names[1:] != names[:-1]]
-    # A junction before each part that follows a part of another contig.
-    joined = pd.Series(np.r_[False, contig[1:] != contig[:-1]] & ~first, dtype=np.int64)
+    joined = pd.Series(junctions(pieces), dtype=np.int64)
     sizes = pieces["end"] - pieces["start"]
     pieces["offset"] = (
         sizes.groupby(pieces["sequence"], sort=False).cumsum()
@@ -520,39 +525,30 @@ def sequence_pieces(contigs, layout, junction=JUNCTION):
     return pieces, sequences
 
 
-def contig_places(layout, contigs):
-    """Where each contig of the scaffolds is in them (layout: the parts of their
-    contigs, see read_info_frags, the scaffolds of each MAG in their order), as
-    the map of the clusters stores it (see metator.metacool.Scaffolds): a row
-    per contig, by name (Name), with its scaffold, its rank among the contigs
-    of its MAG (contigs: the genome of each, by name), from 1, in the order of
-    the scaffolds and of the contigs in each (scaffold_rank), and its
-    orientation there, 1 as in the assembly, -1 reverse complemented
-    (scaffold_orientation). A contig in two parts, at the cut of a circular
-    scaffold, is where its first part is."""
-    first = layout.drop_duplicates("contig", keep="first")
-    genome = contigs["genome"].reindex(first["contig"]).to_numpy()
-    return pd.DataFrame(
-        {
-            "Name": first["contig"].to_numpy(),
-            "scaffold": first["sequence"].to_numpy(),
-            "scaffold_rank": (first.groupby(genome, sort=False).cumcount() + 1).to_numpy(dtype=np.int64),
-            "scaffold_orientation": first["orientation"].to_numpy(dtype=np.int64),
-        }
-    )
+def junctions(pieces):
+    """Whether each part of a contig of the sequences (pieces: their sequence
+    and contig, in order) is joined to the part before it in its sequence by
+    the junction, as refine writes the scaffolds: a part that follows a part
+    of another contig is; the first part of a sequence, and a part that
+    follows a part of its own contig (the ends of a circular scaffold cut in
+    it), are not. A boolean array, in the order of the parts."""
+    sequence, contig = pieces["sequence"], pieces["contig"]
+    return ((sequence == sequence.shift()) & (contig != contig.shift())).to_numpy(dtype=bool)
 
 
 @dataclass
 class Scaffolded:
-    """What the step scaffold made of the MAGs of a map (see scaffold).
+    """What the step scaffolds made of the MAGs of a map (see scaffold).
 
     Attributes
     ----------
     table : pandas.DataFrame
         The table of the MAGs (SUMMARY_COLUMNS), as written (SUMMARY_FILE).
-    places : pandas.DataFrame
-        Where each contig of the MAGs that refine scaffolded is in their
-        scaffolds (see contig_places).
+    layout : pandas.DataFrame
+        The parts of the contigs of the scaffolds of the MAGs that refine
+        scaffolded, those of each MAG in their order (see read_info_frags).
+    circular : list of str
+        The scaffolds that refine closed.
     settings : dict
         How the scaffolds were made, which the map of the scaffolds records
         (see scaffold), and the map of the clusters with them (see
@@ -561,23 +557,39 @@ class Scaffolded:
         bins that refine counts the contacts in."""
 
     table: pd.DataFrame
-    places: pd.DataFrame
+    layout: pd.DataFrame
+    circular: list
     settings: dict
 
 
-def map_scaffolds(scaffolded, entry, tmp_dir=None):
+def map_scaffolds(scaffolded, entry):
     """The scaffolds that the map of the clusters stores (a
     metator.metacool.Scaffolds) of what the step made of its MAGs
-    (scaffolded, see scaffold): where each contig of a scaffolded MAG is in
-    its scaffolds, and the scaffolds of each MAG, the columns of the table of
-    the MAGs that GENOME_COLUMNS names, none for a MAG that the step skipped or
-    that refine stopped on, but its status; entry: what the map records of the
-    run (see metator.cli.scaffold_entry); tmp_dir: where their tables are
-    written."""
+    (scaffolded, see scaffold): the parts of the contigs of each scaffold, in
+    order, the junction of the run before each part that follows a part of
+    another contig (see junctions), and the circular scaffolds; the status
+    of each MAG, and why the step skipped it, or refine stopped on it;
+    entry: what the map records of the run (see metator.cli.scaffold_entry)."""
+    layout = scaffolded.layout
+    pieces = pd.DataFrame(
+        {
+            "scaffold": layout["sequence"].to_numpy(dtype=object),
+            "contig": layout["contig"].to_numpy(dtype=object),
+            "start": layout["start"].to_numpy(dtype=np.int64),
+            "end": layout["end"].to_numpy(dtype=np.int64),
+            "orientation": layout["orientation"].to_numpy(dtype=np.int64),
+            "gap": junctions(layout) * len(scaffolded.settings["junction"]),
+        }
+    )
     table = scaffolded.table
-    genomes = table[list(GENOME_COLUMNS)].rename(columns=GENOME_COLUMNS)
-    genomes.insert(0, "genome", table["MAG"].to_numpy())
-    return mtmc.Scaffolds(scaffolded.places, genomes, entry, tmp_dir)
+    genomes = pd.DataFrame(
+        {
+            "genome": table["MAG"].astype(str).to_numpy(dtype=object),
+            "status": table["status"].astype(str).to_numpy(dtype=object),
+            "reason": table["reason"].fillna("").astype(str).to_numpy(dtype=object),
+        }
+    )
+    return mtmc.Scaffolds(pieces, list(scaffolded.circular), genomes, entry)
 
 
 def sequence_bins(sequences, binsize=BINSIZE):
@@ -716,7 +728,8 @@ def scaffold_tables(mc, pieces, sequences, table, circular):
     the names of those it did, 1 or 0), and the columns of the contigs of the
     map that MEAN_COLUMNS and SUM_COLUMNS name; and the genomes table, the
     columns of that of the map but those metacooler computes (the size of each
-    genome and the contact quality), and those of the table of the MAGs
+    genome, the fingerprint of its contigs and the contact quality), and those
+    of the table of the MAGs
     (table: see scaffold) that GENOME_COLUMNS names, for the MAGs."""
     sizes = pieces["end"] - pieces["start"]
     contigs_table = pd.DataFrame(
@@ -739,12 +752,18 @@ def scaffold_tables(mc, pieces, sequences, table, circular):
         # contig that it is, for a sum.
         weights = sizes.to_numpy() * known if column in MEAN_COLUMNS else sizes.to_numpy() / lengths
         summed = pd.Series(np.where(known, values, 0.0) * weights).groupby(sequence, sort=False).sum()
-        if column in MEAN_COLUMNS:
-            summed = summed / pd.Series(weights).groupby(sequence, sort=False).sum()
+        # A mean, by length; a count, a whole number, as metator network reads
+        # it.
+        summed = summed / pd.Series(weights).groupby(sequence, sort=False).sum() if column in MEAN_COLUMNS else summed.round()
         # A sequence none of whose contigs has a value has none.
         summed = summed.where(pd.Series(known).groupby(sequence, sort=False).any())
         contigs_table[column] = summed[sequences.index].to_numpy()
-    computed = {"name", "length", "n_contigs", "n_bins", *GENOME_COLUMNS.values()}
+    from metacooler.schema import reserved_columns
+
+    # Those that metacooler computes for the genomes of the map of the
+    # scaffolds: their sizes, the fingerprint of their sequences and their
+    # contact quality.
+    computed = {*reserved_columns("genomes"), *GENOME_COLUMNS.values()}
     carried = [column for column in mc.genomes.columns if column not in computed and not column.startswith("qc_")]
     genomes_table = mc.genomes[carried].copy()
     genomes_table.insert(0, "genome_name", mc.genomes["name"].astype(str).to_numpy())
@@ -969,12 +988,12 @@ def scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, junctio
             metadata={
                 **({"commands": [command]} if command else {}),
                 **kept,
-                "metator": {"scaffold": {"map": str(metacool), **settings}},
+                "metator": {mtmc.SCAFFOLD_ENTRY: {"map": str(metacool), **settings}},
             },
         )
     else:
         logger.info(f"No MAG scaffolded: no map of the scaffolds ({MAP_SUFFIX}).")
-    return Scaffolded(table, contig_places(layout, contigs), settings)
+    return Scaffolded(table, layout, circular, settings)
 
 
 def _row(mag, lengths):

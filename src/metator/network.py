@@ -6,8 +6,10 @@ The network sums the map's contacts by pair of contigs (contig_contacts) and
 weighs each edge with the normalization (map_network): the count times one
 weight per contig, which metator network stores in the map as weights of its
 bins, next to what it measures on each contig in the contigs table
-(create_contig_data, map_contig_table). Its nodes are the contigs of the
-map, by their position in it.
+(create_contig_data, map_contig_table): its GC content, and its shotgun
+coverage and restriction sites when the run measures them. The Hi-C hits of
+each contig are counted on the contacts of the map (contig_hits), each time
+they are read. Its nodes are the contigs of the map, by their position in it.
 """
 
 import logging
@@ -27,10 +29,13 @@ from metator.log import logger
 METACOOL_CHUNKSIZE = 1_000_000
 
 # The columns of the contig data of a run (see contig_table): the contigs of
-# its map, in its order, with what metaTOR measured on them. partition writes
-# them in contig_data_partition.txt, with those of its clusters. ID is the
-# position of the contig in the map, from 1: the id of its node in the
-# network (see map_network).
+# its map, in its order, with what metaTOR measured on them, as metaTOR 1.x
+# named them. partition writes them in contig_data_partition.txt, with those
+# of its clusters. ID is the position of the contig in the map, from 1: the id
+# of its node in the network (see map_network). The map stores GC_content,
+# Shotgun_coverage and Restriction_site in its own columns (see
+# metator.metacool.TABLE_COLUMNS), and the hits not at all: Hit is counted on
+# its contacts.
 CONTIG_TABLE_COLUMNS = ["ID", "Name", "Size", "GC_content", "Hit", "Shotgun_coverage", "Restriction_site"]
 
 
@@ -261,8 +266,8 @@ def stored_network(metacool, mc=None):
     partition records with the partition that it stores, and validation checks.
 
     Given mc, every table is read through it, so a map replaced since is
-    refused as replaced before its Hit column is checked. Hit must still be the
-    hits of the contacts.
+    refused as replaced. The hits of the contigs are those of the contacts
+    read (see contig_hits).
 
     Parameters
     ----------
@@ -283,26 +288,18 @@ def stored_network(metacool, mc=None):
         If the map cannot be read, holds no network, lacks a column or the
         weights that metator network stores (an edit of the map dropped them
         since), holds a value that is not a number in one of these columns, or
-        weights that differ between the bins of a contig, or hits that are not
-        those of its contacts: each time, with the step to run again."""
+        weights that differ between the bins of a contig: each time, with the
+        step to run again."""
     with mtmc._metacooler_logging(), mtmc.read_errors(metacool):
         if mc is None:
             mc = mtmc.open_map(metacool)
         normalization = network_normalization(metacool, mc)
-    table = map_contig_table(metacool, mc)
     contacts = contig_contacts(metacool)
+    table = map_contig_table(metacool, mc, contacts)
     # The contacts of the map that mc opened: a read through mc checks its
     # file.
     with mtmc._metacooler_logging(), mtmc.read_errors(metacool), mc.open():
         pass
-    hits = contig_hits(contacts, len(table))
-    stale = table["Name"][table["Hit"].to_numpy() != hits].tolist()
-    if stale:
-        raise mtmc.MetacoolError(
-            f"The Hit column of {metacool} is not the hits of its contacts for {len(stale)} contig(s): "
-            f"{mtmc._shown(stale)}. Its contacts changed since metator network stored the network (a merge of maps "
-            "keeps the contigs table of the first): run metator network on the map again."
-        )
     weights = stored_weights(metacool, mc)
     return StoredNetwork(
         table,
@@ -313,13 +310,13 @@ def stored_network(metacool, mc=None):
 
 
 def _check_network_columns(metacool, columns):
-    """Refuse a map whose contigs table (its columns) lacks the GC_content or Hit
-    column, which metator network stores."""
-    missing = [column for column in ("GC_content", "Hit") if column not in columns]
-    if missing:
+    """Refuse a map whose contigs table (its columns) lacks the gc column, which
+    metator network stores: one that an edit dropped, or that a development
+    build of metaTOR 2.0 wrote (GC_content)."""
+    if "gc" not in columns:
         raise mtmc.MetacoolError(
-            f"{metacool} has no {' or '.join(missing)} column in its contigs table, which metator network stores (an "
-            "edit of the map dropped it since): run metator network on the map again."
+            f"{metacool} has no gc column in its contigs table, which metator network stores (an edit of the map "
+            "dropped it since, or an earlier metaTOR stored the network): run metator network on the map again."
         )
 
 
@@ -372,10 +369,12 @@ def contig_table(names, lengths, gc, hits, coverage=None, sites=None):
     Parameters
     ----------
     names, lengths, gc, hits : sequences
-        The name, length, GC content and Hi-C hits of each contig.
+        The name, length, GC content (in percent) and Hi-C hits of each
+        contig.
     coverage, sites : sequences, optional
         The shotgun coverage and the restriction sites (plus one, as
-        create_contig_data counts them) of each contig.
+        create_contig_data counts them, and as metaTOR 1.x wrote them) of each
+        contig.
 
     Returns
     -------
@@ -447,33 +446,43 @@ def contig_data_table(contig_data, names, hits, metacool=None):
     )
 
 
-def map_contig_table(metacool, mc=None):
+def map_contig_table(metacool, mc=None, contacts=None):
     """The contig data of the contigs of a map, in its order (see contig_table),
     as metator network stored them in its contigs table (see
-    metator.metacool.write_map): GC_content and Hit, and Shotgun_coverage
-    and Restriction_site when the run measured them. Given mc, the map opened,
-    it is read through it.
+    metator.metacool.write_map): its gc, and its depth and
+    n_restriction_sites when the run measured them (see
+    metator.metacool.TABLE_COLUMNS); and the hits of each contig, counted on
+    the contacts of the map (contacts, when they are read already: see
+    contig_contacts and contig_hits). Given mc, the map opened, it is read
+    through it.
 
     Raises
     ------
     metator.metacool.MetacoolError
         If the map cannot be read, holds no network (see
-        network_normalization), or lacks the GC_content or Hit column (an edit
-        of the map dropped it since metator network stored it)."""
+        network_normalization), or lacks the gc column (an edit of the map
+        dropped it since metator network stored it)."""
     with mtmc._metacooler_logging(), mtmc.read_errors(metacool):
         if mc is None:
             mc = mtmc.open_map(metacool)
         network_normalization(metacool, mc)
         contigs = mc.contigs
     _check_network_columns(metacool, contigs.columns)
+    if contacts is None:
+        contacts = contig_contacts(metacool)
+
+    def stored(column):
+        return contigs[column].to_numpy() if column in contigs.columns else None
+
     try:
+        sites = stored("n_restriction_sites")
         return contig_table(
             contigs["name"].to_numpy(),
             contigs["length"].to_numpy(),
-            contigs["GC_content"].to_numpy(),
-            contigs["Hit"].to_numpy(),
-            contigs["Shotgun_coverage"].to_numpy() if "Shotgun_coverage" in contigs.columns else None,
-            contigs["Restriction_site"].to_numpy() if "Restriction_site" in contigs.columns else None,
+            contigs["gc"].to_numpy(),
+            contig_hits(contacts, len(contigs)),
+            stored("depth"),
+            None if sites is None else np.asarray(sites, dtype=np.int64) + 1,
         )
     except (TypeError, ValueError) as error:
         raise mtmc.MetacoolError(
@@ -486,8 +495,8 @@ def network_weights(table, normalization):
     """The weights of the contigs of a contig data table (see contig_table) for a
     normalization of the network: those of normalization_weights, from its
     sizes, hits, shotgun coverage and restriction sites, which metator network
-    computes from the columns it stores in the map. None for the normalization
-    None, whose network is the counts."""
+    computes from the columns it stores in the map and from its contacts. None
+    for the normalization None, whose network is the counts."""
     if normalization == "None":
         return None
 
@@ -666,19 +675,26 @@ def create_contig_data(assembly, depth_file=None, enzyme=None):
 # The columns of the contigs table of a .metacool map that a run from the map
 # reads where it measures nothing: the restriction sites and the shotgun
 # coverage of each contig, which metaTOR stores in the maps it writes (see
-# metator.metacool.ASSEMBLY_COLUMNS). By column: its key in the contig data
+# metator.metacool.CONTIG_COLUMNS). By column: its key in the contig data
 # (see create_contig_data), the option that measures it on the assembly
 # instead, and what it holds.
 MAP_COLUMNS = {
-    "Restriction_site": ("RS", "--enzyme", "restriction sites"),
-    "Shotgun_coverage": ("coverage", "--depth", "shotgun coverage"),
+    "n_restriction_sites": ("RS", "--enzyme", "restriction sites"),
+    "depth": ("coverage", "--depth", "shotgun coverage"),
 }
+
+# The columns of the maps of metaTOR 1.4.0 that held the values of
+# MAP_COLUMNS, by column of MAP_COLUMNS: read when a map lacks the column of
+# MAP_COLUMNS. Restriction_site holds the restriction sites plus one, as the
+# contig data counts them.
+LEGACY_MAP_COLUMNS = {"n_restriction_sites": "Restriction_site", "depth": "Shotgun_coverage"}
 
 
 def map_columns(metacool):
     """The columns of MAP_COLUMNS that the contigs table of a .metacool map gives
-    values in, in that order (see _map_values: a column of ``-``, as metaTOR
-    writes what it did not measure, gives none).
+    values in, itself or in the column of a map of metaTOR 1.4.0 that held
+    them (LEGACY_MAP_COLUMNS), in that order (see _map_values: a column of
+    ``-``, as metaTOR 1.4.0 wrote what it did not measure, gives none).
 
     Parameters
     ----------
@@ -698,17 +714,30 @@ def map_columns(metacool):
         If the map cannot be read, or is replaced or written as it is read."""
     with mtmc.read_errors(metacool):
         contigs = mtmc.open_map(metacool).contigs
-    return [column for column in MAP_COLUMNS if column in contigs.columns and _map_values(contigs, column)]
+    return [column for column in MAP_COLUMNS if _map_column(contigs, column) is not None]
+
+
+def _map_column(contigs, column):
+    """The column of the contigs table of a map (contigs) that gives the values of
+    the column of MAP_COLUMNS: itself, or else that of a map of metaTOR 1.4.0
+    (LEGACY_MAP_COLUMNS); None when neither gives a value."""
+    for held in (column, LEGACY_MAP_COLUMNS[column]):
+        if held in contigs.columns and _map_values(contigs, held):
+            return held
+    return None
 
 
 def _map_values(contigs, column):
-    """The values of a column of MAP_COLUMNS in the contigs table of a map, by
-    contig name, as create_contig_data measures them: an int of at least 1 for
-    the restriction sites (the sites of a contig plus one), a float of at least
-    0 for the coverage."""
+    """The values of a column of MAP_COLUMNS, or of LEGACY_MAP_COLUMNS, in the
+    contigs table of a map, by contig name, as create_contig_data measures
+    them: for the restriction sites, an int of at least 1, the sites of a
+    contig plus one (n_restriction_sites, a whole number of at least 0, plus
+    one; Restriction_site as it is); a float of at least 0 for the coverage."""
     values = pd.to_numeric(contigs[column], errors="coerce").to_numpy(dtype=float)
     names = contigs["name"].astype(str).to_numpy()
-    if column == "Restriction_site":
+    if column in ("n_restriction_sites", "Restriction_site"):
+        if column == "n_restriction_sites":
+            values = values + 1
         valid = np.isfinite(values) & (values >= 1) & (values == np.floor(values))
         return {name: int(value) for name, value in zip(names[valid], values[valid], strict=True)}
     valid = np.isfinite(values) & (values >= 0)
@@ -718,14 +747,17 @@ def _map_values(contigs, column):
 def contig_data_from_map(metacool, contig_data, enzyme=None, depth=None):
     """Read the restriction sites and the shotgun coverage of the contigs from a
     .metacool map that a run starts from, where it measures none: the
-    Restriction_site and Shotgun_coverage columns of its contigs table
-    (MAP_COLUMNS), which metaTOR stores in the maps it writes. --enzyme and
-    --depth measure them on the assembly instead (create_contig_data): they
-    fill in a column that the map lacks, and replace one that it has, with a
-    warning that counts the contigs whose value is not the map's.
+    n_restriction_sites and depth columns of its contigs table (MAP_COLUMNS),
+    which metaTOR stores in the maps it writes, or those of a map of metaTOR
+    1.4.0 (Restriction_site and Shotgun_coverage, LEGACY_MAP_COLUMNS).
+    --enzyme and --depth measure them on the assembly instead
+    (create_contig_data): they fill in a column that the map lacks, and replace
+    one that it has, with a warning that counts the contigs whose value is not
+    the map's.
 
-    A column is read only if it gives every contig a value: an integer of at
-    least 1 for the restriction sites, a number of at least 0 for the coverage.
+    A column is read only if it gives every contig a value: a whole number of
+    at least 0 for the restriction sites (1 in Restriction_site, which holds
+    them plus one), a number of at least 0 for the coverage.
 
     Parameters
     ----------
@@ -744,7 +776,8 @@ def contig_data_from_map(metacool, contig_data, enzyme=None, depth=None):
     Returns
     -------
     list of str
-        The columns of MAP_COLUMNS read from the map, in that order.
+        The columns of the map read, in the order of MAP_COLUMNS: each that of
+        MAP_COLUMNS, or that of LEGACY_MAP_COLUMNS.
 
     Raises
     ------
@@ -754,15 +787,14 @@ def contig_data_from_map(metacool, contig_data, enzyme=None, depth=None):
     with mtmc.read_errors(metacool):
         contigs = mtmc.open_map(metacool).contigs
     check_map_contigs(metacool, contigs, contig_data)
-    given = {"Restriction_site": enzyme, "Shotgun_coverage": depth}
+    given = {"n_restriction_sites": enzyme, "depth": depth}
     read = []
-    for column, (key, option, what) in MAP_COLUMNS.items():
-        if column not in contigs.columns:
+    for of, (key, option, what) in MAP_COLUMNS.items():
+        column = _map_column(contigs, of)
+        if column is None:
             continue
         values = _map_values(contigs, column)
-        if not values:
-            continue
-        if given[column]:
+        if given[of]:
             other = [name for name, value in values.items() if name in contig_data and contig_data[name][key] != value]
             if other:
                 logger.warning(
@@ -772,7 +804,13 @@ def contig_data_from_map(metacool, contig_data, enzyme=None, depth=None):
             continue
         lacking = [name for name, data in contig_data.items() if name not in values and data["length"] > 0]
         if lacking:
-            valid = "an integer of at least 1" if key == "RS" else "a number of at least 0"
+            valid = (
+                "a number of at least 0"
+                if key == "coverage"
+                else "an integer of at least 1"
+                if column == "Restriction_site"
+                else "an integer of at least 0"
+            )
             logger.warning(
                 f"The {column} column of {metacool} gives no {what} to {len(lacking)} contig(s) of the assembly "
                 f"(not in the map, or a value that is missing or not {valid}): {mtmc._shown(lacking)}. The run does "

@@ -27,17 +27,30 @@ holds (TOOL, collect, figures), and what its page links to.
 sample_name and report_files).
 
 The quality classes of the final clusters (HQ, MQ, LQ, Contaminated, Other:
-see metator.validation.bin_quality) are those of the values of miComplete,
-which the map holds at full precision, as the log of the run counts them.
+see metator.validation.bin_quality) are those of their weighted completeness
+and weighted redundancy, which metacooler computes from the marker genes of
+their contigs as miComplete does (MetaCooler.cluster_stats): the values of
+miComplete for a cluster whose genes were found together, as one genome, as
+the validation finds them in its final clusters. The values of the MAGs are
+those of the map as it is, computed from their contigs (see
+metator.dump.genome_values).
+
+The marker genes of the contigs are those of the /markers group of the map,
+as metator markers, or the validation, found them: a step of the run
+(markers) when metaTOR found them, whose command is the one that did.
 
 The dendrograms of the map (the step dendrogram of pipeline, metacooler
 dendrogram) are the trees that it holds, and how metacooler computed them:
 the step records no entry of its own, and metacooler drops the trees when an
 edit regroups the contigs, so their presence is what says that the step ran
-on the map as it is. The scaffolds of the MAGs (metator scaffold, the step
-scaffold of pipeline) are those that the map holds: the columns of its table
-of the MAGs that the step stores (metator.metacool.SCAFFOLD_GENOME_COLUMNS),
-and the run, under its scaffold entry.
+on the map as it is. The scaffolds of the MAGs (metator scaffolds, the step
+scaffolds of pipeline) are those that the map holds: its /scaffolds group, the
+scaffolds of each MAG and its status, as metacooler reads them
+(MetaCooler.scaffolds), and the run, under its scaffolds entry. metacooler
+drops the scaffolds of a MAG when an edit changes its contigs, and all of
+them when one changes the contacts they were found from (see
+metator.metacool.SCAFFOLD_DEPENDS_ON): the entry of a map without the group
+is that of the map as it was, no step of the map any more.
 """
 
 import itertools
@@ -52,6 +65,7 @@ import pandas as pd
 
 import metator._report as kit
 import metator.clusters as mtcl
+import metator.dump as mtd
 import metator.figures as mtf
 import metator.host as mth
 import metator.metacool as mtmc
@@ -107,7 +121,7 @@ QUALITY_COLOURS = {"HQ": "#1a9850", "MQ": "#91cf60", "LQ": "#fdae61", "Contamina
 #: the metator key of the metadata of the map, but dendrogram, which
 #: metacooler stores (DENDROGRAM_STEP): the map holds its trees, and how they
 #: were computed, or none.
-STEPS = ("network", "partition", "validation", "markers", "mge", "host", "dendrogram", "scaffold")
+STEPS = ("network", "partition", "validation", "markers", "mge", "host", "dendrogram", "scaffolds")
 DENDROGRAM_STEP = "dendrogram"
 
 #: The most contigs that the plot of the GC content and the coverage of the
@@ -280,31 +294,59 @@ def _number(value):
     return None if math.isnan(number) else number
 
 
-def _names(value):
-    """A list of names stored as a text, separated by commas (the hosts of an
-    MGE cluster, the MGE clusters of a MAG): none for a missing one."""
-    if not isinstance(value, str):
-        return []
-    return [name for name in value.split(mth.SEPARATOR) if name and name != "nan"]
-
-
 def _percent(part, whole):
     """part of whole, in percent: None for an empty whole."""
     return None if not whole else 100 * part / whole
 
 
-def collect(metacool, mc, layout, stored):
+def _quality(completeness, redundancy):
+    """The quality class of a cluster (see metator.validation.bin_quality) from
+    its weighted completeness and weighted redundancy: None when either is
+    missing (a map without the marker genes of its contigs)."""
+    completeness, redundancy = _number(completeness), _number(redundancy)
+    return None if None in (completeness, redundancy) else mtv.bin_quality(completeness, redundancy)
+
+
+def _gc(contigs, gc_of, lengths_of):
+    """The GC content of a group of contigs, in percent: the mean of the gc of
+    each (gc_of, by name), weighed by its length (lengths_of): None for a
+    group without contigs, or with a contig whose gc is unknown."""
+    known = [(gc_of.get(contig), lengths_of.get(contig, 0)) for contig in contigs]
+    if not known or any(_number(gc) is None for gc, _ in known):
+        return None
+    total = sum(length for _, length in known)
+    return None if not total else float(sum(gc * length for gc, length in known) / total)
+
+
+def collect(metacool, mc, stored):
     """The report of the run that wrote the map metacool (see the module's
-    docstring), from the map, opened (mc), the layout of the summary of its
-    final clusters (layout) and its network (stored), as metator dump reads
-    them (see metator.dump.read_run): nothing else is read.
+    docstring), from the map, opened (mc), and its network (stored), as
+    metator dump reads them (see metator.dump.read_run): nothing else is
+    read.
 
     Returns
     -------
     Report
     """
     metator = mc.metadata.get("metator") if isinstance(mc.metadata.get("metator"), dict) else {}
-    entries = {name: metator[name] for name in STEPS if isinstance(metator.get(name), dict)}
+    held = {name: metator[name] for name in STEPS if isinstance(metator.get(name), dict)}
+    # The marker genes of the contigs, as metaTOR found them: the parameters
+    # of the /markers group of the map, not the markers entry of the metator
+    # metadata that a development build of metaTOR 2.0 wrote.
+    held["markers"] = mtmc.markers_entry(mc)
+    entries = {name: held[name] for name in STEPS if held.get(name) is not None}
+    # The hosts of the MGE clusters that the map holds (None: none). A host
+    # entry without them describes hosts that an edit of metacooler dropped
+    # (see metator.metacool.holds_hosts): no step of the map any more.
+    hosts = mth.stored_hosts(metacool, mc)
+    if hosts is None:
+        entries.pop(mtmc.HOST_ENTRY, None)
+    # So does a scaffolds entry of scaffolds that the map does not hold: that
+    # of a map whose scaffolds an edit of metacooler dropped as it changed
+    # what they were found from, or another tool replaced (see
+    # metator.metacool.holds_scaffolds).
+    if not mtmc.holds_scaffolds(mc):
+        entries.pop(mtmc.SCAFFOLD_ENTRY, None)
     # The dendrograms that the map holds, and how metacooler computed them
     # (None: none).
     trees = mc.dendrograms
@@ -344,24 +386,25 @@ def collect(metacool, mc, layout, stored):
     }
     if "mge" in entries:
         run["mge_threshold_bin"] = mge.get("threshold_bin", mge.get("mge_threshold_bin"))
-    if mtmc.holds_hosts(mc):
-        run["host_min_share_pct"], run["host_min_contigs"] = mth.recorded_thresholds(mc)
+    if hosts is not None:
+        run["host_min_share_pct"], run["host_min_contigs"] = hosts.min_share, hosts.min_contigs
     if "markers" in entries:
-        # Whether the marker genes of the contigs (metator markers) were found
-        # in another binning than the map's, which a run regrouped since: NA
-        # when the map does not record it (see metator.metacool.markers_predate).
+        # Whether the marker genes of the contigs (metator markers, or the
+        # validation) were found in another binning than the map's, which a
+        # run regrouped since: NA when the map does not record it (see
+        # metator.metacool.markers_predate).
         run["markers_predate_genomes"] = mtmc.markers_predate(mc)
     if dendrograms is not None:
         # How metacooler clustered the genomes and the contigs: the linkage,
         # and the distance between two of them.
         run["dendrogram_method"] = dendrograms.get("method")
         run["dendrogram_distance"] = dendrograms.get("distance")
-    if "scaffold" in entries:
+    if mtmc.SCAFFOLD_ENTRY in entries:
         # How the scaffolds were made (see metator.scaffold.Scaffolded): the
         # contacts that refine was given (pairs, or map: those of the map),
         # the length of the junction between two contigs of a scaffold, and
         # instaGRAAL's version (NA: unknown).
-        settings = entries["scaffold"]
+        settings = entries[mtmc.SCAFFOLD_ENTRY]
         junction = settings.get("junction")
         run["scaffold_contacts"] = settings.get("contacts")
         run["scaffold_junction_bp"] = len(junction) if isinstance(junction, str) else None
@@ -390,10 +433,14 @@ def collect(metacool, mc, layout, stored):
     total = int(lengths.sum())
     n50, l50 = _n50(lengths)
     n90 = int(np.sort(lengths)[::-1][np.argmax(np.cumsum(np.sort(lengths)[::-1]) >= 0.9 * total)]) if total else 0
-    gc = pd.to_numeric(contigs["GC_content"], errors="coerce").to_numpy() if "GC_content" in contigs else None
-    coverage = pd.to_numeric(contigs["Shotgun_coverage"], errors="coerce").to_numpy() if "Shotgun_coverage" in contigs else None
+    # What metator network measured on each contig, in the order of the map, as
+    # the contig data of the network holds it (see
+    # metator.network.map_contig_table): the shotgun coverage is - (NaN) where
+    # the run had none.
+    gc = pd.to_numeric(stored.table["GC_content"], errors="coerce").to_numpy()
+    coverage = pd.to_numeric(stored.table["Shotgun_coverage"], errors="coerce").to_numpy()
     gc_pct = None
-    if gc is not None and (~np.isnan(gc)).any():
+    if (~np.isnan(gc)).any():
         known = ~np.isnan(gc)
         gc_pct = float(np.average(gc[known], weights=lengths[known]))
     report.sections["contigs"] = {
@@ -405,7 +452,7 @@ def collect(metacool, mc, layout, stored):
         "contig_max_bp": int(lengths.max()) if len(lengths) else 0,
         "contig_median_bp": float(np.median(lengths)) if len(lengths) else None,
         "gc_pct": gc_pct,
-        "coverage_median": float(np.nanmedian(coverage)) if coverage is not None and (~np.isnan(coverage)).any() else None,
+        "coverage_median": float(np.nanmedian(coverage)) if (~np.isnan(coverage)).any() else None,
         "in_final_clusters_contigs": int(in_final.sum()),
         "in_final_clusters_bp": int(lengths[in_final].sum()),
         "in_final_clusters_pct": _percent(int(lengths[in_final].sum()), total),
@@ -437,7 +484,7 @@ def collect(metacool, mc, layout, stored):
     }
 
     # The clusters of each round, and the quality of the final ones, from the
-    # values of miComplete (the clusters table holds them at full precision).
+    # marker genes of their contigs (none for a map without them).
     clusters = mc.clusters
     lengths_of = dict(zip(names, lengths, strict=True))
     round_rows = []
@@ -455,13 +502,12 @@ def collect(metacool, mc, layout, stored):
         )
     report.tables["rounds"] = pd.DataFrame(round_rows, columns=["round", "step", "clusters", "contigs", "length_bp"])
     final = clusters[(clusters["round"] == mtcl.FINAL).to_numpy()].set_index("name")
+    final_stats = mc.cluster_stats(mtcl.FINAL)
     quality = {
-        str(name): mtv.bin_quality(row["Weighted completeness"], row["Weighted redundancy"])
-        if _number(row.get("Weighted completeness")) is not None and _number(row.get("Weighted redundancy")) is not None
-        else None
-        for name, row in final.iterrows()
+        str(name): _quality(row.get("weighted_completeness"), row.get("weighted_redundancy"))
+        for name, row in zip(final_stats["cluster"], final_stats.to_dict("records"), strict=True)
     }
-    sizes = final["Length"] if "Length" in final else final["length"]
+    sizes = final["length"]
     by_class = {label: [str(name) for name in final.index if quality[str(name)] == label] for label in QUALITIES}
     counted = {
         "core_clusters": int((clusters["round"] == "core").sum()),
@@ -478,37 +524,41 @@ def collect(metacool, mc, layout, stored):
     counted["mags"] = len(mags)
     report.sections["clusters"] = counted
 
-    # The MAGs: the genomes of the map but the MGE genomes, with the values of
-    # their validation, and the MGE clusters that they host.
+    # The MAGs: the genomes of the map but the MGE genomes, with the values
+    # that the map computes of them, the MGE clusters that they host, and their
+    # scaffolds.
     genomes = mc.genomes.set_index(mc.genomes["name"].astype(str))
-    hosted = mto.hosted_mges(mc)
+    values = mtd.genome_values(mc, stored.table)
+    hosted = {} if hosts is None else hosts.mges_of()
+    scaffolded = _scaffolds_of_mags(mc)
     mag_rows = []
     for name in mags:
         row = genomes.loc[name]
-        completeness, redundancy = _number(row.get("Weighted completeness")), _number(row.get("Weighted redundancy"))
+        of = values.loc[name]
+        scaffolds = scaffolded.get(name, {})
+        completeness, redundancy = _number(of.get("Weighted completeness")), _number(of.get("Weighted redundancy"))
         mag_rows.append(
             {
                 "name": name,
-                "quality": quality.get(name)
-                or (mtv.bin_quality(completeness, redundancy) if None not in (completeness, redundancy) else None),
+                "quality": quality.get(name) or _quality(completeness, redundancy),
                 "length_bp": int(row["length"]),
                 "contigs": int(row["n_contigs"]),
                 "completeness_pct": None if completeness is None else 100 * completeness,
                 "contamination_pct": None if redundancy is None else 100 * (redundancy - 1),
-                "gc_pct": _number(row.get("GC-content")),
-                "n50_bp": _number(row.get("N50")),
-                "hic_abundance": _number(row.get("HiC_abundance")),
-                "sg_abundance": _number(row.get("SG_abundance")),
+                "gc_pct": _number(of.get("GC-content")),
+                "n50_bp": _number(of.get("N50")),
+                "hic_abundance": _number(of.get("HiC_abundance")),
+                "sg_abundance": _number(of.get("SG_abundance")),
                 "intra_genome_ratio": _number(row.get("qc_intra_genome_ratio")),
                 "n_mges": len(hosted.get(name, [])),
                 "mges": ",".join(hosted.get(name, [])) or None,
-                # Its scaffolds: none for a MAG that metator scaffold skipped,
+                # Its scaffolds: none for a MAG that metator scaffolds skipped,
                 # or that refine stopped on, but its status.
-                "scaffold_status": _text(row.get("scaffold_status")),
-                "scaffolds": _number(row.get("scaffolds")),
-                "scaffold_n50_bp": _number(row.get("scaffold_N50")),
-                "largest_scaffold_bp": _number(row.get("largest_scaffold")),
-                "circular_scaffolds": _number(row.get("circular_scaffolds")),
+                "scaffold_status": _text(scaffolds.get("status")),
+                "scaffolds": scaffolds.get("scaffolds"),
+                "scaffold_n50_bp": scaffolds.get("n50"),
+                "largest_scaffold_bp": scaffolds.get("largest"),
+                "circular_scaffolds": scaffolds.get("circular"),
             }
         )
     order = {label: position for position, label in enumerate(QUALITIES)}
@@ -533,26 +583,28 @@ def collect(metacool, mc, layout, stored):
             "mge_random_clusters": int((clusters["round"] == mtcl.MGE_RANDOM).sum()) if mtcl.MGE_RANDOM in members else None,
         }
         mge_rows, links = [], []
-        for name, row in mge_clusters.iterrows():
+        hosts_of = {} if hosts is None else hosts.hosts_of()
+        gc_of = dict(zip(names, gc, strict=True))
+        for name in mge_clusters.index:
             listed = [contig for contig, cluster in mge_of.items() if cluster == str(name)]
-            hosts = _names(row.get("hosts"))
-            shares = [float(share) for share in _names(row.get("host_shares"))]
-            links += [{"mge": str(name), "mag": host, "share_pct": share} for host, share in zip(hosts, shares, strict=False)]
+            # Its hosts, by decreasing share, each share with two decimals.
+            found = [(mag, float(f"{share:.2f}")) for mag, share in hosts_of.get(str(name), [])]
+            links += [{"mge": str(name), "mag": mag, "share_pct": share} for mag, share in found]
             mge_rows.append(
                 {
                     "name": str(name),
                     "contigs": len(listed),
                     "length_bp": int(sum(lengths_of.get(contig, 0) for contig in listed)),
-                    "gc_pct": _number(row.get("GC")),
-                    "n_hosts": len(hosts),
-                    "hosts": ",".join(hosts) or None,
-                    "host_shares_pct": ",".join(f"{share:.2f}" for share in shares) or None,
+                    "gc_pct": _gc(listed, gc_of, lengths_of),
+                    "n_hosts": len(found),
+                    "hosts": ",".join(mag for mag, _ in found) or None,
+                    "host_shares_pct": ",".join(f"{share:.2f}" for _, share in found) or None,
                 }
             )
         report.tables["mge_clusters"] = pd.DataFrame(
             mge_rows, columns=["name", "contigs", "length_bp", "gc_pct", "n_hosts", "hosts", "host_shares_pct"]
         )
-        if mtmc.holds_hosts(mc):
+        if hosts is not None:
             n_hosts = np.array([row["n_hosts"] for row in mge_rows], dtype=int)
             report.sections["hosts"] = {
                 "min_share_pct": run.get("host_min_share_pct"),
@@ -594,6 +646,29 @@ def _text(value):
     return value if isinstance(value, str) and value.strip() else None
 
 
+def _scaffolds_of_mags(mc):
+    """The scaffolds of each genome of the map mc, by name, as metacooler reads
+    them (MetaCooler.scaffolds): its status of metator scaffolds (status), and
+    the number of its scaffolds, their N50, the largest and the circular ones
+    (scaffolds, n50, largest, circular), as numbers; these none for a genome
+    without scaffolds (one that the step skipped, or that refine stopped on).
+    Empty for a map without the scaffolds of metator scaffolds (see
+    metator.metacool.holds_scaffolds): another tool's are not the step's."""
+    held = mc.scaffolds
+    if held is None or not mtmc.holds_scaffolds(mc):
+        return {}
+    table = held.genomes
+    status = table["status"] if "status" in table else pd.Series(None, index=table.index, dtype=object)
+    of = {}
+    for name, n, n50, largest, circular, told in zip(
+        table["genome"].astype(str), table["n_scaffolds"], table["n50"], table["largest"], table["n_circular"], status,
+        strict=True,
+    ):  # fmt: skip
+        numbers = {"scaffolds": n, "n50": n50, "largest": largest, "circular": circular} if n else {}
+        of[name] = {"status": told, **{key: _number(value) for key, value in numbers.items()}}
+    return of
+
+
 def _scaffolds_section(mags):
     """The section scaffolds of the report (see collect), from its table of the
     MAGs (mags), which holds the scaffolds of each: the MAGs that metator
@@ -628,10 +703,11 @@ def _plot_data(report, names, lengths, genome_of, mags, mge_of, gc, coverage, co
     the MAGs, summed over the network of the map (at most MAX_HEATMAP_MAGS)."""
     category = np.where(np.isin(genome_of, mags), "MAG", np.where(genome_of == mtmc.UNBINNED_GENOME, "unbinned", "MGE"))
     category = np.where([name in mge_of for name in names], "MGE", category)
-    if coverage is not None and (~np.isnan(coverage)).any():
+    if (~np.isnan(coverage)).any():
         depth, depth_label = coverage, "Shotgun coverage"
     else:
-        hits = pd.to_numeric(contigs["Hit"], errors="coerce").to_numpy() if "Hit" in contigs else np.full(len(names), np.nan)
+        # Counted on the contacts of the map (see metator.network.contig_hits).
+        hits = stored.table["Hit"].to_numpy(dtype=float)
         depth, depth_label = 1000 * hits / np.maximum(lengths, 1), "Hi-C hits per kb"
     shown = np.argsort(np.where(category == "unbinned", 1, 0) * 10**15 - lengths, kind="stable")[:MAX_PLOTTED_CONTIGS]
     plotted = {
@@ -639,7 +715,7 @@ def _plot_data(report, names, lengths, genome_of, mags, mge_of, gc, coverage, co
         "length": lengths[shown].tolist(),
         "genome": genome_of[shown].tolist(),
         "category": category[shown].tolist(),
-        "gc": None if gc is None else [None if math.isnan(value) else float(value) for value in gc[shown]],
+        "gc": [None if math.isnan(value) else float(value) for value in gc[shown]],
         "depth": [None if math.isnan(value) else float(value) for value in np.asarray(depth, dtype=float)[shown]],
         "depth_label": depth_label,
         "shown": len(shown),
@@ -943,7 +1019,7 @@ def figures(report):
 def _links(outdir, report, with_report=False):
     """The outputs of the run that its report.html links to, which are in its
     output directory, outdir, as metator export writes them: by MAG, its FASTA
-    files, its cool file, and its scaffolds (metator scaffold); the tables,
+    files, its cool file, and its scaffolds (metator scaffolds); the tables,
     the plots, the table of the scaffolds and their map, and the other two
     files of the report (with_report: written with the page, whether they are
     there yet or not)."""

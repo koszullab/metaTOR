@@ -64,14 +64,14 @@ in `binning/`:
 
 | Command | What it does |
 |---|---|
-| `pipeline` | Runs `network`, `partition`, `validation` and `markers`; with `--mges`, then `mge` and `host`; then the dendrograms, and `scaffold` whenever it can. |
+| `pipeline` | Runs `network`, `partition` and `validation`; with `--mges`, then `mge` and `host`; then the dendrograms, and `scaffolds` whenever it can. |
 | `network` | Builds the network of the contigs and stores it in the map. |
 | `partition` | Partitions the network many times with Louvain or Leiden. |
-| `validation` | Checks the clusters with miComplete, and partitions the contaminated ones again. |
-| `markers` | Stores the marker genes of each contig, as miComplete finds them, in the map. |
+| `validation` | Checks the clusters with miComplete, partitions the contaminated ones again, and stores the marker genes of each contig, found in the final clusters, in the map. |
+| `markers` | Stores the marker genes of each contig, as miComplete finds them in its genome, in the map. |
 | `mge` | Clusters the contigs of mobile genetic elements. |
 | `host` | Finds the MAGs that host the MGE clusters. |
-| `scaffold` | Orders and orients the contigs of each MAG into scaffolds, with instaGRAAL, and stores them in the map. |
+| `scaffolds` | Orders and orients the contigs of each MAG into scaffolds, with instaGRAAL, and stores them in the map. |
 | `dump` | Writes the tables of a run from the map of its clusters. |
 | `export` | Writes every output of a run again from the map of its clusters. |
 | `report` | Writes the report of a run from the map of its clusters. |
@@ -84,7 +84,8 @@ runs metaTOR on the test data of this repository.
 
 metaTOR 2.0 no longer aligns reads, and removed the commands that hicstuff,
 metacooler or pairix replace (`qc`, `contactmap`, `metacool`, `pairs`); 1.x's
-`scaffold` gave way to a new `scaffold`, with instaGRAAL. [Migrating to 2.0](https://koszullab.github.io/metaTOR/migration/)
+`scaffold` gave way to `scaffolds`, with instaGRAAL, which `scaffold` still
+runs. [Migrating to 2.0](https://koszullab.github.io/metaTOR/migration/)
 lists every change, and [Other tools](https://koszullab.github.io/metaTOR/other-tools/)
 what replaces each command.
 

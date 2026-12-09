@@ -1,21 +1,20 @@
 # Tests of metator markers: the marker genes of the contigs of a map, found as
-# miComplete finds those of a bin, and the four numbers of miComplete
-# computed again from them. miComplete itself, run as metaTOR runs it
-# (python -m metator._micomplete, with pyrodigal and pyhmmer), is the oracle:
-# on the bins of tests_data/micomplete, and on the genomes of a small map made
-# of their contigs, written in the order of the map as metaTOR writes the
-# FASTA file of a genome.
+# miComplete finds those of a bin, stored in the /markers group of the map,
+# and the four numbers of miComplete that metacooler computes again from them.
+# miComplete itself, run as metaTOR runs it (python -m metator._micomplete,
+# with pyrodigal and pyhmmer), is the oracle: on the bins of
+# tests_data/micomplete, and on the genomes of a small map made of their
+# contigs, written in the order of the map as metaTOR writes the FASTA file of
+# a genome.
 
 import itertools
 import json
 import math
-import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-import h5py
 import metacooler
 import numpy as np
 import pandas as pd
@@ -27,7 +26,7 @@ import metator.markers as mtmk
 import metator.metacool as mtmc
 import metator.validation as mtv
 from metator.version import __version__
-from tests.hdf5 import edit_metator_entry, walk
+from tests.hdf5 import walk
 from tests.logs import logs
 
 BINS = Path(__file__).resolve().parents[1] / "tests_data" / "micomplete"
@@ -167,12 +166,41 @@ def _contigs(fasta):
 def _row(table, name):
     """The four numbers of miComplete in its row of a bin (Completeness...)."""
     row = table.loc[name]
-    return mtmk.Quality(
-        float(row["Completeness"]),
-        float(row["Redundancy"]),
-        float(row["Weighted completeness"]),
-        float(row["Weighted redundancy"]),
+    return tuple(float(row[column]) for column in ("Completeness", "Redundancy", "Weighted completeness", "Weighted redundancy"))
+
+
+def _numbers(row):
+    """The four numbers of a row of metacooler's statistics (completeness...)."""
+    return tuple(float(row[column]) for column in ("completeness", "redundancy", "weighted_completeness", "weighted_redundancy"))
+
+
+def _quality(markers, sets=mtmk.MARKER_SETS):
+    """The quality that metacooler computes of a group of contigs from their
+    markers (by set, the markers of each contig, see
+    metator.markers.GroupMarkers), in the marker sets sets, as it computes that
+    of a genome from the /markers group of a map (see
+    metacooler.stats.marker_quality): the set kept (the higher weighted
+    completeness, the first set on a tie), as metaTOR names its kingdom, and
+    the four numbers in it."""
+    from metacooler.stats import marker_quality
+
+    contigs = list(dict.fromkeys(contig for name in sets for contig in markers.get(name, {})))
+    table = mtmk.marker_sets(sets)
+    marker_id = {(name, marker): index for index, (name, marker) in enumerate(zip(table["set"], table["marker"], strict=True))}
+    rows = [
+        (contigs.index(contig), marker_id[(name, marker)], count)
+        for name in sets
+        for contig, counts in markers.get(name, {}).items()
+        for marker, count in counts.items()
+    ]
+    hits = pd.DataFrame(rows, columns=["contig_id", "marker_id", "count"])
+    group = np.zeros(len(contigs), dtype=np.int64)
+    marker_set = table["set"].map(list(sets).index).to_numpy()
+    quality = marker_quality(
+        group, np.arange(len(contigs)), 1, hits, marker_set, table["weight"], list(sets), max(len(contigs), 1)
     )
+    row = quality.iloc[0]
+    return mtmk.KINGDOMS[row["marker_set"]], _numbers(row)
 
 
 # The markers of a bin, summed over its contigs, give the numbers of miComplete.
@@ -183,40 +211,32 @@ def _row(table, name):
 def test_the_markers_of_a_bin_give_the_numbers_of_micomplete(name, oracle):
     """The markers of each contig of a bin, found as miComplete finds those of the
     bin (trained on its contigs, in the order of its FASTA file, the E-values
-    counted over its proteins), written as the map stores them and read
-    back, then summed, give the four numbers that miComplete gives the bin, in
+    counted over its proteins), summed by metacooler as it sums those of a
+    genome of a map, give the four numbers that miComplete gives the bin, in
     each marker set, and the set that metaTOR keeps; and as many proteins as
     miComplete finds (none in too_short)."""
     found = mtmk.group_markers(_contigs(oracle["fastas"][name]))
     tables = oracle["micomplete"]
     for markers in mtmk.MARKER_SETS:
-        marker_set = mtmk.marker_set(markers)
-        by_contig = found.markers.get(markers, {})
-        counts = mtmk.sum_markers(mtmk.decode_markers(mtmk.encode_markers(contig)) for contig in by_contig.values())
-        assert mtmk.marker_quality(counts, marker_set.markers, marker_set.weights) == _row(tables[markers], name), markers
-    texts = {markers: [mtmk.encode_markers(contig) for contig in found.markers.get(markers, {}).values()]
-             for markers in mtmk.MARKER_SETS}  # fmt: skip
-    kingdom, quality = mtmk.quality_of(texts, mtmk.entry_sets())
-    assert (kingdom, quality) == (tables["Markers"].loc[name, "Markers"], _row(tables["Markers"], name))
-    assert (found.proteins or 0) == tables["Bact105"].loc[name, "CDs"]
+        assert _quality(found.markers, [markers])[1] == _row(tables[markers], name), markers
+    assert _quality(found.markers) == (tables["Markers"].loc[name, "Markers"], _row(tables["Markers"], name))
+    assert (found.proteins or 0) == tables["Bact105"].loc[name, "CDs"] == sum(found.genes.values())
 
 
 def test_a_marker_seen_and_dropped_counts_in_the_weighted_completeness(oracle):
     """In dropped, miComplete sees Cons_hypoth95 (a hit in the table of hmmsearch)
     but drops it: the marker counts in its weighted completeness, as miComplete
     counts the markers that it sees, but not in its completeness. The contig
-    holds it as Cons_hypoth95*0."""
+    holds it with a count of 0, as the /markers group of a map stores it."""
     found = mtmk.group_markers(_contigs(oracle["fastas"]["dropped"]), sets=["Bact105"])
     by_contig = found.markers["Bact105"]
     assert by_contig["Contig_413455"]["Cons_hypoth95"] == 0
-    assert "Cons_hypoth95*0" in mtmk.encode_markers(by_contig["Contig_413455"]).split(",")
+    _, seen = _quality(found.markers, ["Bact105"])
+    present = {contig: {marker: n for marker, n in counts.items() if n} for contig, counts in by_contig.items()}
+    _, without = _quality({"Bact105": present}, ["Bact105"])
     marker_set = mtmk.marker_set("Bact105")
-    counts = mtmk.sum_markers(by_contig.values())
-    seen = mtmk.marker_quality(counts, marker_set.markers, marker_set.weights)
-    present = mtmk.marker_quality({name: n for name, n in counts.items() if n}, marker_set.markers, marker_set.weights)
     weight = dict(zip(marker_set.markers, marker_set.weights, strict=True))["Cons_hypoth95"]
-    assert seen.completeness == present.completeness and seen.redundancy == present.redundancy
-    assert seen.weighted_completeness == pytest.approx(present.weighted_completeness + weight, abs=1e-4)
+    assert seen[:2] == without[:2] and seen[2] == pytest.approx(without[2] + weight, abs=1e-4)
     assert seen == _row(oracle["micomplete"]["Bact105"], "dropped")
 
 
@@ -276,88 +296,23 @@ def test_count_markers():
     assert mtmk.count_markers(proteins, hits) == {"a": {"SecY": 2, "RecR": 1}, "b": {"RecR": 0}}
 
 
-# The markers as text, and the four numbers.
-
-
-def test_encode_and_decode_markers():
-    """Sorted by name, in the order of their bytes (upper case first),
-    comma-separated, a count but 1 after *: written and read back. An empty
-    text, a missing value or None is no marker."""
-    counts = {"tRNA-synt_1d": 1, "SecY": 2, "Ribosomal_L22": 1, "RecR": 0, "TruB_N": 3}
-    text = mtmk.encode_markers(counts)
-    assert text == "RecR*0,Ribosomal_L22,SecY*2,TruB_N*3,tRNA-synt_1d"
-    assert mtmk.decode_markers(text) == counts
-    assert mtmk.encode_markers({}) == ""
-    for none in ("", None, float("nan"), np.nan):
-        assert mtmk.decode_markers(none) == {}
-    assert mtmk.sum_markers([{"SecY": 1, "RecR": 0}, {"SecY": 1}, {"RecR": 0, "TruB_N": 1}, {}]) == {
-        "SecY": 2,
-        "RecR": 0,
-        "TruB_N": 1,
-    }
-
-
-#: A marker set of four markers, for the numbers of marker_quality.
-MARKERS = ("A", "B", "C", "D")
-WEIGHTS = (0.1, 0.2, 0.3, 0.4)
-
-
-@pytest.mark.parametrize(
-    "counts, expected",
-    [
-        ({}, (0.0, 0.0, 0.0, 0.0)),
-        # Seen, every hit dropped: no present marker, nothing counts.
-        ({"A": 0}, (0.0, 0.0, 0.0, 0.0)),
-        ({"A": 1, "B": 1}, (0.5, 1.0, 0.3, 1.0)),
-        # B twice: redundancy 3/2; its weight once in the redundancy.
-        ({"A": 1, "B": 2}, (0.5, 1.5, 0.3, round((0.2 + 0.1 + 0.2) / (0.1 + 0.2), 4))),
-        # C seen and dropped: in the weighted completeness, nowhere else.
-        ({"A": 1, "C": 0}, (0.25, 1.0, 0.4, 1.0)),
-        ({"A": 3, "B": 1, "C": 2, "D": 1}, (1.0, 1.75, 1.0, round((0.1 + 0.3 + 1.0) / 1.0, 4))),
-    ],
-)
-def test_marker_quality(counts, expected):
-    assert mtmk.marker_quality(counts, MARKERS, WEIGHTS) == expected
-
-
-def test_marker_quality_rounds_as_micomplete():
-    """Rounded to 4 decimals, a weighted completeness of less than 0.00005 written
-    0.0001, and the weighted redundancy computed from the weighted completeness
-    before it is rounded. An exact tie is rounded to the even digit, as
-    Python's round does: 33 copies of 32 markers, 1.03125, give 1.0312."""
-    markers = [f"M{number}" for number in range(32)]
-    counts = {name: 2 if name == "M0" else 1 for name in markers}
-    assert mtmk.marker_quality(counts, markers, [1.0] * 32) == (1.0, 1.0312, 32.0, 1.0312)
-    quality = mtmk.marker_quality({"A": 2, "B": 1}, ("A", "B", "C"), (1e-05, 2e-05, 0.5))
-    assert quality == (round(2 / 3, 4), 1.5, 0.0001, round((1e-05 + 3e-05) / 3e-05, 4))
-    with pytest.raises(ValueError, match="Markers of no marker set of 4 markers: X"):
-        mtmk.marker_quality({"X": 1}, MARKERS, WEIGHTS)
-
-
-@pytest.mark.parametrize("archaea, kept", [(0.5, "Bacteria"), (0.6, "Archaea"), (0.4, "Bacteria")])
-def test_kept_quality(archaea, kept):
-    """The set of the higher weighted completeness, Bact105 on a tie, as
-    metator.validation.merge_micomplete keeps miComplete's results."""
-    bacteria = mtmk.Quality(0.5, 1.0, 0.5, 1.0)
-    other = mtmk.Quality(0.4, 1.1, archaea, 1.2)
-    assert mtmk.kept_quality({"Bact105": bacteria, "Arch131": other}) == (
-        kept,
-        bacteria if kept == "Bacteria" else other,
-    )
-
-
 def test_marker_sets():
     """The sets of miComplete: their markers, as miComplete names them, in the
-    order of its HMMs, with their weights; 35 markers in both."""
+    order of its HMMs, with their weights; 35 markers in both. As the /markers
+    group of a map stores them: a row per marker, Bact105 first, the set that a
+    tie keeps."""
     bacteria, archaea = mtmk.marker_set("Bact105"), mtmk.marker_set("Arch131")
     assert (len(bacteria.markers), len(archaea.markers)) == (105, 131)
     assert len(set(bacteria.markers) & set(archaea.markers)) == 35
     assert bacteria.markers[:2] == ("CoaE", "Cons_hypoth95")
     assert dict(zip(bacteria.markers, bacteria.weights, strict=True))["Ribosomal_L22"] == 1.0227835678392199e-05
     assert all(len(name) <= 15 and name.isascii() for name in bacteria.markers + archaea.markers)
-    entry = mtmk.entry_sets()
-    assert list(entry) == ["Bact105", "Arch131"]
-    assert entry["Bact105"] == {"column": "markers_Bact105", "markers": list(bacteria.markers), "weights": list(bacteria.weights)}
+    table = mtmk.marker_sets()
+    assert list(table.columns) == ["set", "marker", "weight"] and list(dict.fromkeys(table["set"])) == ["Bact105", "Arch131"]
+    for marker_set in (bacteria, archaea):
+        rows = table[table["set"] == marker_set.name]
+        assert tuple(rows["marker"]) == marker_set.markers and tuple(rows["weight"]) == marker_set.weights
+    assert list(mtmk.marker_sets(["Arch131"])["set"].unique()) == ["Arch131"]
 
 
 def test_metagenome_z():
@@ -373,19 +328,16 @@ def test_metagenome_z():
 
 
 def _stored(metacool):
-    """The markers that the map stores: the columns of its contigs table, by
-    contig, and the markers entry of its metator metadata."""
-    mc = metacooler.MetaCooler(str(metacool))
-    table = mc.contigs.set_index(mc.contigs["name"].astype(str))
-    return table[list(mtmc.MARKER_COLUMNS)], mc.metadata["metator"]["markers"]
+    """The markers that the map shows (see metacooler.MetaCooler.markers): the
+    marker sets, the markers found on each contig, how the genes of each were
+    found, and how the run found them (its parameters)."""
+    return metacooler.MetaCooler(str(metacool)).markers
 
 
-def _genome_texts(metacool, genome):
-    """The markers of the contigs of a genome of the map, by set, as stored."""
-    mc = metacooler.MetaCooler(str(metacool))
-    names = mc.genomes["name"].astype(str).to_numpy()[mc.contigs["genome_id"].to_numpy()]
-    contigs = mc.contigs[names == genome]
-    return {name: list(contigs[mtmk.marker_column(name)]) for name in mtmk.MARKER_SETS}
+def _hits(metacool):
+    """The markers found on the contigs of the map, as a set of rows (contig,
+    set, marker, count)."""
+    return set(_stored(metacool).hits.itertuples(index=False, name=None))
 
 
 def _genome_contigs(metacool, genome):
@@ -405,15 +357,16 @@ def marker_run(oracle, tmp_path):
 
 @pytest.mark.parametrize("output", ["the output directory", "--inplace", "an entry"])
 def test_markers_stores_the_markers_of_the_contigs(output, marker_run, oracle, tmp_path, run_cli):
-    """markers MAP stores the markers of each contig in the map of its output
-    directory (MAP itself with --inplace; for an entry of a collection, a map of
-    its own): summed over a genome that pyrodigal trains on, they give the
-    numbers that miComplete gives the FASTA file of the genome, in the order of
-    the map; the contigs of binC (under 20 kb) and of no genome get theirs in
-    metagenome mode, searched over the median number of proteins of the genomes
-    trained on. The run is recorded under the markers entry of the metator
-    metadata, with the binning that the genes were found in, and everything
-    else is kept as it was."""
+    """markers MAP stores the markers of each contig in the /markers group of the
+    map of its output directory (MAP itself with --inplace; for an entry of a
+    collection, a map of its own), with the marker sets of miComplete: the
+    quality that metacooler computes of a genome that pyrodigal trains on
+    from them is the one that miComplete gives the FASTA file of the genome,
+    in the order of the map, which metacooler says (markers_exact); the
+    contigs of binC (under 20 kb) and of no genome get theirs in metagenome
+    mode, searched over the median number of proteins of the genomes trained
+    on. The run is recorded as the parameters of the group, with the binning
+    that the genes were found in, and everything else is kept as it was."""
     metacool, assembly, out = marker_run
     before = walk(metacool)
     unchanged = metacool.read_bytes()
@@ -427,44 +380,57 @@ def test_markers_stores_the_markers_of_the_contigs(output, marker_run, oracle, t
     run_cli("markers", *arguments)
     metacooler.validate(str(written), full=True)
     tables = oracle["micomplete"]
+    mc = metacooler.MetaCooler(str(written))
+    stats = mc.genome_stats().set_index("genome")
     for genome in MAP_GENOMES:
-        kingdom, quality = mtmk.stored_quality(metacooler.MetaCooler(str(written)), _genome_contigs(written, genome))
-        assert (kingdom, quality) == (tables["Markers"].loc[genome, "Markers"], _row(tables["Markers"], genome)), genome
-    table, entry = _stored(written)
+        row = stats.loc[genome]
+        assert (mtmk.KINGDOMS[row["marker_set"]], _numbers(row)) == (
+            tables["Markers"].loc[genome, "Markers"],
+            _row(tables["Markers"], genome),
+        ), genome
+        assert row["markers_exact"] and row["n_genes"] == tables["Bact105"].loc[genome, "CDs"]
+    assert not stats.loc["binC", "markers_exact"]
+    markers = mc.markers
+    pd.testing.assert_frame_equal(markers.sets, mtmk.marker_sets())
+    assert markers.formulas == dict.fromkeys(mtmk.MARKER_SETS, "micomplete")
     # The markers of Arch131 of the contigs in metagenome mode, as a bin of
     # metator_00009_00000 has them.
-    assert list(table.loc[[*SMALL, *UNBINNED], "markers_Arch131"]) == ["", "Adenylsucc_synt", "", "", "ATP-synt_F"]
-    assert (table.loc[[*SMALL, *UNBINNED], "markers_Bact105"] == "").all()
-    assert entry["version"] == __version__
+    hits = markers.hits[markers.hits["contig"].isin([*SMALL, *UNBINNED])]
+    assert set(hits.itertuples(index=False, name=None)) == {
+        (SMALL[1], "Arch131", "Adenylsucc_synt", 1),
+        (UNBINNED[2], "Arch131", "ATP-synt_F", 1),
+    }
+    # How the genes of each contig were found: in the genome trained on (in
+    # the order of the genomes table), or in metagenome mode (-1).
+    genes = markers.contigs.set_index("contig")
+    genome_of = dict(zip(*mtmc.map_assignment(mc), strict=True))
+    batch = {"binA": 0, "binB": 1}
+    assert genes["called_in"].to_dict() == {contig: batch.get(genome_of[contig], -1) for contig in genes.index}
+    entry = markers.parameters
+    assert entry["tool"] == mtmk.MARKERS_TOOL and entry["version"] == __version__
     assert entry["command"] == "metator markers " + " ".join(arguments)
     assert entry["parameters"]["evalue"] == 4e-10 and entry["parameters"]["threads"] == 2
     assert entry["thresholds"] == {"evalue": 4e-10, "bias": 0.3, "domain_cutoff": 1e-05}
     proteins = [int(tables["Bact105"].loc[genome, "CDs"]) for genome in MAP_GENOMES]
-    genes = entry["genes"]
-    assert (genes["trained_genomes"], genes["metagenome_contigs"], genes["min_training"]) == (["binA", "binB"], 5, 20_000)
+    found = entry["genes"]
+    assert (found["trained_genomes"], found["metagenome_contigs"], found["min_training"]) == (["binA", "binB"], 5, 20_000)
     # How the genes were found, in words: the rules of the two modes.
-    assert {mode: genes[mode] for mode in ("single", "metagenome")} == mtmk.GENE_RULES
-    assert genes["metagenome_z"] == (proteins[0] + proteins[1]) / 2
-    assert entry["sets"] == mtmk.entry_sets() and entry["kept"] == {"by": "weighted_completeness", "ties": "Bact105"}
+    assert {mode: found[mode] for mode in ("single", "metagenome")} == mtmk.GENE_RULES
+    assert found["metagenome_z"] == (proteins[0] + proteins[1]) / 2
     assert entry["read"] == {"genomes": ["name"]}
     # The binning that the genes were found in: that of the map, which the
     # markers do not predate.
-    mc = metacooler.MetaCooler(str(written))
     assert entry[mtmc.ASSIGNMENT_DIGEST] == mtmc.assignment_digest(*mtmc.map_assignment(mc))
-    assert mtmc.markers_predate(mc) is False
-    # Everything else as it was: the contigs table but its two columns, and the
-    # metadata but the markers entry and metacooler's record of the annotation.
-    after = walk(written)
-    for name in mtmc.MARKER_COLUMNS:
-        del after[f"/contigs/{name}"]
-    kind, keys, attributes = after["/contigs"]
-    after["/contigs"] = (kind, [key for key in keys if key not in mtmc.MARKER_COLUMNS], attributes)
+    assert mtmc.markers_predate(mc) is False and mtmc.markers_tool(mc) == mtmk.MARKERS_TOOL
+    # Everything else as it was: the map but its /markers group, and the
+    # metadata, which only metacooler's record of the run changes.
+    after = {path: value for path, value in walk(written).items() if path.split("/")[1] != "markers"}
     for state in (before, after):
         kind, keys, attributes = state["/"]
+        keys = [key for key in keys if key != "markers"]
         state["/"] = (kind, keys, [(key, dtype, value) for key, dtype, value in attributes if key != "metadata"])
     assert after == before
-    metadata = metacooler.MetaCooler(str(written)).metadata
-    assert set(metadata["metator"]) == {"markers"}
+    assert "markers" not in mc.metadata.get("metator", {})
     if output != "--inplace":
         assert metacool.read_bytes() == unchanged
     (log,) = logs(out, "markers")
@@ -568,7 +534,8 @@ def test_markers_in_threads_or_not(marker_run, tmp_path):
     sequences = mtmk.read_contigs(str(metacool), mc, str(assembly))
     one = mtmk.contig_markers(str(metacool), mc, sequences, threads=1)
     several = mtmk.contig_markers(str(metacool), mc, sequences, threads=3)
-    pd.testing.assert_frame_equal(one.table, several.table)
+    pd.testing.assert_frame_equal(one.hits, several.hits)
+    pd.testing.assert_frame_equal(one.genes, several.genes)
     assert (one.trained, one.small, one.meta, one.z) == (several.trained, several.small, several.meta, several.z)
     assert list(one.trained) == ["binA", "binB"] and one.small == ["binC"]
 
@@ -589,71 +556,44 @@ def test_markers_of_a_map_without_genomes(oracle, tmp_path):
     found = mtmk.contig_markers(str(metacool), unbinned, sequences, threads=2)
     proteins = mtmk.find_proteins([(name, sequences[name]) for name in names], meta=True)
     assert (found.trained, found.small, found.meta, found.z) == ({}, [], len(names), float(len(proteins)))
-    assert (found.table[mtmc.MARKER_COLUMNS[0]] != "").any()
+    assert (found.hits["set"] == "Bact105").any() and (found.genes["called_in"] == mtmk.METAGENOME).all()
 
 
 def test_markers_rerun_replaces_its_markers(marker_run, tmp_path, run_cli, logged):
     """A second run replaces the markers of the first, with its thresholds: in
-    place, with a warning before any work; -N keeps the table of the markers
-    in the temporary directory of the run."""
+    place, with a warning before any work. -T and -N, which the run no longer
+    uses, are taken: it writes nothing in a temporary directory."""
     metacool, assembly, out = marker_run
     run_cli("markers", metacool, "-a", assembly, "--inplace", "-o", out, "-T", tmp_path / "tmp")
-    first, _ = _stored(metacool)
+    first = _hits(metacool)
     run_cli("markers", metacool, "-a", assembly, "--inplace", "-o", out, "-T", tmp_path / "tmp", "-N", "--evalue", "1e-30")
     warning = (
         f"{metacool} holds the marker genes of its contigs (metator markers), which this run replaces, in place: leave "
         f"out --inplace to write the map of this run to another file, and leave {metacool} as it is."
     )
     assert ("WARNING", warning) in logged()
-    second, entry = _stored(metacool)
-    assert entry["thresholds"]["evalue"] == 1e-30
+    assert _stored(metacool).parameters["thresholds"]["evalue"] == 1e-30
     # Fewer markers with a lower E-value, and none that the first run lacked.
-    for column in mtmc.MARKER_COLUMNS:
-        for before, after in zip(first[column], second[column], strict=True):
-            assert set(mtmk.decode_markers(after)) <= set(mtmk.decode_markers(before))
-    assert (first != second).any(axis=None)
-    (kept,) = (tmp_path / "tmp").iterdir()
-    table = pd.read_csv(kept / mtmc.MARKERS_FILE, sep="\t", keep_default_na=False)
-    assert list(table.columns) == ["Name", *mtmc.MARKER_COLUMNS]
-    stored = second.reindex(table["Name"]).fillna("")
-    assert list(table[mtmc.MARKER_COLUMNS[0]]) == list(stored[mtmc.MARKER_COLUMNS[0]])
+    second = _hits(metacool)
+    assert {row[:3] for row in second} < {row[:3] for row in first}
+    assert not (tmp_path / "tmp").exists()
 
 
-def test_a_set_without_any_marker_is_stored_as_empty_texts(marker_run, tmp_path, run_cli, logged):
-    """With an E-value that no hit reaches, no contig has a marker: each column
-    holds an empty text on every contig, as text still, which metacooler would
-    store as numbers, all missing: a row more of the table of the markers
-    (which -N keeps), naming no contig, keeps the columns text, and metacooler
-    leaves it out without a word. A run that finds markers again stores them."""
+def test_a_run_that_finds_no_marker_stores_none(marker_run, tmp_path, run_cli, logged):
+    """With an E-value that no hit reaches, no contig has a marker: the /markers
+    group holds the sets and the genes of the contigs, and no marker; the
+    quality of each genome is 0, in Bact105, the set that a tie keeps. A run
+    that finds markers again stores them."""
     metacool, assembly, out = marker_run
-    tmp = tmp_path / "tmp"
-    run_cli("markers", metacool, "-a", assembly, "--inplace", "-o", out, "-T", tmp, "-N", "--evalue", "1e-300")
-    table, entry = _stored(metacool)
-    assert entry["thresholds"]["evalue"] == 1e-300
-    assert all(table[column].tolist() == [""] * len(table) for column in mtmc.MARKER_COLUMNS)
-    with h5py.File(metacool, "r") as handle:
-        assert [handle["contigs"][column].dtype.kind for column in mtmc.MARKER_COLUMNS] == ["S", "S"]
-    assert mtmk.stored_quality(metacooler.MetaCooler(str(metacool)), _genome_contigs(metacool, "binA")) == (
-        "Bacteria",
-        (0.0, 0.0, 0.0, 0.0),
-    )
-    (kept,) = tmp.iterdir()
-    rows = pd.read_csv(kept / mtmc.MARKERS_FILE, sep="\t", keep_default_na=False)
-    assert list(rows["Name"]) == [*table.index, mtmc.NO_CONTIG]
-    assert list(rows.iloc[-1]) == [mtmc.NO_CONTIG, mtmc.NO_CONTIG_TEXT, mtmc.NO_CONTIG_TEXT]
+    run_cli("markers", metacool, "-a", assembly, "--inplace", "-o", out, "--evalue", "1e-300")
+    markers = _stored(metacool)
+    assert markers.parameters["thresholds"]["evalue"] == 1e-300
+    assert not len(markers.hits) and len(markers.sets) == 236 and (markers.contigs["n_genes"] > 0).any()
+    stats = metacooler.MetaCooler(str(metacool)).genome_stats().set_index("genome").loc["binA"]
+    assert (stats["marker_set"], _numbers(stats)) == ("Bact105", (0.0, 0.0, 0.0, 0.0))
     assert not [message for level, message in logged() if level in ("WARNING", "ERROR")]
     run_cli("markers", metacool, "-a", assembly, "--inplace", "-o", out)
-    table, _ = _stored(metacool)
-    assert (table[mtmc.MARKER_COLUMNS[0]] != "").any()
-
-
-def test_the_row_that_names_no_contig():
-    """The row of the table of the markers that keeps their columns text names
-    no contig of the map, nor one by its name in the input of a collected map
-    (the name after <genome>__), which metacooler annotate matches too."""
-    assert mtmc._no_contig(["c1", "c2"]) == "(no contig)"
-    assert mtmc._no_contig(["c1", "(no contig)"]) == "_(no contig)"
-    assert mtmc._no_contig(["g__(no contig)", "g___(no contig)"]) == "__(no contig)"
+    assert _hits(metacool)
 
 
 @pytest.mark.parametrize("case", ["a contig missing", "another length", "two records of a contig", "not a FASTA file"])
@@ -701,7 +641,9 @@ def test_markers_of_a_gzip_compressed_assembly(marker_run, tmp_path, run_cli):
         shutil.copyfileobj(plain, handle)
     run_cli("markers", metacool, "-a", assembly, "-o", tmp_path / "plain")
     run_cli("markers", metacool, "-a", compressed, "-o", tmp_path / "gzip")
-    pd.testing.assert_frame_equal(_stored(tmp_path / "plain" / metacool.name)[0], _stored(tmp_path / "gzip" / metacool.name)[0])
+    plain, compressed = _stored(tmp_path / "plain" / metacool.name), _stored(tmp_path / "gzip" / metacool.name)
+    pd.testing.assert_frame_equal(plain.hits, compressed.hits)
+    pd.testing.assert_frame_equal(plain.contigs, compressed.contigs)
 
 
 #: What a run that keeps the markers says, once, when it regroups the contigs
@@ -717,46 +659,45 @@ def _predate(logged):
 def test_the_runs_that_regroup_the_contigs_keep_the_markers(marker_run, tmp_path, run_cli, logged):
     """The markers are facts about the contigs: a run that regroups them (the
     final clusters of a validation, the MGE genomes of mge --reassign) or stores
-    the network keeps the columns and the entry. One that regroups the contigs
-    into other genomes than those that the genes were found in says once that
-    the markers predate them, which the map says then (markers_predate); a run
+    the network keeps the /markers group. One that regroups the contigs into
+    other genomes than those that the genes were found in says once that the
+    markers predate them, which the map says then (markers_predate); a run
     of markers finds them in the genomes as they are."""
     metacool, assembly, out = marker_run
     run_cli("markers", metacool, "-a", assembly, "--inplace", "-o", out)
-    table, entry = _stored(metacool)
-    contigs = list(table.index)
+    found, entry = _hits(metacool), _stored(metacool).parameters
+    contigs = list(metacooler.MetaCooler(str(metacool)).contigs["name"].astype(str))
     genomes = dict(zip(*mtmc.map_assignment(metacooler.MetaCooler(str(metacool))), strict=True))
     run_cli("network", metacool, "-a", assembly, "--inplace", "-o", out, "-n", "None")
     assert not _predate(logged) and mtmc.markers_predate(metacooler.MetaCooler(str(metacool))) is False
-    clusters = mtmc.FinalClusters({name: "metator_00001_00000" for name in contigs[:10]}, None, None, {})
+    clusters = mtmc.FinalClusters({name: "metator_00001_00000" for name in contigs[:10]}, None, {})
     mtmc.write_map(str(metacool), str(metacool), clusters=clusters, force=True)
     mc = metacooler.MetaCooler(str(metacool))
     assert set(mc.genomes["name"]) == {"__unbinned__", "metator_00001_00000"}
-    kept, kept_entry = _stored(metacool)
-    pd.testing.assert_frame_equal(kept.reindex(contigs), table)
-    assert kept_entry == entry
-    assert {"network", "validation", "markers"} <= set(mc.metadata["metator"])
+    assert _hits(metacool) == found and mc.markers.parameters == entry
+    assert {"network", "validation"} <= set(mc.metadata["metator"])
     assert _predate(logged) == [
         (
             "INFO",
-            f"{metacool} keeps the marker genes of its contigs that metator markers found (the columns markers_Bact105 "
-            "and markers_Arch131 of its contigs table), which predate its new genomes: each contig keeps its own, found "
-            "in the genome that it was in then, but summed over a genome whose contigs changed, they give an estimate "
-            "of miComplete's numbers, which miComplete's own run on that genome can differ from. Run metator markers "
-            f"again on {metacool} to find them in its genomes as they are.",
+            f"{metacool} keeps the marker genes of its contigs (its /markers group), which predate its new genomes: each "
+            "contig keeps its own, found in the genome that it was in then, but summed over a genome whose contigs "
+            "changed, they give an estimate of miComplete's numbers, which miComplete's own run on that genome can "
+            f"differ from. Run metator markers again on {metacool} to find them in its genomes as they are.",
         )
     ]
     assert mtmc.markers_predate(mc) is True
     # Written to another file, from the map: said of that file. Not by a write
-    # whose run finds the markers again (pipeline, in its step markers).
+    # that finds the markers again (a validation, in its final clusters).
     other = tmp_path / "other.metacool"
     mtmc.write_map(str(metacool), str(other), clusters=clusters, force=True)
     assert _predate(logged)[-1][1].startswith(f"{other} keeps, of {metacool}, the marker genes of its contigs")
-    mtmc.write_map(str(metacool), str(metacool), clusters=clusters, force=True, markers_follow=True)
+    held = mc.markers
+    again = mtmc.Markers(held.hits, held.contigs, held.sets, held.parameters)
+    mtmc.write_map(str(metacool), str(metacool), clusters=clusters, markers=lambda path: again, force=True)
     assert len(_predate(logged)) == 2
     # Back in the genomes that the genes were found in: nothing to say.
-    found = {name: genome for name, genome in genomes.items() if genome != mtmc.UNBINNED_GENOME}
-    mtmc.write_map(str(metacool), str(metacool), clusters=mtmc.FinalClusters(found, None, None, {}), force=True)
+    back = {name: genome for name, genome in genomes.items() if genome != mtmc.UNBINNED_GENOME}
+    mtmc.write_map(str(metacool), str(metacool), clusters=mtmc.FinalClusters(back, None, {}), force=True)
     assert len(_predate(logged)) == 2 and mtmc.markers_predate(metacooler.MetaCooler(str(metacool))) is False
     # Found again in the genomes of the map once they moved.
     mtmc.write_map(str(metacool), str(metacool), clusters=clusters, force=True)
@@ -780,115 +721,124 @@ def test_assignment_digest():
 
 
 def test_markers_that_record_no_binning(marker_run, run_cli, logged):
-    """Markers whose entry records no binning (found by an earlier metaTOR): the
-    map cannot tell whether they predate its genomes (None), and a run that
-    regroups the contigs says so when it regroups them into other genomes than
-    the map's, the last that they can have been found in."""
+    """Markers whose /markers group records no binning (stored by another tool,
+    or by hand): the map cannot tell whether they predate its genomes (None),
+    and a run that regroups the contigs says so when it regroups them into
+    other genomes than the map's, the last that they can have been found in."""
     metacool, assembly, out = marker_run
     run_cli("markers", metacool, "-a", assembly, "--inplace", "-o", out)
-    edit_metator_entry(metacool, "markers", lambda entry: entry.pop(mtmc.ASSIGNMENT_DIGEST))
+    held = _stored(metacool)
+    parameters = {key: value for key, value in held.parameters.items() if key != mtmc.ASSIGNMENT_DIGEST}
+    metacooler.write_markers(str(metacool), held.sets, held.hits, genes=held.contigs, parameters=parameters)
     mc = metacooler.MetaCooler(str(metacool))
     assert mtmc.markers_binning(mc) is None and mtmc.markers_predate(mc) is None
     names, genomes = mtmc.map_assignment(mc)
     found = {name: genome for name, genome in zip(names, genomes, strict=True) if genome != mtmc.UNBINNED_GENOME}
-    mtmc.write_map(str(metacool), str(metacool), clusters=mtmc.FinalClusters(found, None, None, {}), force=True)
+    mtmc.write_map(str(metacool), str(metacool), clusters=mtmc.FinalClusters(found, None, {}), force=True)
     assert not _predate(logged)
-    other = mtmc.FinalClusters({names[0]: "metator_00001_00000"}, None, None, {})
+    other = mtmc.FinalClusters({names[0]: "metator_00001_00000"}, None, {})
     mtmc.write_map(str(metacool), str(metacool), clusters=other, force=True)
     assert len(_predate(logged)) == 1 and mtmc.markers_predate(metacooler.MetaCooler(str(metacool))) is None
 
 
+def test_markers_of_another_tool(marker_run, run_cli):
+    """Markers that another tool stored (metacooler markers add, from a table):
+    the map holds markers, of that tool, but none that metaTOR found, nor
+    the binning that they were found in."""
+    metacool, assembly, out = marker_run
+    run_cli("markers", metacool, "-a", assembly, "--inplace", "-o", out)
+    held = _stored(metacool)
+    for parameters, tool in [({"tool": "checkm2"}, "checkm2"), ({}, "another tool")]:
+        metacooler.write_markers(str(metacool), held.sets, held.hits, genes=held.contigs, parameters=parameters)
+        mc = metacooler.MetaCooler(str(metacool))
+        assert mtmc.holds_markers(mc) and mtmc.markers_tool(mc) == tool
+        assert mtmc.markers_entry(mc) is None and mtmc.markers_binning(mc) is None and mtmc.markers_predate(mc) is None
+
+
 def test_write_map_stores_the_markers_alone(marker_run):
-    """write_map stores the markers alone, as it stores the hosts."""
+    """write_map stores the markers alone, or with the final clusters of a
+    validation, as it stores the hosts alone."""
     metacool, _, _ = marker_run
-    markers = mtmc.Markers(pd.DataFrame({"Name": []}), {})
-    with pytest.raises(ValueError, match="stores the marker genes of the contigs of metator markers alone"):
+    markers = mtmc.Markers(*[pd.DataFrame()] * 3, {})
+    with pytest.raises(ValueError, match="stores the marker genes of the contigs alone"):
         mtmc.write_map(str(metacool), str(metacool), markers=markers, rounds=mtcl.Rounds().tables(), force=True)
     with pytest.raises(ValueError, match="stores the hosts of the MGE clusters of metator host alone"):
         mtmc.write_map(str(metacool), str(metacool), markers=markers, hosts=({}, {}), force=True)
 
 
-def test_stored_markers_count_with_the_sets_of_the_map(marker_run, run_cli):
-    """The numbers of a group of contigs of a map come from the marker sets that
-    its markers entry records, those of the miComplete that found its markers,
-    and from the columns that it names, not from the files of the miComplete
-    installed now: an entry whose weights are not the installed ones gives
-    the weighted numbers of its own weights. A contig counts once."""
+def test_the_quality_counts_with_the_weights_of_the_map(marker_run, run_cli):
+    """The quality of a genome comes from the marker sets that the /markers group
+    of the map stores, those of the miComplete that found its markers, not from
+    the files of the miComplete installed now: weighed one each, the weighted
+    completeness of a genome is the number of markers of the set kept that its
+    contigs have; a contig counts once."""
     metacool, assembly, out = marker_run
     run_cli("markers", metacool, "-a", assembly, "--inplace", "-o", out)
-    installed = mtmk.entry_sets()
-
-    def weigh_one(entry):
-        for spec in entry["sets"].values():
-            spec["weights"] = [1] * len(spec["markers"])
-
-    edit_metator_entry(metacool, "markers", weigh_one)
-    mc = metacooler.MetaCooler(str(metacool))
-    sets = mtmk.map_sets(mc)
-    for name in mtmk.MARKER_SETS:
-        assert sets[name] == {"column": installed[name]["column"], "markers": installed[name]["markers"],
-                              "weights": [1.0] * len(installed[name]["markers"])}  # fmt: skip
-        assert sets[name]["weights"] != installed[name]["weights"]
-    contigs = _genome_contigs(metacool, "binA")
-    texts = _genome_texts(metacool, "binA")
-    counts = {name: mtmk.sum_markers(mtmk.decode_markers(text) for text in texts[name]) for name in mtmk.MARKER_SETS}
-    # Weighed one each, the weighted completeness of a set is the number of its
-    # markers seen.
-    expected = mtmk.kept_quality(
-        {name: mtmk.marker_quality(counts[name], sets[name]["markers"], sets[name]["weights"]) for name in counts}
+    held = _stored(metacool)
+    metacooler.write_markers(
+        str(metacool), held.sets.assign(weight=1.0), held.hits, genes=held.contigs, parameters=held.parameters
     )
-    kept = "Arch131" if expected[0] == "Archaea" else "Bact105"
-    assert expected[1].weighted_completeness == len(counts[kept]) > 1
-    assert mtmk.stored_quality(mc, contigs) == mtmk.quality_of(texts, sets) == expected
-    assert mtmk.stored_quality(mc, [*contigs, contigs[0]]) == expected
-    assert mtmk.quality_of(texts, installed) != expected
-
-
-@pytest.mark.parametrize("case", ["no markers", "a set without weights", "a contig of no map", "a column gone"])
-def test_stored_markers_refused(case, marker_run, run_cli):
-    """What the numbers of a group of contigs of a map cannot be counted from: a
-    map without markers, an entry without the weights of a set, a contig that
-    the map lacks, a column that the entry names and the map lacks."""
-    metacool, assembly, out = marker_run
-    contig = "Contig_209305"
-    if case != "no markers":
-        run_cli("markers", metacool, "-a", assembly, "--inplace", "-o", out)
-    if case == "a set without weights":
-        edit_metator_entry(metacool, "markers", lambda entry: entry["sets"]["Arch131"].pop("weights"))
-    elif case == "a contig of no map":
-        contig = "Contig_0"
-    elif case == "a column gone":
-        edit_metator_entry(metacool, "markers", lambda entry: entry["sets"]["Bact105"].update(column="markers_gone"))
     mc = metacooler.MetaCooler(str(metacool))
-    message = {
-        "no markers": f"{metacool} records no marker sets of metator markers (the sets of the markers entry of its "
-        "metator metadata): run metator markers on it first.",
-        "a set without weights": f"The markers entry of {metacool} records no marker set Arch131 that metaTOR reads (its "
-        "column, its markers by name, and a weight for each): run metator markers on the map again.",
-        "a contig of no map": f"1 contig(s) of the group are not contigs of {metacool}: 'Contig_0'.",
-        "a column gone": f"{metacool} lacks the column(s) markers_gone of its contigs table that its markers entry names: "
-        "run metator markers on it again.",
-    }[case]
-    with pytest.raises(mtmc.MetacoolError) as refused:
-        mtmk.stored_quality(mc, [contig])
-    assert str(refused.value) == message
+    stats = mc.genome_stats().set_index("genome").loc["binA"]
+    hits = mc.markers.hits
+    of_genome = hits[hits["contig"].isin(_genome_contigs(metacool, "binA")) & (hits["set"] == stats["marker_set"])]
+    assert stats["weighted_completeness"] == of_genome["marker"].nunique() > 1
+    contigs = _genome_contigs(metacool, "binA")
+    members = mc.group_stats({"once": contigs, "twice": [*contigs, contigs[0]]}).set_index("group")
+    assert members.loc["once", "weighted_completeness"] == members.loc["twice", "weighted_completeness"]
 
 
 def test_holds_markers(marker_run, run_cli, tmp_path):
     """A map holds markers once metator markers stored them."""
     metacool, assembly, out = marker_run
     assert not mtmc.holds_markers(metacooler.MetaCooler(str(metacool)))
+    assert mtmc.markers_tool(metacooler.MetaCooler(str(metacool))) is None
     run_cli("markers", metacool, "-a", assembly, "--inplace", "-o", out)
     assert mtmc.holds_markers(metacooler.MetaCooler(str(metacool)))
 
 
-def test_the_metadata_stays_small(marker_run, run_cli):
-    """The markers entry, the marker sets with it, adds about 10 KB to the
-    metadata of the map, a JSON attribute: the names and weights of the
-    markers, 8.7 KB, which miComplete's files give to 17 digits."""
+def test_markers_drop_those_of_a_development_build(marker_run, tmp_path, run_cli):
+    """The marker genes that a development build of metaTOR 2.0 stored, two text
+    columns of the contigs table and the entry markers of the metator
+    metadata, go as metator markers stores the /markers group; the map shows
+    no markers before."""
+    metacool, assembly, out = marker_run
+    mc = metacooler.MetaCooler(str(metacool))
+    table = tmp_path / "legacy.txt"
+    rows = "".join(f"{name}\tRibosomal_L22,SecY*2\t\n" for name in mc.contigs["name"].astype(str))
+    table.write_text("\t".join(["Name", *mtmc.LEGACY_MARKER_COLUMNS]) + "\n" + rows)
+    metator = {**mc.metadata.get("metator", {}), mtmc.LEGACY_MARKERS_ENTRY: {"version": "2.0.0.dev0"}}
+    metacooler.annotate(
+        str(metacool), contigs_table=str(table), contigs_table_format="Name", metadata={"metator": metator}, inplace=True
+    )
+    legacy = metacooler.MetaCooler(str(metacool))
+    assert set(mtmc.LEGACY_MARKER_COLUMNS) <= set(legacy.contigs.columns) and not mtmc.holds_markers(legacy)
+    run_cli("markers", metacool, "-a", assembly, "--inplace", "-o", out)
+    mc = metacooler.MetaCooler(str(metacool))
+    assert not set(mtmc.LEGACY_MARKER_COLUMNS) & set(mc.contigs.columns)
+    assert mtmc.LEGACY_MARKERS_ENTRY not in mc.metadata["metator"] and mtmc.markers_entry(mc) is not None
+
+
+def test_what_the_map_cannot_give_the_markers_from_is_logged(monkeypatch, logged):
+    """What the map cannot give the marker genes of its contigs from (a
+    MetacoolError as they are found) is logged as an error, then raised."""
+    import metator.cli as mtcli
+
+    def refuse(*args):
+        raise mtmc.MetacoolError("map.metacool cannot give it.")
+
+    monkeypatch.setattr(mtmk, "contig_markers", refuse)
+    with pytest.raises(mtmc.MetacoolError, match="cannot give it"):
+        mtcli.find_markers("map.metacool", None, {}, 1)
+    assert ("ERROR", "map.metacool cannot give it.") in logged()
+
+
+def test_the_parameters_stay_small(marker_run, run_cli):
+    """The parameters of the /markers group, a JSON attribute, stay small: the
+    marker sets are tables of the group, not texts of its parameters, and
+    their weights are those of miComplete, none missing."""
     metacool, assembly, out = marker_run
     run_cli("markers", metacool, "-a", assembly, "--inplace", "-o", out)
-    _, entry = _stored(metacool)
-    assert len(json.dumps(entry)) < 12_000
-    assert not any(math.isnan(weight) for spec in entry["sets"].values() for weight in spec["weights"])
-    assert os.path.getsize(metacool) > 0
+    markers = _stored(metacool)
+    assert len(json.dumps(markers.parameters)) < 4_000
+    assert not any(math.isnan(weight) for weight in markers.sets["weight"])

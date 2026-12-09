@@ -48,6 +48,24 @@ def test_merge_micomplete():
     os.remove(out_file)
 
 
+def test_merge_micomplete_lists_the_clusters_by_name(tmp_path):
+    """The merged results list the clusters by name, the order that miComplete
+    checks them in, whatever the order that its processes finished them in:
+    the recursive steps partition the contaminated clusters in that order, so a
+    seed gives the same clusters whatever the threads (two runs of MM133 from
+    the same seed, with --threads 4, partitioned them in other orders)."""
+    names = list(pd.read_csv(bact_output, sep="\t", comment="#", index_col=0).index)
+    finished = list(reversed(names))
+    assert finished != sorted(names)
+    reordered = {}
+    for path in (bact_output, arch_output):
+        reordered[path] = tmp_path / os.path.basename(path)
+        pd.read_csv(path, sep="\t", comment="#", index_col=0).loc[finished].to_csv(reordered[path], sep="\t")
+    merged = tmp_path / "merged.tsv"
+    mtv.merge_micomplete(str(reordered[bact_output]), str(reordered[arch_output]), str(merged))
+    assert list(pd.read_csv(merged, sep="\t", comment="#", index_col=0).index) == sorted(names)
+
+
 COLS = ["Completeness", "Weighted completeness", "Redundancy", "Weighted redundancy", "CDs"]
 
 
@@ -188,6 +206,41 @@ def test_recursive_clustering_worker_subnetwork(monkeypatch):
     (subnetwork,) = partitioned
     pd.testing.assert_frame_equal(subnetwork, network.iloc[[0, 1, 3, 4, 6]])
     assert sorted(partition) == [1, 2, 3, 5]
+
+
+def test_recursive_clustering_keeps_a_bin_without_contacts_between_its_contigs(monkeypatch, logged):
+    """A contaminated bin whose contigs share no contact (a single contig, say)
+    has no subnetwork to partition again: it is kept as it is, and the other
+    contaminated bins are partitioned. A map of a mock community (MM133) stopped
+    the pipeline there, at the second recursive step: IndexError in
+    get_hamming_distance."""
+    contaminated = {
+        name: dict(info, **{"Weighted completeness": 0.9, "Weighted redundancy": 1.6}, recursive=True, step=0, parent=None)
+        for name, info in bin_summary.items()
+    }
+    first = set(contigs_data.loc[contigs_data.Overlapping_cluster_ID == "00001", "ID"])
+    without = network[~(network.contig1.isin(first) & network.contig2.isin(first))]
+    partitioned = []
+    hamming = mtv.mtp.get_hamming_distance
+
+    def recorded(table, threads):
+        partitioned.append(len(table))
+        return hamming(table, threads)
+
+    monkeypatch.setattr(mtv.mtp, "get_hamming_distance", recorded)
+    _, data, parents, groups = mtv.recursive_clustering(
+        iterations, 0.9, resolution_parameter, "louvain", contaminated, contigs_data.copy(), without, 500000, 1, "MetaTOR"
+    )
+    # The second bin only is partitioned again.
+    assert len(partitioned) == 1 and partitioned[0] > 0
+    assert set(parents.values()) <= {"MetaTOR_00002_00000"}
+    assert not any(name.startswith("MetaTOR_00001_") for name in groups)
+    assert set(data.loc[data.Overlapping_cluster_ID == "00001", "Recursive_cluster_ID"]) == {"00000"}
+    assert (
+        "INFO",
+        "The contaminated cluster MetaTOR_00001_00000 is kept as it is: no contact joins two of its contigs, so there is "
+        "nothing to partition again.",
+    ) in logged()
 
 
 def test_name_recursive_clusters():
