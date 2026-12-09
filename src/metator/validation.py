@@ -223,7 +223,12 @@ def merge_micomplete(out_bact105, out_arch131, outfile):
         out.write(f"## v{version('micomplete')}\n")
         out.write("## Weights: Bact105 and Arch131\n")
         out.write("Name\t{}\tMarkers\n".format("\t".join(list(arch131.columns))))
-        for bin_id in bact105.index:
+        # By name, the order that miComplete checks the clusters in (see
+        # micomplete_quality), not that in which its processes finish them:
+        # the recursive steps partition the contaminated clusters in this
+        # order, each from the random numbers drawn after those of the one
+        # before, so that a seed gives the same clusters whatever the threads.
+        for bin_id in sorted(bact105.index):
             if bact105.loc[bin_id, "Weighted completeness"] >= arch131.loc[bin_id, "Weighted completeness"]:
                 out.write("{}\t{}\tBacteria\n".format(bin_id, "\t".join(map(str, list(bact105.loc[bin_id])))))
             else:

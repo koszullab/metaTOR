@@ -48,6 +48,24 @@ def test_merge_micomplete():
     os.remove(out_file)
 
 
+def test_merge_micomplete_lists_the_clusters_by_name(tmp_path):
+    """The merged results list the clusters by name, the order that miComplete
+    checks them in, whatever the order that its processes finished them in:
+    the recursive steps partition the contaminated clusters in that order, so a
+    seed gives the same clusters whatever the threads (two runs of MM133 from
+    the same seed, with --threads 4, partitioned them in other orders)."""
+    names = list(pd.read_csv(bact_output, sep="\t", comment="#", index_col=0).index)
+    finished = list(reversed(names))
+    assert finished != sorted(names)
+    reordered = {}
+    for path in (bact_output, arch_output):
+        reordered[path] = tmp_path / os.path.basename(path)
+        pd.read_csv(path, sep="\t", comment="#", index_col=0).loc[finished].to_csv(reordered[path], sep="\t")
+    merged = tmp_path / "merged.tsv"
+    mtv.merge_micomplete(str(reordered[bact_output]), str(reordered[arch_output]), str(merged))
+    assert list(pd.read_csv(merged, sep="\t", comment="#", index_col=0).index) == sorted(names)
+
+
 COLS = ["Completeness", "Weighted completeness", "Redundancy", "Weighted redundancy", "CDs"]
 
 

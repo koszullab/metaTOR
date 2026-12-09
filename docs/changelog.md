@@ -469,6 +469,13 @@ tools](other-tools.md) says what replaces each removed command. Below,
   cluster whose contigs share no contact, a single contig say: there is
   nothing to partition again, and the cluster is kept as it is.
   ([#117](https://github.com/koszullab/metaTOR/pull/117))
+- `validation --seed` and `pipeline --seed` give the same clusters at each
+  run with several `--threads`. The recursive steps partitioned the
+  contaminated clusters in the order that miComplete's processes finished
+  checking them, which changes from run to run, each from the random numbers
+  that the one before left. They now take them by name, the order that
+  miComplete checks them in.
+  ([#117](https://github.com/koszullab/metaTOR/pull/117))
 - The validation log counts the quality classes as
   `metator.validation.bin_quality` does: from 1.2.0 to 1.4.0 it swapped HQ
   and MQ, and divided the contamination by the completeness.
