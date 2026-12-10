@@ -146,6 +146,23 @@ which:
 Run by hand on an existing tag, it builds and checks everything again, and
 publishes nothing.
 
+A release can have candidates first, to try what it changes from PyPI or as
+an image before everyone gets it:
+
+```bash
+uv run bump-my-version bump --new-version X.Y.Zrc1   # the first candidate for X.Y.Z
+git push --follow-tags
+```
+
+`uv run bump-my-version bump pre_n` makes the next candidate (X.Y.Zrc2), and
+`uv run bump-my-version bump pre_l` the release (X.Y.Z), each pushed the same
+way. A candidate sets the version everywhere a release does, but leaves
+`## Unreleased` to the release, which is the section `release.yml` checks for
+it. PyPI has it, and pip and uv install it only when asked
+(`pip install --pre metator`, or `metator==X.Y.Zrc1`); its image is tagged
+`X.Y.ZrcN` and `vX.Y.ZrcN`, never `latest`. It makes no GitHub release:
+Zenodo archives every published one, pre-releases too, for good.
+
 The release commit on `master` deploys the site with the new version.
 Bioconda picks up the PyPI release itself, but its recipe lists the run
 dependencies by hand: update them in

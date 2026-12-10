@@ -366,6 +366,11 @@ tools](other-tools.md) says what replaces each removed command. Below,
   without `--mges` does. `--mge-min-share` and `--mge-min-contigs`, the
   thresholds of the step, are refused with it (a usage error).
   ([#116](https://github.com/koszullab/metaTOR/pull/116))
+- **Release candidates**: a version can come first as `X.Y.ZrcN`
+  (`bump-my-version bump --new-version X.Y.Zrc1`), on PyPI, where pip and uv
+  install it only when asked (`pip install --pre metator`), and as an image
+  tagged with its version, never `latest`.
+  ([#120](https://github.com/koszullab/metaTOR/pull/120))
 
 ### Changed
 - The validation runs Prodigal and HMMER through pyrodigal and pyhmmer:
