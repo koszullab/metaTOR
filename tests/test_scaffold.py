@@ -9,6 +9,7 @@
 # held to those of instagraal-pre.
 
 import contextlib
+import hashlib
 import io
 import itertools
 import logging
@@ -517,7 +518,8 @@ def test_scaffold_from_the_map(community, refine, tmp_path, logged):
     assert ("INFO", f"The scaffolds of 2 of the 3 MAG(s) of {community.fine_map}, and their table: {out}") in messages
     assert messages[-1] == (
         "INFO",
-        f"The map of the scaffolds, 25 sequence(s) (24 scaffold(s)), 250,000 contact(s): {out / f'fine{mtsc.MAP_SUFFIX}'}",
+        "The map of the scaffolds, 25 sequence(s) (24 scaffold(s)), 250,000 contact(s), and the bases of its sequences: "
+        f"{out / f'fine{mtsc.MAP_SUFFIX}'}",
     )
     assert not [level for level, _ in messages if level != "INFO"]
 
@@ -1078,11 +1080,45 @@ def test_scaffold_map_from_pairs(community, turning_refine, tmp_path, logged):
     )
     metacooler.export_scaffolds(str(stored), fasta=tmp_path / "exported.fa", assembly=str(community.assembly))
     assert synthetic.read_fasta(tmp_path / "exported.fa") == records
+    # The map of the scaffolds stores its sequences, from the assembly: each
+    # scaffold as refine's FASTA file holds it, turned contigs and circular
+    # scaffolds cut in a contig as well, then the other contigs, whole.
+    assert mc.sequences.has_bases
+    assert mc.sequences.fetch() == {**records, **{name: contigs[name] for name in others}}
     assert (
         "INFO",
         f"The map of the scaffolds, {len(records) + len(others)} sequence(s) ({len(records)} scaffold(s)), 250,000 "
-        f"contact(s): {path}",
+        f"contact(s), and the bases of its sequences: {path}",
     ) in logged()
+
+
+def test_scaffold_map_from_the_sequences_that_the_map_stores(community, turning_refine, tmp_path, logged):
+    """Without the assembly, the step reads the bases of the contigs that the
+    map stores: the FASTA files of the MAGs that refine reads, and the
+    sequences of the map of the scaffolds, are those that the assembly gives;
+    with sequences False, the map of the scaffolds stores the md5 of each of
+    its sequences alone. A map that stores no bases is refused."""
+    stored = tmp_path / "stored.metacool"
+    stored.write_bytes(community.fine_map.read_bytes())
+    metacooler.write_sequences(str(stored), str(community.assembly))
+    given = tmp_path / "given"
+    mtsc.scaffold(str(community.fine_map), str(community.assembly), str(given), str(tmp_path / "tmp-given"))
+    out = tmp_path / "out"
+    mtsc.scaffold(str(stored), None, str(out), str(tmp_path / "tmp"))
+    for mag in ("genome_1", "genome_2"):
+        assert (out / f"{mag}.fa").read_text() == (given / f"{mag}.fa").read_text()
+    expected = metacooler.MetaCooler(str(given / f"fine{mtsc.MAP_SUFFIX}")).sequences.fetch()
+    assert metacooler.MetaCooler(str(out / f"stored{mtsc.MAP_SUFFIX}")).sequences.fetch() == expected
+    md5 = tmp_path / "md5"
+    mtsc.scaffold(str(stored), None, str(md5), str(tmp_path / "tmp-md5"), sequences=False)
+    sequences = metacooler.MetaCooler(str(md5 / f"stored{mtsc.MAP_SUFFIX}")).sequences
+    assert not sequences.has_bases
+    assert sequences.contigs["md5"].tolist() == [hashlib.md5(bases.upper().encode()).hexdigest() for bases in expected.values()]
+    assert any(
+        message.endswith(f"and the md5 of each of its sequences: {md5 / f'stored{mtsc.MAP_SUFFIX}'}") for _, message in logged()
+    )
+    with pytest.raises(mtmc.MetacoolError, match="holds no sequences"):
+        mtsc.scaffold(str(community.fine_map), None, str(tmp_path / "none"), str(tmp_path / "tmp-none"))
 
 
 def test_scaffold_map_from_the_map(community, turning_refine, tmp_path, logged):
@@ -1373,6 +1409,52 @@ def test_metator_scaffold_without_pairs_leaves_the_enzymes_of_its_map(enzymes, c
     scaffolds = metacooler.MetaCooler(str(out / mtsc.SCAFFOLDS_DIR / f"fine{mtsc.MAP_SUFFIX}"))
     assert scaffolds.metadata["enzymes"] == enzymes
     assert not [message for _, message in logged() if "enzymes" in message]
+
+
+def test_metator_scaffold_from_the_sequences_that_the_map_stores(community, refine, tmp_path, run_cli, logged):
+    """Without -a, metator scaffolds reads the bases of the contigs that the map
+    stores: its scaffolds are those of a run given the assembly, and so are the
+    sequences that the map of the scaffolds stores; --no-sequences stores the
+    md5 of each alone. A map that stores no bases is refused without -a, and
+    an assembly of other bases than those whose md5s the map records with it,
+    before any work."""
+    stored = tmp_path / "fine.metacool"
+    stored.write_bytes(community.fine_map.read_bytes())
+    metacooler.write_sequences(str(stored), str(community.assembly))
+    given = tmp_path / "given"
+    run_cli("scaffolds", community.fine_map, "-a", community.assembly, "-o", given, "-T", tmp_path / "tmp")
+    out = tmp_path / "out"
+    run_cli("scaffolds", stored, "-o", out, "-T", tmp_path / "tmp")
+    for mag in ("genome_1", "genome_2"):
+        assert (out / mtsc.SCAFFOLDS_DIR / f"{mag}.fa").read_text() == (given / mtsc.SCAFFOLDS_DIR / f"{mag}.fa").read_text()
+    name = f"fine{mtsc.MAP_SUFFIX}"
+    expected = metacooler.MetaCooler(str(given / mtsc.SCAFFOLDS_DIR / name)).sequences.fetch()
+    assert metacooler.MetaCooler(str(out / mtsc.SCAFFOLDS_DIR / name)).sequences.fetch() == expected
+    # The map of the run keeps the sequences of its contigs.
+    assert metacooler.MetaCooler(str(out / "fine.metacool")).sequences.has_bases
+    md5 = tmp_path / "md5"
+    run_cli("scaffolds", stored, "--no-sequences", "-o", md5, "-T", tmp_path / "tmp")
+    sequences = metacooler.MetaCooler(str(md5 / mtsc.SCAFFOLDS_DIR / name)).sequences
+    assert not sequences.has_bases
+    assert sequences.contigs["md5"].tolist() == [hashlib.md5(bases.upper().encode()).hexdigest() for bases in expected.values()]
+    calls = len(refine)
+    # Refused: a map that stores no bases, without -a.
+    with pytest.raises(mtmc.MetacoolError) as error:
+        run_cli("scaffolds", community.fine_map, "-o", tmp_path / "none", "-T", tmp_path / "tmp")
+    assert str(error.value) == (
+        f"{community.fine_map} holds no sequences of its contigs: give the assembly that the map was made from (-a), or "
+        f"store the sequences of its contigs in it first ({mtmc.ADD_SEQUENCES})."
+    )
+    # Refused: an assembly of other bases than those of the map.
+    records = metacooler.MetaCooler(str(stored)).sequences.fetch()
+    contig = next(iter(records))
+    other = tmp_path / "other.fa"
+    other.write_text("".join(f">{n}\n{bases[::-1] if n == contig else bases}\n" for n, bases in records.items()))
+    with pytest.raises(mtmc.MetacoolError, match=r"1 of its contig\(s\) have other bases in it than those whose md5s"):
+        run_cli("scaffolds", stored, "-a", other, "-o", tmp_path / "other", "-T", tmp_path / "tmp")
+    assert len(refine) == calls
+    assert not (tmp_path / "none" / mtsc.SCAFFOLDS_DIR).exists() and not (tmp_path / "other" / mtsc.SCAFFOLDS_DIR).exists()
+    assert [level for level, message in logged() if "have other bases in it" in message] == ["ERROR"]
 
 
 def test_metator_scaffold_replaces_its_scaffolds_with_force(community, refine, tmp_path, run_cli):

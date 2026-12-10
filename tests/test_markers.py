@@ -540,6 +540,22 @@ def test_markers_in_threads_or_not(marker_run, tmp_path):
     assert list(one.trained) == ["binA", "binB"] and one.small == ["binC"]
 
 
+def test_read_contigs_from_the_sequences_that_the_map_stores(marker_run, tmp_path):
+    """Without the assembly, the sequences of the contigs are those that the
+    map stores, the bases that the assembly gives; a map that stores none, or
+    their md5s alone, is refused, with how to store them."""
+    metacool, assembly, _ = marker_run
+    stored = tmp_path / "stored.metacool"
+    stored.write_bytes(Path(metacool).read_bytes())
+    metacooler.write_sequences(str(stored), str(assembly))
+    expected = mtmk.read_contigs(str(metacool), metacooler.MetaCooler(str(metacool)), str(assembly))
+    assert mtmk.read_contigs(str(stored), metacooler.MetaCooler(str(stored)), None) == expected
+    metacooler.write_sequences(str(stored), str(assembly), bases=False)
+    for path, held in [(metacool, "no sequences of its contigs"), (stored, "the md5s of its contigs alone")]:
+        with pytest.raises(mtmc.MetacoolError, match=f"holds {held}: give the assembly"):
+            mtmk.read_contigs(str(path), metacooler.MetaCooler(str(path)), None)
+
+
 def test_markers_of_a_map_without_genomes(oracle, tmp_path):
     """On a map whose contigs are all in __unbinned__ (before any binning), every
     contig is in metagenome mode, its E-values counted over the proteins of

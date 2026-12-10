@@ -14,6 +14,7 @@ import metacooler
 import pandas as pd
 import pysam
 import pytest
+from Bio.SeqIO.FastaIO import SimpleFastaParser
 
 import metator.inputs as mti
 import metator.metacool as mtmc
@@ -524,16 +525,27 @@ def test_make_map_from_pairs_files(community, metagenome_files, tmp_path):
     several files, the libraries of a sample, sum their contacts, and their
     contact statistics. Its metadata records the enzymes of the library, as
     hicstuff records them: their names, in the order given, which
-    metator.metacool.map_enzymes reads."""
+    metator.metacool.map_enzymes reads. It stores the sequences of its
+    contigs, from the assembly: their bases, or with sequences False the md5
+    of each alone."""
     libraries = _split_pairs(metagenome_files["pairs"], [tmp_path / "L1.pairs.gz", tmp_path / "L2.pairs.gz"])
     outfile = tmp_path / "out" / "assembly.metacool"
     outfile.parent.mkdir()
     inputs = mti.resolve([str(path) for path in libraries])
-    mti.make_map(inputs, community["contig_data"], str(outfile), assembly="assembly.fa", command="metator network x",
+    assembly = str(metagenome_files["assembly"])
+    mti.make_map(inputs, community["contig_data"], str(outfile), assembly=assembly, command="metator network x",
                  enzyme="HinfI,DpnII")  # fmt: skip
     expected = contig_map(metagenome_files["pairs"], community["contig_data"], tmp_path / "expected.metacool", columns=False)
     _same_map(outfile, expected)
     mc = metacooler.MetaCooler(str(outfile))
+    with open(assembly) as handle:
+        records = {name.split()[0]: bases for name, bases in SimpleFastaParser(handle)}
+    assert mc.sequences.fetch() == records
+    md5 = tmp_path / "md5" / "assembly.metacool"
+    md5.parent.mkdir()
+    mti.make_map(inputs, community["contig_data"], str(md5), assembly=assembly, sequences=False)
+    assert not metacooler.MetaCooler(str(md5)).sequences.has_bases
+    assert metacooler.MetaCooler(str(md5)).sequences.contigs["md5"].tolist() == mc.sequences.contigs["md5"].tolist()
     assert mc.info["assembly"] == "assembly" and mc.metadata["commands"] == ["metator network x"]
     assert mc.metadata[mtmc.ENZYMES_KEY] == ["HinfI", "DpnII"] and mtmc.map_enzymes(str(outfile)) == "HinfI,DpnII"
     assert set(mc.genomes["name"]) == {"__unbinned__"} and mc.info["sum"] == 60000

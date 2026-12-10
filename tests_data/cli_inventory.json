@@ -34,7 +34,15 @@
       "takes_value": true,
       "metavar": "FILE",
       "default": null,
-      "required": true
+      "required": false
+     },
+     {
+      "short": null,
+      "long": "--no-sequences",
+      "takes_value": false,
+      "metavar": null,
+      "default": false,
+      "required": false
      },
      {
       "short": "-d",
@@ -248,7 +256,7 @@
       "takes_value": true,
       "metavar": "FILE",
       "default": null,
-      "required": true
+      "required": false
      },
      {
       "short": "-F",
@@ -363,7 +371,7 @@
       "takes_value": true,
       "metavar": "FILE",
       "default": null,
-      "required": true
+      "required": false
      },
      {
       "short": null,
@@ -462,7 +470,15 @@
       "takes_value": true,
       "metavar": "FILE",
       "default": null,
-      "required": true
+      "required": false
+     },
+     {
+      "short": null,
+      "long": "--no-sequences",
+      "takes_value": false,
+      "metavar": null,
+      "default": false,
+      "required": false
      },
      {
       "short": "-d",
@@ -697,7 +713,7 @@
       "takes_value": true,
       "metavar": "FILE",
       "default": null,
-      "required": true
+      "required": false
      },
      {
       "short": "-F",
@@ -850,7 +866,15 @@
       "takes_value": true,
       "metavar": "FILE",
       "default": null,
-      "required": true
+      "required": false
+     },
+     {
+      "short": null,
+      "long": "--no-sequences",
+      "takes_value": false,
+      "metavar": null,
+      "default": false,
+      "required": false
      },
      {
       "short": null,

@@ -366,8 +366,9 @@ def write_overlapping_fasta(metacool, assembly, partition, contig_data, size, ou
     ----------
     metacool : str
         The map of the partition (a path, or an entry of a collection).
-    assembly : str
-        Path to the assembly that the map was made from.
+    assembly : str or None
+        Path to the assembly that the map was made from; None: the bases that
+        the map stores (each record its contig's name and bases, 80 a line).
     partition : metator.clusters.Partition
         The core and the overlapping clusters.
     contig_data : pandas.DataFrame
@@ -410,8 +411,9 @@ def plain_assembly(assembly, directory):
     temporary directory of the run), when it is compressed with gzip, made once
     for the run: write_fasta would copy it again for every FASTA file write
     (the overlapping clusters, each recursive step). The copy is named after
-    the assembly, without its .gz: an error of write_fasta names it."""
-    if mio.file_compression(assembly) != "gz":
+    the assembly, without its .gz: an error of write_fasta names it. None
+    without an assembly: write_fasta writes the bases that the map stores."""
+    if assembly is None or mio.file_compression(assembly) != "gz":
         return assembly
     name = os.path.basename(assembly)
     plain = join(directory, name[: -len(".gz")] if name.endswith(".gz") else f"{name}.fa")
@@ -448,7 +450,8 @@ def _write_fasta(metacool, assembly, outdir, groups, temp_dir, what):
     try:
         metacooler.write_fasta(metacool, assembly, outdir, groups=groups, force=True, temp_dir=temp_dir)
     except (KeyError, ValueError, OSError) as error:
-        message = f"{what} cannot be written from {assembly}: {error}"
+        source = assembly if assembly is not None else f"the sequences that {metacool} stores"
+        message = f"{what} cannot be written from {source}: {error}"
         logger.error(message)
         raise ValueError(message) from error
 

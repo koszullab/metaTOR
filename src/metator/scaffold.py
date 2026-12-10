@@ -48,11 +48,16 @@ them (see write_scaffold_cool), which counts each read in the bin of the
 scaffolds it falls in, as the pairs moved onto the scaffolds would be. From
 the map, each bin of the map counts in the bin of the scaffolds that holds
 its middle, as refine counts them. Its genomes are those of the map, with
-their columns and those of the table of the MAGs (see scaffold_map).
+their columns and those of the table of the MAGs (see scaffold_map). It
+stores its sequences, as a map of contigs stores theirs (metacooler's
+/sequences): each scaffold, as refine writes it, and each other contig (see
+write_sequences), from the assembly or the bases that the map stores; or
+the md5 of each alone (metator scaffolds --no-sequences).
 
 instaGRAAL 0.3.0, the first with refine, is a dependency of metaTOR.
 """
 
+import collections
 import contextlib
 import importlib.metadata
 import importlib.util
@@ -441,6 +446,15 @@ def write_mag_files(mag, refined, outdir):
 #: read_info_frags), and their types.
 LAYOUT_COLUMNS = {"sequence": str, "contig": str, "orientation": np.int64, "start": np.int64, "end": np.int64}
 
+#: The complement of each base, IUPAC codes too, in either case, for a part of
+#: a contig reverse complemented in a scaffold, as refine (Biopython)
+#: complements it, and metacooler.export_scaffolds.
+COMPLEMENT = str.maketrans("ACGTUMRWSYKVHDBNacgtumrwsykvhdbn", "TGCAAKYWSRMBDHVNtgcaakywsrmbdhvn")
+
+#: The bases a line of the FASTA file of the sequences of the map of the
+#: scaffolds holds (see write_sequences), as metacooler writes them.
+LINE_WIDTH = 80
+
 
 def read_info_frags(path):
     """The scaffolds of an info_frags file of refine (instaGRAAL's format: a
@@ -534,6 +548,77 @@ def junctions(pieces):
     it), are not. A boolean array, in the order of the parts."""
     sequence, contig = pieces["sequence"], pieces["contig"]
     return ((sequence == sequence.shift()) & (contig != contig.shift())).to_numpy(dtype=bool)
+
+
+def write_sequences(metacool, assembly, pieces, path, tmp_dir, junction=JUNCTION):
+    """Write the sequences of the map of the scaffolds (pieces: the parts of the
+    contigs of each, in order, see sequence_pieces) at path, as FASTA: a record
+    each, in their order, its bases LINE_WIDTH to a line, the parts of its
+    contigs, reverse complemented where they are turned, apart by the
+    junction where they are of different contigs (see junctions), as refine
+    writes the scaffolds. The bases of the contigs are those of the assembly
+    (FASTA, plain or compressed with gzip), or without it (None) those that
+    the map metacool stores: metacooler writes them in tmp_dir first, each
+    once, in the order the sequences read them (metacooler.write_fasta, which
+    checks them against the map), and a contig's are held only until its
+    last part is written.
+
+    Raises
+    ------
+    metator.metacool.MetacoolError
+        If metacooler cannot write the bases of the contigs: the assembly lacks
+        one, or gives one another length, or other bases than those whose md5s
+        the map records; without it, the map stores no bases (a ValueError,
+        KeyError or OSError of metacooler, message kept)."""
+    import metacooler
+    from Bio.SeqIO.FastaIO import SimpleFastaParser
+
+    contigs = pieces["contig"].tolist()
+    with mtmc._metacooler_logging(), mtmc._as_metacool_errors():
+        written = metacooler.write_fasta(
+            metacool,
+            assembly,
+            join(tmp_dir, "scaffold_contigs"),
+            groups={"contigs": list(dict.fromkeys(contigs))},
+            force=True,
+            temp_dir=tmp_dir,
+        )
+    # The parts of each contig still to write, and the bases of the contigs
+    # read and not yet written whole.
+    left = collections.Counter(contigs)
+    held = {}
+    with open(written["contigs"]) as source, open(path, "w") as target:
+        records = SimpleFastaParser(source)
+
+        def bases_of(contig):
+            # The contigs are written in the order the sequences first read
+            # them: the next unread is the one asked for.
+            while contig not in held:
+                title, bases = next(records)
+                held[title.split(None, 1)[0]] = bases
+            return held[contig]
+
+        current, parts = None, []
+
+        def flush():
+            if current is not None:
+                sequence = "".join(parts)
+                target.write(f">{current}\n")
+                target.writelines(sequence[start : start + LINE_WIDTH] + "\n" for start in range(0, len(sequence), LINE_WIDTH))
+
+        columns = (pieces[column].tolist() for column in ("sequence", "contig", "orientation", "start", "end"))
+        for (name, contig, orientation, start, end), joined in zip(zip(*columns, strict=True), junctions(pieces), strict=True):
+            if name != current:
+                flush()
+                current, parts = name, []
+            if joined:
+                parts.append(junction)
+            bases = bases_of(contig)[start:end]
+            parts.append(bases if orientation != -1 else bases.translate(COMPLEMENT)[::-1])
+            left[contig] -= 1
+            if not left[contig]:
+                del held[contig]
+        flush()
 
 
 @dataclass
@@ -773,7 +858,19 @@ def scaffold_tables(mc, pieces, sequences, table, circular):
 
 
 def scaffold_map(
-    metacool, output, contigs, layout, table, circular, tmp_dir, pairs=None, threads=1, junction=JUNCTION, metadata=None
+    metacool,
+    output,
+    contigs,
+    layout,
+    table,
+    circular,
+    tmp_dir,
+    pairs=None,
+    threads=1,
+    junction=JUNCTION,
+    metadata=None,
+    assembly=None,
+    bases=True,
 ):
     """Write the map of the scaffolds at output: the map of the clusters
     metacool, its contigs (contigs: their genome and length, by name, in its
@@ -786,17 +883,20 @@ def scaffold_map(
     falls in (see contig_bins); without them, each bin of the map counts in the
     bin of the scaffolds that holds its middle (see write_scaffold_cool). The
     dendrograms of its genomes and sequences are computed when the map holds
-    some. metadata: stored in the map, with metacooler's. The cool file and the
-    tables it is made from are written in tmp_dir.
+    some. It stores its sequences (see write_sequences), from the assembly
+    (FASTA, plain or compressed with gzip), or without it (None) from the
+    bases that the map stores; their bases, or without bases the md5 of each
+    alone. metadata: stored in the map, with metacooler's. The cool file, the
+    tables and the sequences it is made from are written in tmp_dir.
 
     Raises
     ------
     ScaffoldError
         If the layout is not of the contigs of the map (see sequence_pieces).
     metator.metacool.MetacoolError
-        If metacooler cannot read the map or the pairs, or write the map of the
-        scaffolds (a ValueError, KeyError or OSError of metacooler, message
-        kept)."""
+        If metacooler cannot read the map, the pairs or the bases of its
+        contigs (see write_sequences), or write the map of the scaffolds (a
+        ValueError, KeyError or OSError of metacooler, message kept)."""
     import metacooler
 
     pieces, sequences = sequence_pieces(contigs, layout, junction)
@@ -833,6 +933,8 @@ def scaffold_map(
     tables = {"contigs": contigs_table, "genomes": genomes_table}
     for name, frame in tables.items():
         frame.to_csv(join(tmp_dir, f"scaffolds_{name}.tsv"), sep="\t", index=False)
+    fasta = join(tmp_dir, "scaffolds.fa")
+    write_sequences(metacool, assembly, pieces, fasta, tmp_dir, junction)
     import metator.report as mtrp
 
     with mtmc._metacooler_logging(), mtmc._as_metacool_errors():
@@ -844,19 +946,34 @@ def scaffold_map(
             assembly_name=f"{mtrp.sample_name(metacool)}.scaffolds",
             metadata=metadata,
             keep_partial=False,
+            fasta=fasta,
+            sequences=bases,
+            temp_dir=tmp_dir,
         )
         if dendrograms:
             metacooler.compute_dendrograms(output)
     logger.info(
         f"The map of the scaffolds, {len(sequences):,} sequence(s) ({scaffolds:,} scaffold(s)), {contacts:,} contact(s)"
         + (", with the dendrograms of its genomes and of their sequences" if dendrograms else "")
-        + f": {output}"
+        + f", and {'the bases of its sequences' if bases else 'the md5 of each of its sequences'}: {output}"
     )
 
 
-def scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, junction=JUNCTION, enzyme=None, command=None):
+def scaffold(
+    metacool,
+    assembly,
+    outdir,
+    tmp_dir,
+    pairs=None,
+    threads=1,
+    junction=JUNCTION,
+    enzyme=None,
+    command=None,
+    sequences=True,
+):
     """Scaffold the MAGs of the map metacool with instaGRAAL's refine, from the
-    assembly (FASTA, plain or compressed with gzip) and the contacts of the MAGs
+    assembly (FASTA, plain or compressed with gzip; None: the bases that the
+    map stores) and the contacts of the MAGs
     (see contact_maps: from the map, or from the pairs files of the run, pairs,
     counted in the restriction fragments of their contigs with enzyme, the
     enzymes of the library, see restriction_enzymes; unused without pairs), and
@@ -866,8 +983,9 @@ def scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, junctio
     the pairs, or else from the map), when it scaffolded some, which records
     command, the command line of the run, and keeps the enzymes of the library
     that the metadata of the map records (metator.metacool.ENZYMES_KEY), as
-    they are. tmp_dir: the temporary directory of the run, where the FASTA
-    files of the contigs of the MAGs, their contact maps, the outputs of
+    they are, and stores its sequences: their bases, or without sequences the
+    md5 of each alone. tmp_dir: the temporary directory of the run, where the
+    FASTA files of the contigs of the MAGs, their contact maps, the outputs of
     refine and what the map of the scaffolds is made from are written;
     threads: those binning the pairs; junction: the sequence between two
     contigs joined. The map itself is only read: what it stores of the
@@ -990,6 +1108,8 @@ def scaffold(metacool, assembly, outdir, tmp_dir, pairs=None, threads=1, junctio
                 **kept,
                 "metator": {mtmc.SCAFFOLD_ENTRY: {"map": str(metacool), **settings}},
             },
+            assembly=assembly,
+            bases=sequences,
         )
     else:
         logger.info(f"No MAG scaffolded: no map of the scaffolds ({MAP_SUFFIX}).")
