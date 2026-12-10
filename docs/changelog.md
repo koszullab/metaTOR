@@ -553,6 +553,12 @@ tools](other-tools.md) says what replaces each removed command. Below,
   as it does with `--mges`: it refused them at its step `export`, once its
   clusters were made.
   ([#118](https://github.com/koszullab/metaTOR/pull/118))
+- `export` writes the cool file of a MAG that hosts MGE clusters of a map
+  made by `mge` without `--reassign`, then `host`: it stopped with `Genome
+  'MetaTOR_MGE_00001' not found`, as it extracted the clusters as genomes of
+  the map, which only `--reassign` makes them (`pipeline --mges` runs it). A
+  cluster that is no genome is extracted by its contigs.
+  ([#119](https://github.com/koszullab/metaTOR/pull/119))
 
 ## [1.4.0] - 2026-11-17
 
