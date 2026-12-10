@@ -14,6 +14,7 @@ they are read. Its nodes are the contigs of the map, by their position in it.
 
 import logging
 import re
+from contextlib import contextmanager
 from typing import NamedTuple, cast
 
 import numpy as np
@@ -585,27 +586,32 @@ def depth_length_matches(depth_length, length):
     return depth_length == length
 
 
-def create_contig_data(assembly, depth_file=None, enzyme=None):
+def create_contig_data(assembly, depth_file=None, enzyme=None, sequences=None):
     """Create a dictionnary with data on each Contig.
 
     Parameters
     ----------
-    assembly : str
-        Path to the assembly fasta file, plain or compressed.
+    assembly : str or None
+        Path to the assembly fasta file, plain or compressed. None: the
+        sequences that the map stores (sequences).
     depth_file : str or None
         Path to the depth.txt file from jgi_summarize_bam_contig_depths from
         Metabat2 Software, read by contig name: it must hold every contig of
         the assembly, with its length.
     enzyme : str or None
         String that contains the names of the enzyme separated by a comma.
+    sequences : metacooler.Sequences, optional
+        The sequences of the contigs that a map stores (see
+        metacooler.MetaCooler.sequences), read without an assembly: the bases
+        of each contig of the map, as the assembly gives them.
 
     Returns
     -------
     dict
-        The data of each contig of the assembly, by name, in the order of the
-        assembly: "length", "GC", "coverage" (``-`` without a depth file) and
-        "RS" (the restriction sites plus one, whatever the case of the bases;
-        ``-`` without an enzyme).
+        The data of each contig of the assembly (of the map, from its
+        sequences), by name, in its order: "length", "GC", "coverage" (``-``
+        without a depth file) and "RS" (the restriction sites plus one,
+        whatever the case of the bases; ``-`` without an enzyme).
 
     Raises
     ------
@@ -625,30 +631,30 @@ def create_contig_data(assembly, depth_file=None, enzyme=None):
     depths = read_depth(depth_file) if depth_file else None
     missing, other_length, named_again = [], [], []
 
-    with mio.read_compressed(assembly) as fasta:
-        for contig in SeqIO.parse(fasta, "fasta"):
+    with _contig_records(assembly, sequences) as records:
+        for name, seq in records:
             # A contig is read by its name: another record of that name would
             # replace it.
-            if contig.id in contig_data:
-                named_again.append(contig.id)
+            if name in contig_data:
+                named_again.append(name)
                 continue
-            gc_content = int(SeqUtils.gc_fraction(contig.seq) * 100 * 10**13) / 10**13
+            gc_content = int(SeqUtils.gc_fraction(seq) * 100 * 10**13) / 10**13
             coverage = "-"
             if depths is not None:
-                if contig.id not in depths:
-                    missing.append(contig.id)
-                elif not depth_length_matches(depths[contig.id][0], len(contig.seq)):
-                    other_length.append(contig.id)
+                if name not in depths:
+                    missing.append(name)
+                elif not depth_length_matches(depths[name][0], len(seq)):
+                    other_length.append(name)
                 else:
-                    coverage = depths[contig.id][1]
-            contig_data[contig.id] = {
-                "length": len(contig.seq),
+                    coverage = depths[name][1]
+            contig_data[name] = {
+                "length": len(seq),
                 "GC": gc_content,
                 "coverage": coverage,
                 # The sites of the enzymes are in upper case: so are the bases
                 # they are looked for in, as a soft-masked assembly holds some
                 # (its repeats) in lower case.
-                "RS": (len(re.findall(pattern, str(contig.seq).upper())) + 1) if enzyme else "-",
+                "RS": (len(re.findall(pattern, str(seq).upper())) + 1) if enzyme else "-",
             }
 
     if named_again:
@@ -661,15 +667,32 @@ def create_contig_data(assembly, depth_file=None, enzyme=None):
         raise ValueError(f"{what}.")
 
     # A depth file of another assembly would give the contigs wrong coverages.
+    of = "the assembly" if assembly is not None else "the map"
     for contigs, problem in [(missing, "are not in"), (other_length, "have another length in")]:
         if contigs:
             logger.error(
-                f"{len(contigs)} contigs of the assembly {problem} the depth file {depth_file}, such as {contigs[0]}: "
+                f"{len(contigs)} contigs of {of} {problem} the depth file {depth_file}, such as {contigs[0]}: "
                 "give the depth file of this assembly."
             )
-            raise ValueError(f"The depth file {depth_file} is not that of the assembly {assembly}.")
+            whose = f"the assembly {assembly}" if assembly is not None else "the assembly of the map"
+            raise ValueError(f"The depth file {depth_file} is not that of {whose}.")
 
     return contig_data
+
+
+@contextmanager
+def _contig_records(assembly, sequences=None):
+    """The name and the bases of each contig that create_contig_data measures, in
+    order: the records of the assembly (Biopython: a record's name is the first
+    word of its header), or, without it (None), those of the sequences that
+    the map stores (a metacooler.Sequences), read a batch at a time."""
+    if assembly is not None:
+        with mio.read_compressed(assembly) as fasta:
+            yield ((record.id, record.seq) for record in SeqIO.parse(fasta, "fasta"))
+    elif sequences is not None:
+        yield sequences.items()
+    else:
+        raise ValueError("No assembly, and no sequences of the contigs that a map stores: nothing gives their bases.")
 
 
 # The columns of the contigs table of a .metacool map that a run from the map

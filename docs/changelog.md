@@ -148,6 +148,27 @@ tools](other-tools.md) says what replaces each removed command. Below,
   later (see Changed). ([#113](https://github.com/koszullab/metaTOR/pull/113))
 
 ### Added
+- **The assembly is optional from a map that stores the sequences of its
+  contigs.** `hicstuff pipeline -M metacool` and `metacooler create pairs
+  --fasta` store them in the map (metacooler's `/sequences`: the bases of
+  each contig, a quarter of a byte per base, and its md5), and so does a run
+  of `network` or `pipeline`: the map it makes from pairs or BAM files, and
+  the map it writes from a map that stores none, given `-a`. Every command
+  then reads them without `-a`: `metator pipeline sample.metacool` runs the
+  whole binning, and writes the FASTA files of the clusters, the MGE
+  clusters and the MAGs, and the scaffolds, from them; `export` writes
+  `fasta/` from them too. Given, `-a` is checked against their md5s before
+  any work, and an assembly of other bases is refused; the run then reads the
+  assembly, whose records it writes as they are. A map that stores none, or
+  their md5s alone, needs `-a`, and a run without it is refused before any
+  work, with how to store them (`metacooler sequences add`); so are pairs or
+  BAM files without `-a`, a usage error. `--no-sequences` (`network`,
+  `pipeline`, `scaffolds`) stores the md5 of each sequence alone. The map of
+  the scaffolds stores its sequences: each scaffold as `<MAG>.fa` holds it,
+  and each other contig. A map whose sequences the assembly cannot give (a
+  contig missing, of another length) is written without them, with a
+  warning. See [The sequences of the contigs](cli.md#sequences).
+  ([#119](https://github.com/koszullab/metaTOR/pull/119))
 - **`network` and `pipeline` from pairs or BAM files:** `INPUT...` is the
   map, or the pairs or BAM/SAM files of the libraries (paths, comma-separated
   lists or globs). The run first makes the map in its output directory
@@ -390,18 +411,17 @@ tools](other-tools.md) says what replaces each removed command. Below,
   [Clustering rounds](guides/metacool.md#clustering-rounds) and
   [Dendrograms](formats.md#dendrograms).
   ([#117](https://github.com/koszullab/metaTOR/pull/117))
-- metaTOR requires metacooler 0.6.0: 0.4.0 writes the FASTA files of the
-  clusters, 0.5.1 keeps a map updated in place from growing (see Fixed), and
-  0.6.0 computes the dendrograms that `pipeline` stores (see Added). A gzip
-  assembly is decompressed once per run. `host` stores its hosts as a link
-  set of the map, `scaffolds` its scaffolds as a group of the map
-  (`/scaffolds`), and the validation the marker genes of the contigs as
-  another (`/markers`), from which metacooler computes the quality of the
-  genomes, which no release of metacooler has yet: metaTOR takes
-  metacooler from its default branch, `devel`, which has them since
-  [js2264/metacooler#46](https://github.com/js2264/metacooler/pull/46), until
-  the release that brings them, which then becomes the floor.
-  ([#117](https://github.com/koszullab/metaTOR/pull/117))
+- metaTOR requires metacooler 0.7.0: 0.4.0 writes the FASTA files of the
+  clusters, 0.5.1 keeps a map updated in place from growing (see Fixed),
+  0.6.0 computes the dendrograms that `pipeline` stores (see Added), and
+  0.7.0 stores what `host`, `scaffolds` and the validation find in the map:
+  the hosts as a link set, the scaffolds as a group (`/scaffolds`), and the
+  marker genes of the contigs as another (`/markers`), from which
+  metacooler computes the quality of the genomes. A gzip assembly is
+  decompressed once per run.
+  ([#117](https://github.com/koszullab/metaTOR/pull/117)) 0.7.0 also stores
+  the sequences of the contigs in the map (see Added).
+  ([#119](https://github.com/koszullab/metaTOR/pull/119))
 - Numbers read back from the tables are exact, under pandas 2 and 3.
 - The partition computes core-cluster distances in threads, not processes.
 - Python warnings are shown and logged. The cool files of the MAGs whose
@@ -419,6 +439,9 @@ tools](other-tools.md) says what replaces each removed command. Below,
   level.
 - `metator --help` lists the commands in three panels: Pipeline, Steps and
   Outputs.
+- The help is short: a few lines per command, which link its section of the
+  [CLI reference](cli.md) for the details, and a phrase per option.
+  ([#119](https://github.com/koszullab/metaTOR/pull/119))
 - The documentation moves from Read the Docs to GitHub Pages
   (<https://koszullab.github.io/metaTOR/>), in Markdown built with Zensical,
   with a CLI reference that `tests/test_docs.py` checks. The Sphinx sources
@@ -529,6 +552,12 @@ tools](other-tools.md) says what replaces each removed command. Below,
   as it does with `--mges`: it refused them at its step `export`, once its
   clusters were made.
   ([#118](https://github.com/koszullab/metaTOR/pull/118))
+- `export` writes the cool file of a MAG that hosts MGE clusters of a map
+  made by `mge` without `--reassign`, then `host`: it stopped with `Genome
+  'MetaTOR_MGE_00001' not found`, as it extracted the clusters as genomes of
+  the map, which only `--reassign` makes them (`pipeline --mges` runs it). A
+  cluster that is no genome is extracted by its contigs.
+  ([#119](https://github.com/koszullab/metaTOR/pull/119))
 
 ## [1.4.0] - 2026-11-17
 

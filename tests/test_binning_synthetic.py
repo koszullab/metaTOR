@@ -1290,6 +1290,28 @@ def _annotated(objects):
     return entries
 
 
+# Where the bases of the contigs lie in the /sequences group of a map: in the
+# order that its contigs had when a run stored them, from which metacooler
+# leaves them when a later write moves the contigs (it renumbers their rows):
+# packed, the offset of each contig, and the positions of the runs of N and of
+# lower-case bases and of the other symbols, positions of packed. network MAP
+# stores them in the order of the map of the contigs, and pipeline MAP in that
+# of the map of its clusters: the sequences, read back, are compared instead
+# (see _bases).
+SEQUENCES_LAYOUT = (
+    "/sequences/packed",
+    "/sequences/contigs/offset",
+    "/sequences/nblocks/",
+    "/sequences/maskblocks/",
+    "/sequences/exceptions/",
+)
+
+
+def _bases(path):
+    """The sequences of the contigs that the map at path stores, by name."""
+    return metacooler.MetaCooler(str(path)).sequences.fetch()
+
+
 def _without_run(objects):
     """The objects of a map (see tests.hdf5.walk) but what differs between two
     runs of the same clusters: the date the map was written (creation-date, an
@@ -1300,10 +1322,16 @@ def _without_run(objects):
     of its metadata, a JSON text: network, partition, validation, and mge and
     host after them; of the entry of the round mge, which records the run that
     made it, in the attribute rounds of the /clusters group, a JSON text; and
-    of the attribute parameters of the /markers group, a JSON text), and the
+    of the attribute parameters of the /markers group, a JSON text), the
     history of its metacooler annotate edits, which records each store of the
     network (see _annotated): the steps store it twice, with network and
-    validation, pipeline once."""
+    validation, pipeline once; and where the bases of the contigs lie in the
+    /sequences group, the values of its datasets of SEQUENCES_LAYOUT (their
+    type, shape and storage kept)."""
+    objects = {
+        name: (*found[:6], None, *found[7:]) if name.startswith(SEQUENCES_LAYOUT) and found[0] != "group" else found
+        for name, found in objects.items()
+    }
     kind, members, attributes = objects["/"]
     kept = []
     for key, dtype, value in attributes:
@@ -1408,12 +1436,16 @@ def test_steps_on_a_map_give_the_map_of_pipeline(metagenome, metagenome_inputs, 
     run_cli("network", "input.metacool", "-a", assembly, "-o", "out", "-T", "tmp", "-d", metagenome_inputs["depth"],
             "-e", "DpnII", "--inplace")  # fmt: skip
     metacooler.validate(str(metacool), full=True)
-    # The network, and nothing else.
+    # The network, the sequences of the contigs, from the assembly, as the map
+    # of the contigs stores none, and nothing else.
     before, after = walk(contig_map), walk(metacool)
     changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
     columns = {f"/contigs/{column}" for column in mtmc.CONTIG_COLUMNS}
+    sequences = {name for name in after if name.startswith("/sequences")}
+    assert sequences and not sequences & before.keys()
     assert {"/", "/bins", "/bins/metator_empirical_hit"} <= changed
-    assert changed <= {"/", "/bins", "/bins/metator_empirical_hit", "/contigs", *columns}
+    assert changed <= {"/", "/bins", "/bins/metator_empirical_hit", "/contigs", *columns, *sequences}
+    assert sorted(_bases(metacool).items()) == _records(assembly)
     mc = metacooler.MetaCooler(str(metacool))
     assert mc.metadata["metator"]["network"]["parameters"]["normalization"] == "empirical_hit"
     assert mc.cluster_rounds == [] and set(mc.genomes.name) == {"__unbinned__"}
@@ -1463,6 +1495,7 @@ def test_steps_on_a_map_give_the_map_of_pipeline(metagenome, metagenome_inputs, 
     found = {name: walk(path) for name, path in written.items()}
     assert "/bins/metator_empirical_hit" in found["steps"]
     assert _without_run(found["steps"]) == _without_run(found["pipeline"])
+    assert _bases(written["steps"]) == _bases(written["pipeline"])
     # The history of the edits: the validation stores again the network that
     # network MAP stored, once it regrouped the map, which put the network
     # before the QC columns (see metator.metacool.write_map); pipeline
@@ -1689,6 +1722,7 @@ def test_pipeline_with_mges_is_the_steps_one_by_one(metagenome, metagenome_input
         metacooler.validate(str(path), full=True)
     found = {name: walk(path) for name, path in written.items()}
     assert _without_run(found["steps"]) == _without_run(found["pipeline"])
+    assert _bases(written["steps"]) == _bases(written["pipeline"])
     # What differs: the command lines of the runs, and their parameters.
     metator = {name: _metator_metadata(objects) for name, objects in found.items()}
     assert set(metator["pipeline"]) == set(metator["steps"]) == {"network", "partition", "validation", "mge", "host"}
@@ -2022,10 +2056,15 @@ def test_export_writes_the_outputs_of_a_run_again(metagenome, metagenome_inputs,
     """metator export MAP -a ASSEMBLY writes the outputs of a run again from the
     map that pipeline --mges wrote, which it leaves as it was: the same files
     (see _assert_same_outputs), the hosts as the run stored them in the map,
-    with its thresholds. Without --assembly, the same but the FASTA files, which the log
-    says how to write. In an output directory that holds them, refused without
-    -F, before anything is written, and replaced with it. A map written while
-    export reads it is refused, at its end."""
+    with its thresholds. Without --assembly, the same, the FASTA files written
+    from the sequences of the contigs that the map stores (the pipeline stored
+    them, from the assembly); from a map that stores none, the same but the
+    FASTA files, which the log says how to write. In an output directory that
+    holds them, refused without -F, before anything is written, and replaced
+    with it. An assembly that lacks a contig of the map is refused before any
+    work, from a map that stores their md5s, and stops the run as it writes the
+    FASTA files from a map that stores none. A map written while export reads
+    it is refused, at its end."""
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
     assembly = str(metagenome_inputs["assembly"])
     metacool = _contig_map(metagenome_inputs, tmp_path / "contigs.metacool")
@@ -2046,13 +2085,24 @@ def test_export_writes_the_outputs_of_a_run_again(metagenome, metagenome_inputs,
         f"--min-contigs 5): {exported / 'tables' / 'mge_hosts.txt'}, {exported / 'plots' / 'mge_hosts.pdf'}\n"
     ) in log.read_text()
 
+    stored = tmp_path / "stored"
+    run_cli("export", written, "-o", stored, "-T", tmp)
+    _assert_same_outputs(stored, out)
+    assert _output_files(stored).keys() == _output_files(exported).keys()
+    # From a map that stores no sequences of its contigs (of the name of the
+    # map, which names the report).
+    without = tmp_path / "without" / written.name
+    without.parent.mkdir()
+    shutil.copyfile(written, without)
+    metacooler.drop_sequences(str(without))
     partial = tmp_path / "partial"
-    run_cli("export", written, "-o", partial, "-T", tmp)
+    run_cli("export", without, "-o", partial, "-T", tmp)
     _assert_same_outputs(partial, out, without="fasta")
     (log,) = logs(partial, "export")
     assert (
-        "INFO :: No assembly (--assembly): the FASTA files of the run (fasta) are not written. Give the assembly that "
-        f"the map was made from to write them: {assembly}, as the run recorded it.\n"
+        f"INFO :: No assembly (--assembly), and {without} stores no bases of its contigs: the FASTA files of the run "
+        f"(fasta) are not written. Give the assembly that the map was made from to write them: {assembly}, as the run "
+        f"recorded it, or store the sequences of its contigs in the map ({mtmc.ADD_SEQUENCES}).\n"
     ) in log.read_text()
 
     # Again, in the same output directory: refused without -F, then replaced.
@@ -2065,16 +2115,20 @@ def test_export_writes_the_outputs_of_a_run_again(metagenome, metagenome_inputs,
     run_cli("export", written, "-a", assembly, "-o", exported, "-T", tmp, "-F")
     _assert_same_outputs(exported, out)
 
-    # An assembly that lacks a contig of a final cluster: the run stops as it
-    # writes the FASTA files, and says so.
+    # An assembly that lacks a contig of a final cluster: refused before any
+    # work, against the md5s that the map records; from a map that stores
+    # none, the run stops as it writes the FASTA files, and says so.
     missing = str(metacooler.MetaCooler(str(written)).cluster_members(mtcl.FINAL)["contig"].iloc[0])
     lacking = tmp_path / "lacking.fa"
     records = Path(assembly).read_text().split(">")[1:]
     lacking.write_text("".join(f">{record}" for record in records if record.split()[0] != missing))
+    with pytest.raises(mtmc.MetacoolError, match=f"is not a contact map of the contigs of the assembly: .*{missing}"):
+        run_cli("export", written, "-a", lacking, "-o", tmp_path / "refused", "-T", tmp)
+    assert not _output_files(tmp_path / "refused")
     with pytest.raises(mtmc.MetacoolError, match=missing):
-        run_cli("export", written, "-a", lacking, "-o", tmp_path / "lacking", "-T", tmp)
+        run_cli("export", without, "-a", lacking, "-o", tmp_path / "lacking", "-T", tmp)
     stopped = (
-        f"The run stopped as it wrote the outputs of {written}, which is complete: metator export writes them from it "
+        f"The run stopped as it wrote the outputs of {without}, which is complete: metator export writes them from it "
         "(with -F, in place of what this run wrote)."
     )
     assert ("INFO", stopped) in logged()

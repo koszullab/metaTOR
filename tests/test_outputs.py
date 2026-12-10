@@ -18,14 +18,15 @@ from tests import synthetic
 SEQUENCES = {"c1": "A" * 100, "c2": "C" * 50, "c3": "G" * 80, "c4": "T" * 80}
 
 
-def _map(directory):
+def _map(directory, assignment=None):
     """A .metacool map of the contigs of SEQUENCES, one bin per contig, c1 and c3
-    in the genome mag_1, and the FASTA file of their assembly, in directory."""
+    in the genome mag_1 (or as assignment says), and the FASTA file of their
+    assembly, in directory."""
     pairs = directory / "a.pairs"
     pairs.write_text("## pairs format v1.0\nr1\tc1\t10\tc3\t20\t+\t-\nr2\tc1\t10\tc1\t90\t+\t-\nr3\tc2\t5\tc3\t60\t+\t-\n")
     bins = pd.DataFrame({"chrom": list(SEQUENCES), "start": 0, "end": [len(sequence) for sequence in SEQUENCES.values()]})
     metacool = directory / "map.metacool"
-    assignment = {"c1": "mag_1", "c2": "ND", "c3": "mag_1", "c4": "ND"}
+    assignment = assignment or {"c1": "mag_1", "c2": "ND", "c3": "mag_1", "c4": "ND"}
     metacooler.from_pairs(str(metacool), pairs=str(pairs), bins=bins, contig_genome_map=assignment, ps=False)
     assembly = directory / "assembly.fa"
     assembly.write_text("".join(f">{name} a contig\n{sequence}\n" for name, sequence in SEQUENCES.items()))
@@ -89,6 +90,32 @@ def test_write_fasta_files_of_nothing(tmp_path):
     assert mto.write_fasta_files(str(metacool), str(assembly), str(tmp_path / "genomes"), genomes=[]) == []
     assert mto.write_fasta_files(str(metacool), str(assembly), str(tmp_path / "groups"), groups={}) == []
     assert not (tmp_path / "genomes").exists() and not (tmp_path / "groups").exists()
+
+
+@pytest.mark.parametrize("reassigned", [False, True], ids=["cluster", "genome"])
+def test_cool_files_with_the_mge_clusters_hosted(tmp_path, reassigned):
+    """The cool file of a MAG holds the contigs of the MGE clusters that it
+    hosts: genomes of the map once metator mge --reassign made them, or, by
+    their contigs, clusters of its round mge alone (metator mge without
+    --reassign, then metator host), which metacooler extract does not take as
+    genomes."""
+    mge = "MetaTOR_MGE_00001"
+    assignment = {"c1": "mag_1", "c2": mge if reassigned else "ND", "c3": "mag_1", "c4": mge if reassigned else "ND"}
+    metacool, _ = _map(tmp_path, assignment)
+    metacooler.write_clusters(
+        str(metacool),
+        [{"name": "mge", "tool": "metaTOR", "step": "mge"}],
+        pd.DataFrame({"round": ["mge"], "name": [mge]}),
+        pd.DataFrame({"round": "mge", "cluster": mge, "contig": ["c4", "c2"]}),
+    )
+    hosted = {"mag_1": [mge]}
+    assert mto.hosted_units(str(metacool), hosted) == {"mag_1": ([mge], []) if reassigned else ([], ["c4", "c2"])}
+    order = [str(name) for name in mtmc.open_map(str(metacool)).contigs["name"]]
+    (path,) = mto.write_cool_files(str(metacool), str(tmp_path / "cool"), ["mag_1"], hosted)
+    assert cooler.Cooler(path).chromnames == order  # in the order of the map
+    # A MAG that hosts none: its contigs alone.
+    (path,) = mto.write_cool_files(str(metacool), str(tmp_path / "alone"), ["mag_1"], {})
+    assert cooler.Cooler(path).chromnames == [name for name in order if name in ("c1", "c3")]
 
 
 def test_cool_files_that_cooler_balance_cannot_balance(tmp_path, monkeypatch, logged):

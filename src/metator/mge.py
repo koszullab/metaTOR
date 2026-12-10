@@ -389,9 +389,9 @@ def write_mges_fasta(metacool, assembly, mge_bins, out_dir, temp_dir=None):
     metacool : str
         Path to the .metacool file, or URI of an entry of a .mmetacool
         collection: the map whose contigs the MGE clusters are.
-    assembly : str
+    assembly : str or None
         Path to the assembly the map was made from: FASTA, plain or compressed
-        with gzip.
+        with gzip. None: the bases that the map stores.
     mge_bins : dict
         The MGE clusters (see mge_binning).
     out_dir : str

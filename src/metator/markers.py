@@ -498,7 +498,8 @@ def read_contigs(metacool, mc, assembly):
     """The sequences of the contigs of a map (mc, opened) from its assembly, as
     metaTOR's miComplete reads those of a bin (Biopython: a record's name is
     the first word of its header, and its sequence its bases as they are, in
-    upper or lower case).
+    upper or lower case), or from the sequences that the map stores, the same
+    bases.
 
     Parameters
     ----------
@@ -506,9 +507,10 @@ def read_contigs(metacool, mc, assembly):
         The map, for the messages.
     mc : metacooler.MetaCooler
         The map, opened.
-    assembly : str
+    assembly : str or None
         The assembly that the map was made from: a FASTA file, plain or
-        compressed with gzip.
+        compressed with gzip. None: the bases that the map stores (see
+        metacooler.MetaCooler.sequences), which it must hold.
 
     Returns
     -------
@@ -523,6 +525,11 @@ def read_contigs(metacool, mc, assembly):
         or of another length there."""
     from Bio import SeqIO
 
+    if assembly is None:
+        with mtmc.read_errors(metacool):
+            if not mtmc.holds_bases(mc):
+                raise mtmc.MetacoolError(mtmc.no_bases(metacool, mc))
+            return {name: bases.encode("ascii") for name, bases in mc.sequences.items()}
     with mtmc.read_errors(metacool):
         contigs = mc.contigs
     wanted = set(contigs["name"].astype(str))

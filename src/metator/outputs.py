@@ -74,8 +74,9 @@ def write_fasta_files(metacool, assembly, outdir, genomes=None, groups=None, tem
     validation writes them):
 
     - ``<name>.fa``: its contigs, the records of the assembly as they are
-      (headers and lines), in the order of the map for a genome, in the order
-      given for a group;
+      (headers and lines; from the bases that the map stores, without the
+      assembly: each its contig's name and bases, 80 a line), in the order of
+      the map for a genome, in the order given for a group;
     - ``<name>.stitched.fa``: one record named after it, its contigs (the
       longest first for a genome, ties in the order of the map; in the order
       given for a group) joined by SPACER N, in lines of 80 bases.
@@ -89,9 +90,10 @@ def write_fasta_files(metacool, assembly, outdir, genomes=None, groups=None, tem
     metacool : str
         Path to the .metacool file, or URI of an entry of a .mmetacool
         collection: the map whose contigs they are.
-    assembly : str
+    assembly : str or None
         Path to the assembly the map was made from: FASTA, plain or compressed
-        with gzip.
+        with gzip. None: the bases that the map stores (see
+        metacooler.MetaCooler.sequences).
     outdir : str
         The directory to write them in.
     genomes : list of str, optional
@@ -115,7 +117,8 @@ def write_fasta_files(metacool, assembly, outdir, genomes=None, groups=None, tem
     ------
     metator.metacool.MetacoolError
         If the files cannot be written: the assembly lacks a contig, gives one
-        another length than the map, or is not FASTA (a ValueError, KeyError or
+        another length or other bases than the map, or is not FASTA; without
+        it, the map stores no bases of its contigs (a ValueError, KeyError or
         OSError of metacooler, message kept)."""
     import metacooler
 
@@ -213,6 +216,30 @@ def hosted_mges(metacool, mc):
     return {name: mges for name, mges in hosts.mges_of().items() if mges}
 
 
+def hosted_units(metacool, hosted):
+    """The MGE clusters that each MAG of a map hosts (hosted: their names, by
+    MAG, see hosted_mges; metacool, the path or URI of the map), as metacooler
+    extract takes them, by MAG: the genomes of the map that bear their names,
+    which metator mge --reassign made of them, and the contigs of the others,
+    clusters of the round mge of the map alone (metator mge without
+    --reassign, then metator host), in the order of the round.
+
+    Returns
+    -------
+    dict
+        By MAG, the tuple of the names of those genomes and of those contigs,
+        lists."""
+    with mtmc.read_errors(metacool):
+        mc = mtmc.open_map(metacool)
+        genomes = {str(name) for name in mc.genomes["name"]}
+        units = {}
+        for mag, mges in hosted.items():
+            clusters = [name for name in mges if name not in genomes]
+            contigs = [contig for name in clusters for contig in mc.cluster_contigs(mtcl.MGE, name)]
+            units[mag] = ([name for name in mges if name in genomes], contigs)
+    return units
+
+
 def plot_inputs(mc, table):
     """What the plots of the final clusters of a map (mc, opened) are drawn from,
     as the validation draws them (see metator.figures.plot_figures): the length
@@ -224,8 +251,10 @@ def plot_inputs(mc, table):
 def write_cool_files(metacool, outdir, mags, hosted=None):
     """Write the cool file of each MAG of a map in outdir (made if missing):
     ``<MAG>.cool``, the contacts of its contigs and of those of the MGE
-    clusters that it hosts (hosted: their names, by MAG, the MGE genomes of
-    the map), as metacooler extract writes them, at the bins of the map, then
+    clusters that it hosts (hosted: their names, by MAG, clusters of the round
+    mge of the map, each a genome of the map once metator mge --reassign made
+    it one, or its contigs otherwise: see hosted_units), as metacooler extract
+    writes them, at the bins of the map, then
     balanced as cooler balance balances a cool file, the whole of it at once,
     with its defaults (the first two diagonals left out, bins with fewer than
     10 non-zero pixels masked...): the weight column of its bins. A cool file
@@ -250,11 +279,13 @@ def write_cool_files(metacool, outdir, mags, hosted=None):
     import metacooler
 
     os.makedirs(outdir, exist_ok=True)
+    units = hosted_units(metacool, hosted) if hosted else {}
     written, unconverged = [], []
     for mag in mags:
         path = join(outdir, f"{mag}.cool")
+        genomes, contigs = units.get(mag, ([], []))
         with mtmc._metacooler_logging(), mtmc._as_metacool_errors(), mtmc.read_errors(metacool):
-            metacooler.extract(metacool, genomes=[mag, *(hosted or {}).get(mag, [])], output=path)
+            metacooler.extract(metacool, genomes=[mag, *genomes], contigs=contigs or None, output=path)
         try:
             with warnings.catch_warnings():
                 warnings.filterwarnings("ignore", message=UNCONVERGED)

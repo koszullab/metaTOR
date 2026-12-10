@@ -95,6 +95,33 @@ pairs or BAM files to make it from.
   library (about 25 bytes per pair, plus the contig names; `-N` keeps them).
   `--threads` reads the BAM files and bins the pairs in parallel.
 
+### The sequences of the contigs { #sequences }
+
+A map can store the sequences of its contigs, as metacooler stores them (its
+`/sequences` group, see [metacooler's format](https://github.com/js2264/metacooler/blob/devel/docs/format.md#sequences)):
+the bases of each contig, as the assembly has them, a quarter of a byte per
+base (44 MB for an assembly of 174 Mbp), and the md5 of each.
+`hicstuff pipeline -M metacool` and `metacooler create pairs --fasta` store
+them, and so does a run of `network` or `pipeline`:
+
+- **From pairs or BAM files**, the map that the run makes stores them, from
+  the assembly (`-a`, required).
+- **From a map that stores them**, every command of metaTOR reads them
+  without the assembly: `-a` may be left out, as in
+  `metator pipeline sample.metacool`. Given, the assembly is checked against
+  their md5s before any work, and an assembly of other bases is refused; the
+  run then reads the assembly, whose records it writes as they are.
+- **From a map that stores none**, `-a` is required (the run refuses to start
+  without it, and says how to store them: `metacooler sequences add MAP
+  --fasta ASSEMBLY`), and the map that `network` or `pipeline` writes stores
+  them; `--no-sequences` stores the md5 of each contig alone, which names the
+  assembly without holding it. A map that stores their md5s alone needs the
+  assembly too, which is checked against them.
+
+The map of the clusters then holds them for the later steps, `export`,
+`scaffolds` and `metacooler fasta`, and the map of the scaffolds holds the
+sequences of its scaffolds (see [`scaffolds`](#scaffolds)).
+
 ## Pipeline { #pipeline-commands }
 
 ### `pipeline` { #pipeline }
@@ -165,7 +192,8 @@ metator pipeline [OPTIONS] INPUT...
 | Option | Default | Description |
 |---|---|---|
 | `INPUT...` | *required* | A map, an entry of a collection, or pairs or BAM files (see [The inputs of a run](#inputs) and [Starting from a contact map](guides/metacool.md#starting-from-a-contact-map)). |
-| `-a, --assembly` | *required* | The assembly FASTA file, plain or gzip-compressed. |
+| `-a, --assembly` | the map's sequences | The assembly FASTA file, plain or gzip-compressed. Required from pairs or BAM files, and from a map that stores no bases of its contigs; from a map that stores them, the run reads them without it (see [The sequences of the contigs](#sequences)). Given, it must hold the bases whose md5s the map records; the map that the run writes stores them when the map holds none. |
+| `--no-sequences` | off | Store the md5 of each contig alone, not its bases, in the map that the run makes from pairs or BAM files, or writes from a map that stores no sequences, and the md5 of each sequence alone in the map of the scaffolds. A map that stores their bases keeps them. |
 | `-d, --depth` | none | Contig coverage from MetaBAT2's `jgi_summarize_bam_contig_depths`; replaces the map's `depth` column. |
 | `-e, --enzyme` | none | The restriction enzymes; replaces the map's `n_restriction_sites` column. Without it, a run from a map takes the enzymes that the metadata of the map gives (hicstuff stores them, and so does a run from pairs or BAM files, those of `--enzyme`: see [The enzymes of the library](formats.md#the-enzymes-of-the-library)), as if given with it, else reads that column. The step `scaffolds` counts the pairs of the run in their restriction fragments (see [`scaffolds`](#scaffolds)). |
 | `-m, --normalization` | `empirical_hit` | `None`, `abundance`, `length`, `RS`, `empirical_hit` or `theoritical_hit` (see [Normalising the network](guides/network.md#normalising-the-network)); `RS` and `theoritical_hit` need restriction sites, `abundance` and `theoritical_hit` coverage. |
@@ -201,6 +229,10 @@ hicstuff pipeline -g assembly.fa -e DpnII -m cutsite -a bwa -M metacool -o hicst
 
 # The clusters in binning/sample.metacool; hicstuff/sample.metacool is left as it was
 metator pipeline hicstuff/sample.metacool -a assembly.fa -e DpnII -d depth.txt -t 16 -o binning
+
+# The same without the assembly: the map of hicstuff stores the sequences of
+# its contigs, and its metadata the enzymes of the library
+metator pipeline hicstuff/sample.metacool -d depth.txt -t 16 -o binning
 
 # The same, updating hicstuff/sample.metacool in place
 metator pipeline hicstuff/sample.metacool -a assembly.fa -e DpnII -o binning --inplace
@@ -253,7 +285,8 @@ metacooler from any map that holds a network (see
 | Option | Default | Description |
 |---|---|---|
 | `INPUT...` | *required* | As in `pipeline`: a map, or pairs or BAM files (see [The inputs of a run](#inputs)). |
-| `-a, --assembly` | *required* | The assembly FASTA file, plain or gzip-compressed. |
+| `-a, --assembly` | the map's sequences | The assembly FASTA file, plain or gzip-compressed. Required from pairs or BAM files, and from a map that stores no bases of its contigs; from a map that stores them, the run reads them without it (see [The sequences of the contigs](#sequences)). Given, it must hold the bases whose md5s the map records; the map that the run writes stores them when the map holds none. |
+| `--no-sequences` | off | Store the md5 of each contig alone, not its bases, in the map that the run makes from pairs or BAM files, or writes from a map that stores no sequences. A map that stores their bases keeps them. |
 | `-d, --depth` | none | As in `pipeline`. |
 | `-e, --enzyme` | none | As in `pipeline`. |
 | `-n, --normalization` | `empirical_hit` | As `--normalization` (`-m`) in `pipeline`. |
@@ -268,6 +301,10 @@ metacooler from any map that holds a network (see
 ```bash
 # binning/sample.metacool, with the network of the contigs
 metator network sample.metacool -a assembly.fa -e DpnII -o binning
+
+# The same from a map that stores the sequences of its contigs (hicstuff
+# pipeline -M metacool stores them): no assembly
+metator network sample.metacool -e DpnII -o binning
 
 # binning/assembly.metacool, made from the pairs files, with its network
 metator network L1.pairs.gz L2.pairs.gz -a assembly.fa -e DpnII -o binning
@@ -354,7 +391,7 @@ See [Step by step](guides/metacool.md#step-by-step).
 | Option | Default | Description |
 |---|---|---|
 | `MAP` | *required* | A map with the network and partition of `network` and `partition`, or an entry of a collection. |
-| `-a, --assembly` | *required* | The assembly FASTA file, plain or gzip-compressed. |
+| `-a, --assembly` | the map's sequences | The assembly FASTA file, plain or gzip-compressed. Without it, the run reads the sequences of the contigs that the map stores (see [The sequences of the contigs](#sequences)); given, it must hold the bases whose md5s the map records. |
 | `-A, --algorithm` | `louvain` | `louvain` or `leiden`. |
 | `-i, --iterations` | `10` | Iterations of the recursive partition. |
 | `-O, --overlap` | `90` | Overlap threshold (%) of the recursive partition. |
@@ -444,7 +481,7 @@ metator markers [OPTIONS] MAP
 | Option | Default | Description |
 |---|---|---|
 | `MAP` | *required* | A map whose genomes are bins, or an entry of a collection. |
-| `-a, --assembly` | *required* | The assembly FASTA file, plain or gzip-compressed. |
+| `-a, --assembly` | the map's sequences | The assembly FASTA file, plain or gzip-compressed. Without it, the run reads the sequences of the contigs that the map stores (see [The sequences of the contigs](#sequences)); given, it must hold the bases whose md5s the map records. |
 | `--evalue` | `4e-10` | E-value threshold of a hit, counted over the proteins of the genome: miComplete's `--evalue`. |
 | `--bias` | `0.3` | A hit whose score times this is no more than its bias is dropped: miComplete's `--bias`. |
 | `--domain-cutoff` | `1e-05` | A hit whose best domain's E-value exceeds the protein's by more than this is dropped: miComplete's `--domain-cutoff`. |
@@ -507,7 +544,7 @@ metator mge [OPTIONS] MAP
 | Option | Default | Description |
 |---|---|---|
 | `MAP` | *required* | A map with the network of `network`, or an entry of a collection. |
-| `-a, --assembly` | *required* | The assembly FASTA file, plain or gzip-compressed. |
+| `-a, --assembly` | the map's sequences | The assembly FASTA file, plain or gzip-compressed. Without it, the run reads the sequences of the contigs that the map stores (see [The sequences of the contigs](#sequences)); given, it must hold the bases whose md5s the map records. |
 | `-m, --mges` | *required* | The MGE contigs, one name per line. |
 | `-s, --threshold-bin` | `0.8` | Score above which two contigs, or clusters, are merged. |
 | `-r, --random` | off | Shuffle the contigs between the clusters: a random clustering of the same shape. |
@@ -650,7 +687,11 @@ metator scaffolds [OPTIONS] MAP
   middle, as refine counts them. Its genomes are those of the map, with their
   columns and those of `scaffolds.txt`, and their dendrograms when the map has
   some (see [The map of the scaffolds](formats.md#the-map-of-the-scaffolds)).
-  It records the command line. A run that scaffolds no MAG writes none.
+  It records the command line, and stores its sequences, as a map of the
+  contigs stores theirs (see [The sequences of the contigs](#sequences)):
+  each scaffold as `<MAG>.fa` holds it, and each other contig, from the
+  assembly or the sequences that the map stores; `--no-sequences`, the md5 of
+  each alone. A run that scaffolds no MAG writes none.
 - **Stores** the scaffolds in the map of the clusters, in its `/scaffolds`
   group, with metacooler (see
   [In the map of the clusters](formats.md#in-the-map-of-the-clusters)): the
@@ -677,7 +718,8 @@ metator scaffolds [OPTIONS] MAP
 | Option | Default | Description |
 |---|---|---|
 | `MAP` | *required* | The map of the clusters of a run (`pipeline`, or `validation`, then `mge` and `host` if run), or an entry of a collection. The run writes it, with the scaffolds, to the output directory, under its name, and leaves `MAP` as it was; but `MAP` is updated in place when it is that map already, or with `--inplace`. |
-| `-a, --assembly` | *required* | The assembly FASTA file, plain or gzip-compressed. |
+| `-a, --assembly` | the map's sequences | The assembly FASTA file, plain or gzip-compressed. Without it, the run reads the sequences of the contigs that the map stores (see [The sequences of the contigs](#sequences)); given, it must hold the bases whose md5s the map records. |
+| `--no-sequences` | off | Store the md5 of each sequence of the map of the scaffolds alone, not its bases. |
 | `--pairs` | none | The pairs files of the run: a path, a comma-separated list or a glob pattern; plain, or compressed with gzip, bzip2, zstd or LZ4. Needed for a map of one bin per contig. |
 | `-e, --enzyme` | none | The restriction enzymes of the library, as Biopython names them, separated by commas (`DpnII,HinfI`): the pairs of `--pairs` are counted in the restriction fragments of the contigs, as instaGRAAL counts them, for the scaffolds of `instagraal-endtoend --mode cpu`. Without it, in those of the enzymes that the metadata of `MAP` gives (hicstuff stores them, and so does a run of `network` or `pipeline` from pairs or BAM files, those of `--enzyme`: see [The enzymes of the library](formats.md#the-enzymes-of-the-library)), else in bins of 5 kb. Needs `--pairs` (without it, the enzymes of `MAP` go unused); a name that Biopython does not know is refused. |
 | `-j, --junctions` | `NNNNNN` | The sequence between two contigs joined in a scaffold, letters only (that of `instagraal-endtoend`; empty: none). |
@@ -695,8 +737,9 @@ metator scaffolds [OPTIONS] MAP
 metator scaffolds binning/sample.metacool -a assembly.fa --pairs 'hicstuff_*/*.valid_idx.pairs.gz' -e DpnII -o binning
 
 # From a map of hicstuff pipeline -M metacool, whose bins are within the
-# contigs; the map with the scaffolds written to scaffolded/sample.metacool
-metator scaffolds binning/sample.metacool -a assembly.fa -o scaffolded
+# contigs; the map with the scaffolds written to scaffolded/sample.metacool.
+# The map stores the sequences of its contigs: no assembly
+metator scaffolds binning/sample.metacool -o scaffolded
 ```
 
 ## Outputs
@@ -766,16 +809,18 @@ metator export [OPTIONS] MAP
 
 | Output | Contents | Needs |
 |---|---|---|
-| `fasta/mags_with-mges/` | The FASTA file of each final cluster, MGE contigs included, its records in the order of the map. | `--assembly` |
-| `fasta/mags/` | Each MAG as its contigs and stitched, as `pipeline` writes it. | `--assembly` |
-| `fasta/mges/`, `fasta/mges_random/` | Each MGE cluster of the round `mge` (`mge_random`), as `mge` writes it. | `--assembly`, the round |
+| `fasta/mags_with-mges/` | The FASTA file of each final cluster, MGE contigs included, its records in the order of the map. | `--assembly`, or the map's sequences |
+| `fasta/mags/` | Each MAG as its contigs and stitched, as `pipeline` writes it. | `--assembly`, or the map's sequences |
+| `fasta/mges/`, `fasta/mges_random/` | Each MGE cluster of the round `mge` (`mge_random`), as `mge` writes it. | `--assembly`, or the map's sequences; the round |
 | `cool/` | One balanced cool file per MAG, with the MGE clusters it hosts. | |
 | `tables/` | The tables of [`dump`](#dump), and `mge_hosts.txt`, as the host run stored it in the map. | `mge_hosts.txt`: hosts in the map |
 | `plots/` | The plots of the final clusters, from the miComplete values in the map, and `mge_hosts.pdf`. | `mge_hosts.pdf`: hosts in the map |
 | `<name>.report.txt`, `<name>.report.html`, `<name>.report_mqc.yaml` | The report, as [`report`](#report) writes it, last. | |
 
-Without `--assembly`, the FASTA files are left out and the log names the
-assembly that the run recorded. The log of the run and its temporary files
+Without `--assembly`, the FASTA files are written from the sequences of the
+contigs that the map stores (see [The sequences of the contigs](#sequences)),
+each record its contig's name and bases; from a map that stores none, they
+are left out and the log names the assembly that the run recorded. The log of the run and its temporary files
 cannot be rebuilt (`metacooler fasta MAP --round overlapping` writes the FASTA
 files of a round). Earlier outputs are replaced only with `-F`, except
 `tables/mge_hosts.txt` and `plots/mge_hosts.pdf`, always replaced from a map
@@ -786,7 +831,7 @@ report links no hosts that the map does not hold.
 | Option | Default | Description |
 |---|---|---|
 | `MAP` | *required* | The map of the clusters of a run, or an entry of a collection. |
-| `-a, --assembly` | none | The assembly FASTA file, plain or gzip-compressed; needed for `fasta/`. |
+| `-a, --assembly` | the map's sequences | The assembly FASTA file, plain or gzip-compressed, which `fasta/` is written from, its records as they are; without it, from the sequences that the map stores, and left out from a map that stores none. Given, it must hold the bases whose md5s the map records. |
 | `-o, --outdir` | the current directory | Output directory, made if needed. |
 | `-F, --force` | off | Replace the folders, tables, cluster plots and report of an earlier run; from a map without hosts, remove the `tables/mge_hosts.txt` and `plots/mge_hosts.pdf` of an earlier run. |
 | `-T, --tmpdir` | `./tmp` | Temporary directory, for a decompressed assembly. |
@@ -795,7 +840,8 @@ report links no hosts that the map does not hold.
 # Every output of a run, from the map of its clusters and its assembly
 metator export binning/sample.metacool -a assembly.fa -o outputs
 
-# The same without the FASTA files: cool/, tables/, plots/ and the report
+# The same from the sequences that the map stores; from a map that stores
+# none, without the FASTA files: cool/, tables/, plots/ and the report
 metator export binning/sample.metacool -o outputs
 
 # The outputs of the run written again in its own output directory
