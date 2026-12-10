@@ -328,7 +328,7 @@ computes.
 | `fasta/mges/` | `mge`, `pipeline --mges` | Each MGE cluster the same two ways, its contigs longest first, ties by name |
 
 In its temporary directory (`-N` keeps it), the validation writes the
-clusters that miComplete checks (`metacooler.write_fasta`): the overlapping
+clusters that miComplete checks (`metacooler.export_sequences`): the overlapping
 clusters in `overlapping_clusters/` (their contigs by core cluster, then by
 ID), and the recursive clusters of step `n` in
 `recursive_clusters/step_<n>/`. A gzipped
@@ -557,8 +557,9 @@ NODE_31	metator_00001_00000	metator_00001_00000_scaffold_2	3	1
 
 A viewer orders the contigs of each genome by `rank` to draw the map in the
 order of the scaffolds, without a new map. `metacooler dump -t scaffolds`
-and `-t pieces` print them, and `metacooler scaffolds export` writes them as
-AGP, or as FASTA from the assembly. The group records the tool that finds
+and `-t pieces` print them, `metacooler scaffolds export` writes them as
+AGP, and `metacooler sequences export --layout scaffolds` as FASTA, from the
+assembly or the sequences that the map stores. The group records the tool that finds
 them, `metator scaffolds`, and its version, and what they were found from: the
 contigs of each MAG and the contacts (`depends_on`: `genome_id`, `pixels`).
 The entry `metator` → `scaffolds` of the metadata of the map records the run,
@@ -719,7 +720,7 @@ changed, they give an estimate (`markers_exact` is false for it).
 Over a genome whose genes the run found in single mode (trained on its
 contigs, in map order), the numbers are exactly those that miComplete gives
 the FASTA file of the genome in map order, as `fasta/mags/` and
-`metacooler fasta` write it (`markers_exact` is true).
+`metacooler sequences export --split` write it (`markers_exact` is true).
 
 Over any other group of contigs (a curated bin: two MAGs merged, a contig
 moved from one MAG to another, contigs recruited from `__unbinned__`), the

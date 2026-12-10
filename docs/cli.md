@@ -119,8 +119,8 @@ them, and so does a run of `network` or `pipeline`:
   assembly too, which is checked against them.
 
 The map of the clusters then holds them for the later steps, `export`,
-`scaffolds` and `metacooler fasta`, and the map of the scaffolds holds the
-sequences of its scaffolds (see [`scaffolds`](#scaffolds)).
+`scaffolds` and `metacooler sequences export`, and the map of the scaffolds
+holds the sequences of its scaffolds (see [`scaffolds`](#scaffolds)).
 
 ## Pipeline { #pipeline-commands }
 
@@ -437,8 +437,8 @@ metator markers [OPTIONS] MAP
   archaeal ones) in their proteins, E-values counted over the proteins of the
   genome. The hits are read as miComplete reads them, with its thresholds.
   Summed over a genome, the markers give exactly what miComplete gives its
-  FASTA file in map order (`fasta/mags/`, `metacooler fasta`), which
-  metacooler says (`markers_exact`).
+  FASTA file in map order (`fasta/mags/`, `metacooler sequences export
+  --split`), which metacooler says (`markers_exact`).
 - **Other contigs.** miComplete finds no gene in a bin under 20 kb (with the
   12-bp linkers between its contigs), too little to train on. The contigs of
   such a genome, and those of `__unbinned__`, get their genes in metagenome
@@ -821,8 +821,8 @@ Without `--assembly`, the FASTA files are written from the sequences of the
 contigs that the map stores (see [The sequences of the contigs](#sequences)),
 each record its contig's name and bases; from a map that stores none, they
 are left out and the log names the assembly that the run recorded. The log of the run and its temporary files
-cannot be rebuilt (`metacooler fasta MAP --round overlapping` writes the FASTA
-files of a round). Earlier outputs are replaced only with `-F`, except
+cannot be rebuilt (`metacooler sequences export MAP --round overlapping
+--split -o DIR` writes the FASTA files of a round). Earlier outputs are replaced only with `-F`, except
 `tables/mge_hosts.txt` and `plots/mge_hosts.pdf`, always replaced from a map
 that holds hosts. From a map without hosts, the run writes neither: those of
 an earlier run are refused without `-F`, and removed with it, so that the

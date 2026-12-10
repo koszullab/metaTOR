@@ -143,7 +143,7 @@ def oracle(tmp_path_factory):
     just_enough, the first contigs of metator_00009_00000 under 15 and 20 kb
     (prodigal trains on the second, its contigs joined with linkers); and the
     genomes binA and binB of the map, written in the order of the map, as
-    metacooler fasta writes the FASTA file of a genome."""
+    metacooler sequences export --split writes the FASTA file of a genome."""
     directory = tmp_path_factory.mktemp("markers_oracle")
     fastas = {path.stem: path for path in sorted(BINS.glob("*.fa"))}
     records = {record.id: record for record in _records("metator_00002_00000") if record.id in DROPPED}
@@ -152,7 +152,7 @@ def oracle(tmp_path_factory):
     fastas["just_enough"] = _write(_first_contigs(20_000), directory / "just_enough.fa")
     metacool, assembly = marker_map(directory)
     genomes = directory / "genomes"
-    metacooler.write_fasta(str(metacool), str(assembly), str(genomes), genomes=list(MAP_GENOMES), force=True)
+    metacooler.export_sequences(str(metacool), str(genomes), genomes=list(MAP_GENOMES), split=True, fasta=str(assembly))
     fastas.update({name: genomes / f"{name}.fa" for name in MAP_GENOMES})
     return {"fastas": fastas, "map": metacool, "assembly": assembly, "micomplete": _micomplete(list(fastas.values()), directory)}
 

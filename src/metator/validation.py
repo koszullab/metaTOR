@@ -360,7 +360,7 @@ def write_overlapping_fasta(metacool, assembly, partition, contig_data, size, ou
     reaches size bp (--size), for miComplete to check: ``<outdir>/<name>.fa``, the
     records of its contigs as they are in the assembly, in the order of the
     partition (that of its core clusters, then of their contigs: see
-    metator.clusters.Partition), through metacooler.write_fasta.
+    metator.clusters.Partition), through metacooler.export_sequences.
 
     Parameters
     ----------
@@ -406,13 +406,14 @@ def write_overlapping_fasta(metacool, assembly, partition, contig_data, size, ou
 
 
 def plain_assembly(assembly, directory):
-    """The assembly as the run hands it to metacooler.write_fasta: the file
-    itself, when it is plain, or its copy decompressed in directory (the
+    """The assembly as the run hands it to metacooler.export_sequences: the
+    file itself, when it is plain, or its copy decompressed in directory (the
     temporary directory of the run), when it is compressed with gzip, made once
-    for the run: write_fasta would copy it again for every FASTA file write
-    (the overlapping clusters, each recursive step). The copy is named after
-    the assembly, without its .gz: an error of write_fasta names it. None
-    without an assembly: write_fasta writes the bases that the map stores."""
+    for the run: export_sequences would copy it again for every FASTA file
+    write (the overlapping clusters, each recursive step). The copy is named
+    after the assembly, without its .gz: an error of export_sequences names it.
+    None without an assembly: export_sequences writes the bases that the map
+    stores."""
     if assembly is None or mio.file_compression(assembly) != "gz":
         return assembly
     name = os.path.basename(assembly)
@@ -427,7 +428,7 @@ def write_recursive_fasta(metacool, assembly, groups, outdir, temp_dir=None):
     """Write the FASTA file of each cluster of a recursive step for miComplete to
     check: ``<outdir>/<name>.fa``, the records of its contigs (groups: their names,
     by cluster name) as they are in the assembly, in their order, through
-    metacooler.write_fasta, as write_overlapping_fasta writes those of the
+    metacooler.export_sequences, as write_overlapping_fasta writes those of the
     overlapping clusters.
 
     Raises
@@ -440,7 +441,7 @@ def write_recursive_fasta(metacool, assembly, groups, outdir, temp_dir=None):
 
 def _write_fasta(metacool, assembly, outdir, groups, temp_dir, what):
     """Write the FASTA file of each group of contigs (by cluster name) in outdir,
-    made if missing, with metacooler.write_fasta: a ValueError naming what the
+    made if missing, with metacooler.export_sequences: a ValueError naming what the
     clusters are when it cannot (logged as an error)."""
     import metacooler
 
@@ -448,7 +449,7 @@ def _write_fasta(metacool, assembly, outdir, groups, temp_dir, what):
     if not groups:
         return
     try:
-        metacooler.write_fasta(metacool, assembly, outdir, groups=groups, force=True, temp_dir=temp_dir)
+        metacooler.export_sequences(metacool, outdir, groups=groups, split=True, fasta=assembly, force=True, temp_dir=temp_dir)
     except (KeyError, ValueError, OSError) as error:
         source = assembly if assembly is not None else f"the sequences that {metacool} stores"
         message = f"{what} cannot be written from {source}: {error}"
