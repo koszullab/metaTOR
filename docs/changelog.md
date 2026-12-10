@@ -495,6 +495,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   metaTOR now writes it with metacooler's writer, which writes them as
   integers from the start, and the same file: its cool file, 22 s where it
   took 570 s, on a map of 210,525 sequences and 40 million contacts.
+  ([#125](https://github.com/koszullab/metaTOR/pull/125))
 - A map that a run updates in place, run after run (`--inplace`, or a run in
   the output directory that holds it), no longer grows. With metacooler 0.4.0
   and 0.5.0, its history kept every run's entries, each naming the map's path,
