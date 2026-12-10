@@ -3,6 +3,7 @@
 # bookkeeping of the commands (log files, temporary directories, default
 # outputs), with the heavy steps replaced by stubs.
 
+import inspect
 import json
 import os
 import re
@@ -222,7 +223,9 @@ def test_help_is_short(command):
     section of docs/cli.md, which says the rest; that of an option is a
     phrase."""
     cmd = mtcli.cli.commands[command]
-    lines = [line for line in cmd.help.splitlines() if line]
+    # The docstring as click shows it: before Python 3.13, which strips
+    # docstrings at compile time, cmd.help keeps its indentation.
+    lines = [line for line in inspect.cleandoc(cmd.help).splitlines() if line]
     assert len(lines) <= 6 and len(cmd.short_help) <= 70
     assert lines[-1] == f"Docs: {DOCS}#{command}"
     assert f"{{ #{command} }}" in (Path(__file__).resolve().parents[1] / "docs" / "cli.md").read_text(encoding="utf-8")
@@ -232,7 +235,7 @@ def test_help_is_short(command):
 
 
 def test_group_help_links_the_docs():
-    assert mtcli.cli.help.splitlines()[-1] == "Docs: https://koszullab.github.io/metaTOR/"
+    assert inspect.cleandoc(mtcli.cli.help).splitlines()[-1] == "Docs: https://koszullab.github.io/metaTOR/"
 
 
 @pytest.mark.parametrize("command", ["network", "pipeline"])
