@@ -62,7 +62,6 @@ import contextlib
 import importlib.metadata
 import importlib.util
 import io
-import itertools
 import os
 import shutil
 from dataclasses import dataclass
@@ -757,11 +756,22 @@ def write_scaffold_cool(source, pieces, sequences, path, binsize=BINSIZE, chunks
     bins of the scaffolds of its two bins (see lifted_bin_ids), and those that
     meet in one summed. Returns the contacts (their sum).
 
+    metacooler's writer of cool files writes it (metacooler.io._utils.write_cooler,
+    which metacooler keeps private), not cooler.create_cooler. Every contig that
+    no scaffold holds is a sequence of the map, some 200,000 in a metagenome,
+    and cooler, at each file it writes (one per chunk of pixels, then the one it
+    merges them into), first types the sequence of each bin as an HDF5 enum of
+    their names: it takes a time that grows as the square of their number (some
+    minutes at 200,000), and is lost, as HDF5 refuses an enum of more than some
+    4,000 names, and cooler writes them as integers instead. metacooler's
+    writer writes them as integers from the start. It also writes a map with
+    no contact, which cooler's merge refuses ("No objects to concatenate").
+
     Raises
     ------
     metator.metacool.MetacoolError
         If the map cannot be read."""
-    import cooler
+    from metacooler.io._utils import write_cooler
 
     with mtmc.read_errors(source):
         mc = mtmc.open_map(source)
@@ -771,7 +781,6 @@ def write_scaffold_cool(source, pieces, sequences, path, binsize=BINSIZE, chunks
 
         def lifted():
             nonlocal total
-            empty = True
             for chunk in chunks:
                 one, two = target[chunk["bin1_id"].to_numpy()], target[chunk["bin2_id"].to_numpy()]
                 moved = pd.DataFrame(
@@ -782,24 +791,14 @@ def write_scaffold_cool(source, pieces, sequences, path, binsize=BINSIZE, chunks
                     }
                 )
                 total += int(moved["count"].sum())
-                empty = False
                 yield moved.groupby(["bin1_id", "bin2_id"], sort=True, as_index=False)["count"].sum()
-            if empty:
-                yield pd.DataFrame({"bin1_id": [], "bin2_id": [], "count": []}, dtype=np.int64)
 
-        frames = lifted()
-        first = next(frames)
-        # A map with no contact gives one empty frame, written as it is: an
-        # empty pixel table is in order, and cooler 0.10.2, the floor, cannot
-        # merge the one empty chunk it would otherwise sort it into ("No
-        # objects to concatenate").
-        no_contact = first.empty
-        cooler.create_cooler(
+        write_cooler(
             path,
             sequence_bins(sequences, binsize),
-            first if no_contact else itertools.chain([first], frames),
+            lifted(),
             dtypes={"count": np.int64},
-            ordered=no_contact,
+            ordered=False,
             temp_dir=os.path.dirname(os.path.abspath(path)),
         )
     return total

@@ -19,6 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import cooler
+import h5py
 import metacooler
 import numpy as np
 import pandas as pd
@@ -928,20 +929,50 @@ def test_scaffold_tables():
     assert genomes["scaffold_status"].tolist()[1:] == [mtsc.SCAFFOLDED] * 2
 
 
+def _contig_map(tmp_path, pixels):
+    """The map of the contigs of CONTIGS, in their genomes, in bins of 25 bp,
+    with pixels (bin1_id, bin2_id and count)."""
+    cool = tmp_path / "contigs.cool"
+    cooler.create_cooler(str(cool), mtsc.tiled_bins(CONTIGS["length"], 25), pixels)
+    genomes = tmp_path / "genomes.tsv"
+    pd.DataFrame({"contig_name": CONTIGS.index, "genome_name": CONTIGS["genome"]}).to_csv(genomes, sep="\t", index=False)
+    metacool = tmp_path / "contigs.metacool"
+    metacooler.from_cool(str(cool), str(metacool), contig_genome_map=str(genomes), keep_partial=False)
+    return metacool
+
+
 def test_write_scaffold_cool_of_a_map_without_contacts(tmp_path):
     """A map without a contact gives a map of the scaffolds without one: the
     bins along its sequences, and no pixel."""
     empty = pd.DataFrame({"bin1_id": [], "bin2_id": [], "count": []}, dtype="int64")
-    cooler.create_cooler(str(tmp_path / "empty.cool"), mtsc.tiled_bins(CONTIGS["length"], 25), empty)
-    genomes = tmp_path / "genomes.tsv"
-    pd.DataFrame({"contig_name": CONTIGS.index, "genome_name": CONTIGS["genome"]}).to_csv(genomes, sep="\t", index=False)
-    metacool = tmp_path / "empty.metacool"
-    metacooler.from_cool(str(tmp_path / "empty.cool"), str(metacool), contig_genome_map=str(genomes), keep_partial=False)
+    metacool = _contig_map(tmp_path, empty)
     pieces, sequences = mtsc.sequence_pieces(CONTIGS, LAYOUT)
     path = tmp_path / "scaffolds.cool"
     assert mtsc.write_scaffold_cool(str(metacool), pieces, sequences, str(path), binsize=40) == 0
     written = cooler.Cooler(str(path))
     assert (written.chromnames, written.info["nbins"], written.info["nnz"]) == (["S1", "S2", "S3", "d"], 20, 0)
+
+
+def test_write_scaffold_cool_writes_its_sequences_as_integers(tmp_path):
+    """The map of the scaffolds is written by metacooler's writer, from chunks
+    of the pixels of the map, which it merges: the sequence of each bin as an
+    integer, not as the HDF5 enum of their names that cooler builds in a time
+    that grows as the square of their number, and cooler reads their names
+    from the chroms table all the same. It holds every contact of the map."""
+    one, two = np.triu_indices(len(mtsc.tiled_bins(CONTIGS["length"], 25)))
+    pixels = pd.DataFrame({"bin1_id": one, "bin2_id": two, "count": np.ones(len(one), dtype="int64")})
+    metacool = _contig_map(tmp_path, pixels)
+    pieces, sequences = mtsc.sequence_pieces(CONTIGS, LAYOUT)
+    path = tmp_path / "scaffolds.cool"
+    # 435 pixels, read 100 at a time: five chunks to merge.
+    total = mtsc.write_scaffold_cool(str(metacool), pieces, sequences, str(path), binsize=40, chunksize=100)
+    assert total == len(pixels) == 435
+    written = cooler.Cooler(str(path))
+    assert written.pixels()[:]["count"].sum() == total
+    assert pd.unique(written.bins()[:]["chrom"].astype(str)).tolist() == ["S1", "S2", "S3", "d"]
+    with h5py.File(path, "r") as handle:
+        assert h5py.check_enum_dtype(handle["bins/chrom"].dtype) is None
+        assert handle["bins/chrom"].attrs["enum_path"] == "/chroms/name"
 
 
 def _placed(layouts, junction, binsize=mtsc.BINSIZE):
