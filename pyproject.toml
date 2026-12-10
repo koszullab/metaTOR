@@ -160,6 +160,11 @@ exclude = [
 [tool.uv]
 # uv notices a new version in src/metator/version.py (CONVENTIONS.md § 2).
 cache-keys = [{ file = "pyproject.toml" }, { file = "src/metator/version.py" }]
+# Temporary, until metacooler 0.8.0 is on PyPI: metacooler from the branch of
+# js2264/metacooler#53, which brings export_sequences, in place of
+# metacooler>=0.8.0. Before merging, remove it and run
+# `uv lock --upgrade-package metacooler`.
+override-dependencies = ["metacooler @ git+https://github.com/js2264/metacooler@ccr-5022c840-6py23b"]
 
 [tool.ruff]
 line-length = 130
