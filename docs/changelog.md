@@ -406,22 +406,16 @@ tools](other-tools.md) says what replaces each removed command. Below,
   [Clustering rounds](guides/metacool.md#clustering-rounds) and
   [Dendrograms](formats.md#dendrograms).
   ([#117](https://github.com/koszullab/metaTOR/pull/117))
-- metaTOR requires metacooler 0.6.0: 0.4.0 writes the FASTA files of the
-  clusters, 0.5.1 keeps a map updated in place from growing (see Fixed), and
-  0.6.0 computes the dendrograms that `pipeline` stores (see Added). A gzip
-  assembly is decompressed once per run. `host` stores its hosts as a link
-  set of the map, `scaffolds` its scaffolds as a group of the map
-  (`/scaffolds`), and the validation the marker genes of the contigs as
-  another (`/markers`), from which metacooler computes the quality of the
-  genomes, which no release of metacooler has yet: metaTOR takes
-  metacooler from its default branch, `devel`, which has them since
-  [js2264/metacooler#46](https://github.com/js2264/metacooler/pull/46), until
-  the release that brings them, which then becomes the floor.
-  ([#117](https://github.com/koszullab/metaTOR/pull/117)) The sequences of
-  the contigs that a map stores (see Added) need metacooler's branch
-  `js/include-fasta-metacooler`
-  ([js2264/metacooler#51](https://github.com/js2264/metacooler/pull/51)),
-  which follows `devel` and which metaTOR takes until they are released.
+- metaTOR requires metacooler 0.7.0: 0.4.0 writes the FASTA files of the
+  clusters, 0.5.1 keeps a map updated in place from growing (see Fixed),
+  0.6.0 computes the dendrograms that `pipeline` stores (see Added), and
+  0.7.0 stores what `host`, `scaffolds` and the validation find in the map:
+  the hosts as a link set, the scaffolds as a group (`/scaffolds`), and the
+  marker genes of the contigs as another (`/markers`), from which
+  metacooler computes the quality of the genomes. A gzip assembly is
+  decompressed once per run.
+  ([#117](https://github.com/koszullab/metaTOR/pull/117)) 0.7.0 also stores
+  the sequences of the contigs in the map (see Added).
   ([#119](https://github.com/koszullab/metaTOR/pull/119))
 - Numbers read back from the tables are exact, under pandas 2 and 3.
 - The partition computes core-cluster distances in threads, not processes.
