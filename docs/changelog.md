@@ -491,6 +491,16 @@ tools](other-tools.md) says what replaces each removed command. Below,
   ([#106](https://github.com/koszullab/metaTOR/pull/106))
 
 ### Fixed
+- `scaffolds` and `pipeline` write the map of the scaffolds in seconds, where
+  they took tens of minutes on a metagenome, logging nothing. Every contig
+  that no scaffold holds is a sequence of that map, and cooler, at each file
+  it wrote (one per chunk of pixels, then the one it merged them into), built
+  an HDF5 enum of the names of the sequences, in a time that grows as the
+  square of their number, which HDF5 then refused, past some 4,000 names.
+  metaTOR now writes it with metacooler's writer, which writes them as
+  integers from the start, and the same file: its cool file, 22 s where it
+  took 570 s, on a map of 210,525 sequences and 40 million contacts.
+  ([#125](https://github.com/koszullab/metaTOR/pull/125))
 - A map that a run updates in place, run after run (`--inplace`, or a run in
   the output directory that holds it), no longer grows. With metacooler 0.4.0
   and 0.5.0, its history kept every run's entries, each naming the map's path,
