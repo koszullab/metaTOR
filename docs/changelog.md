@@ -412,7 +412,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   [Clustering rounds](guides/metacool.md#clustering-rounds) and
   [Dendrograms](formats.md#dendrograms).
   ([#117](https://github.com/koszullab/metaTOR/pull/117))
-- metaTOR requires metacooler 0.8.0: 0.5.1 keeps a map updated in place
+- metaTOR requires metacooler 0.7.1: 0.5.1 keeps a map updated in place
   from growing (see Fixed), 0.6.0 computes the dendrograms that `pipeline`
   stores (see Added), and 0.7.0 stores what `host`, `scaffolds` and the
   validation find in the map: the hosts as a link set, the scaffolds as a
@@ -421,7 +421,7 @@ tools](other-tools.md) says what replaces each removed command. Below,
   gzip assembly is decompressed once per run.
   ([#117](https://github.com/koszullab/metaTOR/pull/117)) 0.7.0 also stores
   the sequences of the contigs in the map (see Added).
-  ([#119](https://github.com/koszullab/metaTOR/pull/119)) 0.8.0 writes the
+  ([#119](https://github.com/koszullab/metaTOR/pull/119)) 0.7.1 writes the
   FASTA files of the genomes and the clusters (`fasta/`, the clusters that
   miComplete checks, the contigs of the scaffolds) with `export_sequences`,
   which replaces `write_fasta`, as `metacooler sequences export` replaces

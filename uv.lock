@@ -16,9 +16,6 @@ resolution-markers = [
     "python_full_version < '3.11.5' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
-[manifest]
-overrides = [{ name = "metacooler", git = "https://github.com/js2264/metacooler?rev=ccr-5022c840-6py23b" }]
-
 [[package]]
 name = "annotated-types"
 version = "0.8.0"
@@ -1227,8 +1224,8 @@ wheels = [
 
 [[package]]
 name = "metacooler"
-version = "0.7.0"
-source = { git = "https://github.com/js2264/metacooler?rev=ccr-5022c840-6py23b#1e9b4c6b0a33ba660ad81283168d5728bf8c92f2" }
+version = "0.7.1"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
     { name = "cooler" },
@@ -1245,6 +1242,10 @@ dependencies = [
     { name = "rich-click" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/cd/53/ad70d69f7d0323780792a87ac54a776b8bbf880998c052ff553d35a7a274/metacooler-0.7.1.tar.gz", hash = "sha256:0ea619ebef9fc51d5db924b26946d568d7703584c39dc870ae418078f44177d8", size = 5046448, upload-time = "2026-12-11T08:08:30.51Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/78/6f/57d033c5cc7eaaa1aa169bd4089bbf9d0a154e93bbf1ed9c58ea1bbaaab8/metacooler-0.7.1-py3-none-any.whl", hash = "sha256:42e9f2190305b934ab5206e1898617332e4aae9937795b6d325ec828bbe3af95", size = 650791, upload-time = "2026-12-11T08:08:29.124Z" },
 ]
 
 [[package]]
@@ -1293,7 +1294,7 @@ requires-dist = [
     { name = "instagraal", specifier = ">=0.3.0" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "matplotlib", specifier = ">=3.9" },
-    { name = "metacooler", specifier = ">=0.8.0" },
+    { name = "metacooler", specifier = ">=0.7.1" },
     { name = "micomplete", specifier = ">=1.1.1" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "pandas", specifier = ">=2.2.2" },
