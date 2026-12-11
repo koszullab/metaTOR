@@ -126,7 +126,7 @@ binning = binning[~binning.index.duplicated(keep="last")]
 
 # One FASTA file per curated cluster, written by metacooler from the map of the run.
 groups = {bin_name: list(contigs.index) for bin_name, contigs in binning.groupby(binning)}
-metacooler.write_fasta("binning/sample.metacool", "assembly.fa", "anvio/fasta", groups=groups)
+metacooler.export_sequences("binning/sample.metacool", "anvio/fasta", groups=groups, split=True, fasta="assembly.fa")
 
 # miComplete on every cluster, with the bacterial and the archaeal markers.
 mtv.micomplete_quality("anvio/fasta", "anvio/micomplete.txt", threads=16)

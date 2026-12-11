@@ -326,13 +326,13 @@ def test_validation_decompresses_the_assembly_once(
 
     monkeypatch.setattr("metator.validation.micomplete_quality", synthetic.fake_micomplete(metagenome))
     written = []
-    write_fasta = metacooler.write_fasta
+    export_sequences = metacooler.export_sequences
 
-    def recorded(uri, fasta, out, **kwargs):
-        written.append(Path(fasta))
-        return write_fasta(uri, fasta, out, **kwargs)
+    def recorded(uri, out=None, **kwargs):
+        written.append(Path(kwargs["fasta"]))
+        return export_sequences(uri, out, **kwargs)
 
-    monkeypatch.setattr(metacooler, "write_fasta", recorded)
+    monkeypatch.setattr(metacooler, "export_sequences", recorded)
     compressed = tmp_path / "assembly.fa.gz"
     compressed.write_bytes(gzip.compress(Path(metagenome_inputs["assembly"]).read_bytes()))
     finals = {}

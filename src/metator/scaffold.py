@@ -448,7 +448,7 @@ LAYOUT_COLUMNS = {"sequence": str, "contig": str, "orientation": np.int64, "star
 
 #: The complement of each base, IUPAC codes too, in either case, for a part of
 #: a contig reverse complemented in a scaffold, as refine (Biopython)
-#: complements it, and metacooler.export_scaffolds.
+#: complements it, and metacooler.export_sequences the pieces of a scaffold.
 COMPLEMENT = str.maketrans("ACGTUMRWSYKVHDBNacgtumrwsykvhdbn", "TGCAAKYWSRMBDHVNtgcaakywsrmbdhvn")
 
 #: The bases a line of the FASTA file of the sequences of the map of the
@@ -559,9 +559,9 @@ def write_sequences(metacool, assembly, pieces, path, tmp_dir, junction=JUNCTION
     writes the scaffolds. The bases of the contigs are those of the assembly
     (FASTA, plain or compressed with gzip), or without it (None) those that
     the map metacool stores: metacooler writes them in tmp_dir first, each
-    once, in the order the sequences read them (metacooler.write_fasta, which
-    checks them against the map), and a contig's are held only until its
-    last part is written.
+    once, in the order the sequences read them (metacooler.export_sequences,
+    which checks them against the map), and a contig's are held only until
+    its last part is written.
 
     Raises
     ------
@@ -574,20 +574,16 @@ def write_sequences(metacool, assembly, pieces, path, tmp_dir, junction=JUNCTION
     from Bio.SeqIO.FastaIO import SimpleFastaParser
 
     contigs = pieces["contig"].tolist()
+    written = join(tmp_dir, "scaffold_contigs.fa")
     with mtmc._metacooler_logging(), mtmc._as_metacool_errors():
-        written = metacooler.write_fasta(
-            metacool,
-            assembly,
-            join(tmp_dir, "scaffold_contigs"),
-            groups={"contigs": list(dict.fromkeys(contigs))},
-            force=True,
-            temp_dir=tmp_dir,
+        metacooler.export_sequences(
+            metacool, written, contigs=list(dict.fromkeys(contigs)), fasta=assembly, force=True, temp_dir=tmp_dir
         )
     # The parts of each contig still to write, and the bases of the contigs
     # read and not yet written whole.
     left = collections.Counter(contigs)
     held = {}
-    with open(written["contigs"]) as source, open(path, "w") as target:
+    with open(written) as source, open(path, "w") as target:
         records = SimpleFastaParser(source)
 
         def bases_of(contig):

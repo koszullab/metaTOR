@@ -81,9 +81,10 @@ def write_fasta_files(metacool, assembly, outdir, genomes=None, groups=None, tem
       longest first for a genome, ties in the order of the map; in the order
       given for a group) joined by SPACER N, in lines of 80 bases.
 
-    metacooler writes both (metacooler.write_fasta, once each: each reads the
-    assembly); the stitched files are written in a directory of their own in
-    outdir, then renamed. A file of that name in outdir is replaced.
+    metacooler writes both (metacooler.export_sequences, one file per genome or
+    group, once each: each reads the assembly); the stitched files are written
+    in a directory of their own in outdir, then renamed. A file of that name in
+    outdir is replaced.
 
     Parameters
     ----------
@@ -111,7 +112,8 @@ def write_fasta_files(metacool, assembly, outdir, genomes=None, groups=None, tem
     Returns
     -------
     list of str
-        The genomes or groups written, in order: none for none given.
+        The genomes or groups written, in the order given, each once: none for
+        none given.
 
     Raises
     ------
@@ -122,34 +124,42 @@ def write_fasta_files(metacool, assembly, outdir, genomes=None, groups=None, tem
         OSError of metacooler, message kept)."""
     import metacooler
 
-    names = list(genomes) if genomes is not None else None
+    names = list(dict.fromkeys(genomes)) if genomes is not None else None
     groups = dict(groups or {}) if genomes is None else None
+    written = names if names is not None else list(groups or {})
     # metacooler writes every genome for none named.
-    if not (names if names is not None else groups):
+    if not written:
         return []
     os.makedirs(outdir, exist_ok=True)
+
+    def export(directory, layout="contigs", spacer=None):
+        # Each genome (group) to its own file in directory, <name>.fa: every
+        # genome holds a contig, so each one named gets its file.
+        metacooler.export_sequences(
+            metacool,
+            directory,
+            genomes=names,
+            groups=groups,
+            layout=layout,
+            spacer=spacer,
+            split=True,
+            fasta=assembly,
+            force=True,
+            temp_dir=temp_dir,
+        )
+
     with mtmc._metacooler_logging(), mtmc._as_metacool_errors(), mtmc.read_errors(metacool):
-        written = metacooler.write_fasta(metacool, assembly, outdir, genomes=names, groups=groups, force=True, temp_dir=temp_dir)
+        export(outdir)
         if not stitched:
-            return list(written)
+            return written
         staged = tempfile.mkdtemp(prefix=".stitched.", dir=outdir)
         try:
-            files = metacooler.write_fasta(
-                metacool,
-                assembly,
-                staged,
-                genomes=names,
-                groups=groups,
-                stitch=True,
-                spacer=SPACER,
-                force=True,
-                temp_dir=temp_dir,
-            )
-            for name, path in files.items():
-                os.replace(path, join(outdir, f"{name}{STITCHED}"))
+            export(staged, layout="stitched", spacer=SPACER)
+            for name in written:
+                os.replace(join(staged, f"{name}.fa"), join(outdir, f"{name}{STITCHED}"))
         finally:
             shutil.rmtree(staged, ignore_errors=True)
-    return list(written)
+    return written
 
 
 def round_groups(mc, name):

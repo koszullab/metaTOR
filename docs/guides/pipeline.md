@@ -331,8 +331,8 @@ The map is what the steps share: each one reads and updates
 
 To cluster without validating, stop after step 2. The overlapping clusters
 are then the round `overlapping` of the map;
-`metacooler fasta MAP --fasta assembly.fa --round overlapping -o DIR` writes
-them as FASTA files.
+`metacooler sequences export MAP --fasta assembly.fa --round overlapping
+--split -o DIR` writes them as FASTA files, one per cluster.
 
 ## The log
 

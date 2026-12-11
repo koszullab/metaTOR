@@ -36,17 +36,17 @@ writes it, so that the hits are those of miComplete, its rounding of the
 table's numbers included (see read_hits).
 
 On a map, each genome of the map (not ``__unbinned__``) is a bin: its contigs
-are trained on in the order of the map, the order in which metaTOR writes
-the FASTA file of a genome (``metacooler fasta``, ``fasta/mags/``). Summed
-over the contigs of such a genome, the markers give the four numbers that
-miComplete gives that FASTA file. miComplete finds no gene in a bin of less
-than 20 kb, which prodigal cannot train on: the contigs of a genome that
-small, and those of no genome, have their genes found in metagenome mode
-(pyrodigal's pre-trained models, contig by contig), and their markers
-searched with Z the median number of proteins of the genomes trained in
-single mode: every genome of the map of 20 kb or more, whatever it is, an
-MGE genome of metator mge --reassign too, whose fewer proteins lower it.
-The genomes, and groups of the other contigs, are searched side by side in
+are trained on in the order of the map, the order in which metaTOR writes the
+FASTA file of a genome (``fasta/mags/``, ``metacooler sequences export
+--split``). Summed over the contigs of such a genome, the markers give the
+four numbers that miComplete gives that FASTA file. miComplete finds no gene
+in a bin of less than 20 kb, which prodigal cannot train on: the contigs of a
+genome that small, and those of no genome, have their genes found in
+metagenome mode (pyrodigal's pre-trained models, contig by contig), and their
+markers searched with Z the median number of proteins of the genomes trained
+in single mode: every genome of the map of 20 kb or more, whatever it is, an
+MGE genome of metator mge --reassign too, whose fewer proteins lower it. The
+genomes, and groups of the other contigs, are searched side by side in
 threads: pyrodigal and pyhmmer release the GIL, and each search runs on one
 CPU, as miComplete runs hmmsearch in each of its processes.
 

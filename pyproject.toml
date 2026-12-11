@@ -62,8 +62,8 @@ dependencies = [
     # an alias, but leave it out of the help.
     "rich-click>=1.9.2",
     # metaTOR 2.0 needs metacooler 0.4.0 (the map's lock and edit sessions,
-    # metacooler fasta, the contig network as a table of ids, the QC split
-    # at 1001 bp), 0.5.1, with which a map updated in place no longer grows
+    # the contig network as a table of ids, the QC split at 1001 bp), 0.5.1,
+    # with which a map updated in place no longer grows
     # (0.4.0 and 0.5.0 kept every run's history in it, about 2 KB a run),
     # 0.6.0, whose compute_dendrograms the pipeline's step dendrogram calls,
     # and 0.7.0: the link sets of a map that metator host stores its hosts in
@@ -74,13 +74,15 @@ dependencies = [
     # (write_markers, MetaCooler.markers, genome_stats, cluster_stats), and
     # the /sequences group, the bases of the contigs that every command reads
     # without the assembly (MetaCooler.sequences, write_sequences,
-    # check_assembly, and from_pairs and from_cool with temp_dir). The
-    # bioconda recipe of metaTOR, which the docs recommend, must require
-    # metacooler>=0.7.0 too, pysam, pyrodigal and pyhmmer, and drop hicstuff,
-    # pypairix, pyfastx, prodigal and hmmer: metacooler must be on bioconda or
-    # conda-forge first (submit its recipe if it is not), or the conda package
-    # of 2.0 cannot be built.
-    "metacooler>=0.7.0",
+    # check_assembly, and from_pairs and from_cool with temp_dir), and 0.7.1:
+    # export_sequences, which writes the FASTA files of the genomes, of the
+    # clusters and of the contigs of the scaffolds (write_fasta, which wrote
+    # them before, is gone). The bioconda recipe of metaTOR, which the docs
+    # recommend, must require metacooler>=0.7.1 too, pysam, pyrodigal and
+    # pyhmmer, and drop hicstuff, pypairix, pyfastx, prodigal and hmmer:
+    # metacooler must be on bioconda or conda-forge first (submit its recipe
+    # if it is not), or the conda package of 2.0 cannot be built.
+    "metacooler>=0.7.1",
     # The BAM files that network and pipeline make the map of the contigs
     # from (metator.inputs): pysam reads them, and groups or sorts them by
     # read name with the samtools it carries (no samtools program needed).

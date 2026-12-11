@@ -222,8 +222,9 @@ tools](other-tools.md) says what replaces each removed command. Below,
   reads them back (`MetaCooler.scaffolds`: each contig's scaffold, its rank
   among the contigs of its MAG in the order of their scaffolds, which a
   viewer orders the contigs of each genome by, and its orientation there;
-  each MAG's scaffolds, their N50, its status), and writes them as AGP or
-  FASTA (`metacooler scaffolds export`). It writes that map as the steps do,
+  each MAG's scaffolds, their N50, its status), and writes them as AGP
+  (`metacooler scaffolds export`) or FASTA (`metacooler sequences export
+  --layout scaffolds`). It writes that map as the steps do,
   to the output directory or in place (`--inplace`), and replaces the
   scaffolds of an earlier run. The scaffolds of a MAG are of its contigs: a
   later run that regroups the contigs (`validation`, `mge`), as `metacooler
@@ -411,17 +412,21 @@ tools](other-tools.md) says what replaces each removed command. Below,
   [Clustering rounds](guides/metacool.md#clustering-rounds) and
   [Dendrograms](formats.md#dendrograms).
   ([#117](https://github.com/koszullab/metaTOR/pull/117))
-- metaTOR requires metacooler 0.7.0: 0.4.0 writes the FASTA files of the
-  clusters, 0.5.1 keeps a map updated in place from growing (see Fixed),
-  0.6.0 computes the dendrograms that `pipeline` stores (see Added), and
-  0.7.0 stores what `host`, `scaffolds` and the validation find in the map:
-  the hosts as a link set, the scaffolds as a group (`/scaffolds`), and the
-  marker genes of the contigs as another (`/markers`), from which
-  metacooler computes the quality of the genomes. A gzip assembly is
-  decompressed once per run.
+- metaTOR requires metacooler 0.7.1: 0.5.1 keeps a map updated in place
+  from growing (see Fixed), 0.6.0 computes the dendrograms that `pipeline`
+  stores (see Added), and 0.7.0 stores what `host`, `scaffolds` and the
+  validation find in the map: the hosts as a link set, the scaffolds as a
+  group (`/scaffolds`), and the marker genes of the contigs as another
+  (`/markers`), from which metacooler computes the quality of the genomes. A
+  gzip assembly is decompressed once per run.
   ([#117](https://github.com/koszullab/metaTOR/pull/117)) 0.7.0 also stores
   the sequences of the contigs in the map (see Added).
-  ([#119](https://github.com/koszullab/metaTOR/pull/119))
+  ([#119](https://github.com/koszullab/metaTOR/pull/119)) 0.7.1 writes the
+  FASTA files of the genomes and the clusters (`fasta/`, the clusters that
+  miComplete checks, the contigs of the scaffolds) with `export_sequences`,
+  which replaces `write_fasta`, as `metacooler sequences export` replaces
+  `metacooler fasta`.
+  ([#126](https://github.com/koszullab/metaTOR/pull/126))
 - Numbers read back from the tables are exact, under pandas 2 and 3.
 - The partition computes core-cluster distances in threads, not processes.
 - Python warnings are shown and logged. The cool files of the MAGs whose

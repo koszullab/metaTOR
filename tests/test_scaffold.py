@@ -1078,7 +1078,8 @@ def test_scaffold_map_from_pairs(community, turning_refine, tmp_path, logged):
     assert sorted(held.sequences["name"][held.sequences["circular"]]) == sorted(
         f"{mag}_scaffold_{number}" for mag in ("genome_1", "genome_2") for number in (2, 3)
     )
-    metacooler.export_scaffolds(str(stored), fasta=tmp_path / "exported.fa", assembly=str(community.assembly))
+    scaffolds = held.sequences["name"].astype(str).tolist()
+    metacooler.export_sequences(str(stored), tmp_path / "exported.fa", scaffolds=scaffolds, fasta=str(community.assembly))
     assert synthetic.read_fasta(tmp_path / "exported.fa") == records
     # The map of the scaffolds stores its sequences, from the assembly: each
     # scaffold as refine's FASTA file holds it, turned contigs and circular
